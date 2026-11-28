@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from .graph_cases import SUCCESS_CASES, TOPOLOGY_CASES, assert_worker_trace, write_cases
-from .support import ROOT, cli, command, example, findings, serve, write
+from .support import ROOT, cli, command, example, findings, serve, write, route
 
 
 def build_cases(root,language,toolchain=None):
@@ -103,9 +103,9 @@ def test_javascript_all_join_requires_new_completion_from_every_predecessor(tmp_
     next(node for node in nodes if node["id"] == "trigger")["join_policy"] = "any_active"
     next(node for node in nodes if node["id"] == "join")["join_policy"] = "all"
     edges = [
-        ["start", "first"], ["start", "second"], ["start", "once"], ["first", "trigger"],
-        ["second", "delay1"], ["delay1", "delay2"], ["delay2", "delay3"], ["delay3", "trigger"],
-        ["once", "join"], ["trigger", "join"], ["join", "end"],
+        route("start", "first"), route("start", "second"), route("start", "once"), route("first", "trigger"),
+        route("second", "delay1"), route("delay1", "delay2"), route("delay2", "delay3"), route("delay3", "trigger"),
+        route("once", "join"), route("trigger", "join"), route("join", "end"),
     ]
     config = write(work / "project/configs/repeated-activation.jsonc", {
         "rulesets": ["vibeflow.workflow"], "pipeline": {"entry_mode": mode, "nodes": nodes, "edges": edges},

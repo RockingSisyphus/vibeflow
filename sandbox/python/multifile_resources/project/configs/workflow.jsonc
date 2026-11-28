@@ -32,14 +32,8 @@
       }
     ],
     "edges": [
-      [
-        "start",
-        "model"
-      ],
-      [
-        "model",
-        "end"
-      ]
+      {"from": "start", "to": "model", "schedule": true, "transfer": true},
+      {"from": "model", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

@@ -43,22 +43,10 @@
       }
     ],
     "edges": [
-      [
-        "outer_start",
-        "inner_a"
-      ],
-      [
-        "inner_a",
-        "inner_b"
-      ],
-      [
-        "inner_b",
-        "inner_c"
-      ],
-      [
-        "inner_c",
-        "outer_end"
-      ]
+      {"from": "outer_start", "to": "inner_a", "schedule": true, "transfer": true},
+      {"from": "inner_a", "to": "inner_b", "schedule": true, "transfer": true},
+      {"from": "inner_b", "to": "inner_c", "schedule": true, "transfer": true},
+      {"from": "inner_c", "to": "outer_end", "schedule": true, "transfer": true}
     ]
   }
 }

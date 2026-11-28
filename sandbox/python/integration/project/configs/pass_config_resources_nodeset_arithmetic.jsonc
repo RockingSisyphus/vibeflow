@@ -101,19 +101,27 @@
     "edges": [
       {
         "from": "start",
-        "to": "add_pair"
+        "to": "add_pair",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add_pair",
-        "to": "resource_calc"
+        "to": "resource_calc",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "resource_calc",
-        "to": "configured_finalize"
+        "to": "configured_finalize",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "configured_finalize",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

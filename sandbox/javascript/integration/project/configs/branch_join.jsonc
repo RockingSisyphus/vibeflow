@@ -50,29 +50,41 @@
     "edges": [
       {
         "from": "start",
-        "to": "route"
+        "to": "route",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "positive",
-        "when": "positive == true"
+        "when": "positive == true",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "negative",
-        "when": "positive == false"
+        "when": "positive == false",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "positive",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "negative",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "join",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

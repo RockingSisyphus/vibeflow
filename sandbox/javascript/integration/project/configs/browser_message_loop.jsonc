@@ -88,38 +88,14 @@
       }
     ],
     "edges": [
-      [
-        "start_application",
-        "open"
-      ],
-      [
-        "open",
-        "loop"
-      ],
-      [
-        "loop",
-        "close"
-      ],
-      [
-        "close",
-        "end"
-      ],
-      [
-        "once_start_application",
-        "once_open"
-      ],
-      [
-        "once_open",
-        "once_process"
-      ],
-      [
-        "once_process",
-        "close"
-      ],
-      [
-        "start",
-        "start_application"
-      ],
+      {"from": "start_application", "to": "open", "schedule": true, "transfer": true},
+      {"from": "open", "to": "loop", "schedule": true, "transfer": true},
+      {"from": "loop", "to": "close", "schedule": true, "transfer": true},
+      {"from": "close", "to": "end", "schedule": true, "transfer": true},
+      {"from": "once_start_application", "to": "once_open", "schedule": true, "transfer": true},
+      {"from": "once_open", "to": "once_process", "schedule": true, "transfer": true},
+      {"from": "once_process", "to": "close", "schedule": true, "transfer": true},
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
       {
         "from": "start_application",
         "to": "loop",
@@ -132,10 +108,7 @@
         "schedule": false,
         "transfer": true
       },
-      [
-        "once_start",
-        "once_start_application"
-      ],
+      {"from": "once_start", "to": "once_start_application", "schedule": true, "transfer": true},
       {
         "from": "once_start_application",
         "to": "once_process",

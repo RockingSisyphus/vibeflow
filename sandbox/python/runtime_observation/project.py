@@ -50,7 +50,10 @@ def write_project(root, schema_type, value):
                 {"id": "end", "definition_id": "probe.end", "display_name": "End", "description": "Finish inspection",
                  "similar_to": {"node": "start", "relationship": "copy", "reason": "Both terminal nodes return no data"}},
             ],
-            "edges": [["start", "inspect"], ["inspect", "end"]],
+            "edges": [
+                {"from": "start", "to": "inspect", "schedule": True, "transfer": True},
+                {"from": "inspect", "to": "end", "schedule": True, "transfer": True},
+            ],
             "outputs": [{"type": "probe.inspection", "as": "inspection", "display_name": "Inspection", "cardinality": "exactly_one"}],
         },
     }

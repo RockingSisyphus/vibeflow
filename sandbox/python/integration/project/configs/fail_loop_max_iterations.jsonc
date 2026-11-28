@@ -85,11 +85,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "retry_loop"
+        "to": "retry_loop",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "retry_loop",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -41,23 +41,33 @@
     "edges": [
       {
         "from": "start",
-        "to": "left"
+        "to": "left",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "right"
+        "to": "right",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "consume_branch"
+        "to": "consume_branch",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right",
-        "to": "consume_branch"
+        "to": "consume_branch",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "consume_branch",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

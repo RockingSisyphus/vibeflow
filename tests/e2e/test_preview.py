@@ -5,7 +5,7 @@ import shutil
 import pytest
 
 from .cooperation import prepare
-from .support import ROOT, cli, command, example, workspace, write
+from .support import ROOT, cli, command, example, workspace, write, route
 
 
 def records(work):
@@ -54,7 +54,7 @@ export const work=defineNode({id:"fixture.work",node_type:"vibeflow.type.process
     for index,data in enumerate(definitions):
         path=f"nodeset_types/draft{index}.jsonc";write(app / "configs" / path,data);imports.append({"path":path})
     config=write(app / "configs/planned.jsonc",{"rulesets":[],"nodeset_imports":imports,"pipeline":{
-        "nodes":calls,"edges":[[a["id"],b["id"]] for a,b in zip(calls,calls[1:])]}})
+        "nodes":calls,"edges":[route(a["id"], b["id"]) for a,b in zip(calls,calls[1:])]}})
     cli(work,"review","--workspace",work / "vibeflow_config.jsonc","--config",config)
     ids=[record["id"] for record in records(work)]
     result=command("node",ROOT / "tests/e2e/browser/planned.cjs",browser_runtime / "package.json",

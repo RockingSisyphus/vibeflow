@@ -57,24 +57,29 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "audit"
+        "to": "audit",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start_application",
-        "to": "calculate"
+        "to": "calculate",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "calculate",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "audit",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ]
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

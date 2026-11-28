@@ -11,7 +11,7 @@ from vibeflow.targets.python.runtime.workflow_host import bind_workflow
 from vibeflow.tooling.application.python import load_bundle
 
 from .host_projects import javascript_project
-from .support import ROOT, cli, command, findings, workspace, write
+from .support import ROOT, cli, command, findings, workspace, write, route
 
 
 PYTHON='''from vibeflow.targets.python.sdk import node
@@ -64,7 +64,7 @@ export const plugin=definePlugin({id:"entries",resources:[["number","number"],["
     if language.startswith("python-delegate"):
         entries["gui"]["inputs"][0]["key"] = "cli.argv"
     config=write(app / "configs/main.jsonc",{"plugins":[{"source":{"kind":"file","ref":plugin}}],"pipeline":{
-        "nodes":nodes,"edges":[[a,b] for a,b in (("cli_start","cli"),("gui_start","gui"),("cli","core"),("gui","core"),("core","end"))],
+        "nodes":nodes,"edges":[route(a, b) for a,b in (("cli_start","cli"),("gui_start","gui"),("cli","core"),("gui","core"),("core","end"))],
         "entries":entries,"entry_mode":"async" if language.endswith("-async") else "sync"}})
     args=["build","--workspace",workspace_path,"--config",config,"--out-dir",root / "bundle"]
     if language.startswith("javascript"):args += ["--target","node","--profile","esm-module"]
@@ -188,7 +188,7 @@ def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_projec
     calls = {call["id"]: call for call in graph["nodes"]}
     leaf = {key: item for key, item in calls["core"].items() if key != "join_policy"}
     graph["nodes"].remove(calls["core"])
-    graph["edges"] = [edge for edge in graph["edges"] if "core" not in edge]
+    graph["edges"] = [edge for edge in graph["edges"] if "core" not in (edge["from"], edge["to"])]
     seed = {"type": "seed", "display_name": "Seed"}
     write(config.parent / "nodeset_types/scale.jsonc", {
         "type_key": "entry.scale", "display_name": "Scale a seed", "description": "Scale with the caller's factor",
@@ -197,7 +197,7 @@ def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_projec
         "rulesets": [],
         "pipeline": {
             "nodes": [{**calls["cli_start"], "id": "start"}, leaf, calls["end"]],
-            "edges": [["start", "core"], ["core", "end"]],
+            "edges": [route("start", "core"), route("core", "end")],
             "inputs": [{**seed, "key": "seed", "required": True}],
             "outputs": [{**graph["outputs"][0], "as": "answer"}],
         },
@@ -207,7 +207,7 @@ def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_projec
         call_id = name + "_scale"
         graph["nodes"].append({"id": call_id, "definition_id": "entry.scale", "display_name": call_id,
             "description": "Call the shared Nodeset", "node_configs": {"core": {"factor": factor}}})
-        graph["edges"].extend([[name, call_id], [call_id, "end"]])
+        graph["edges"].extend([route(name, call_id), route(call_id, "end")])
     value.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/scale.jsonc"}])
     shared = write(config.with_name("shared.jsonc"), value)
     workspace_path = root / "vibeflow_config.jsonc"
@@ -252,14 +252,14 @@ def test_source_entry_planned_check_uses_only_referenced_definitions(entry_proje
     write(nodeset_dir / "live.jsonc", {"type_key": "entry.live", "display_name": "Live", "description": "A live subgraph",
         "requires": [], "provides": [], "rulesets": [],
         "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}],
-            "edges": [["start", "end"]]}})
+            "edges": [route("start", "end")]}})
     write(nodeset_dir / "draft.jsonc", {"type_key": "entry.draft", "display_name": "Draft", "description": "A draft subgraph",
         "requires": [], "provides": [], "status": "planned"})
     value.update(rulesets=[], nodeset_imports=[{"path": f"nodeset_types/{name}.jsonc"} for name in ("live", "draft")],
         pipeline={"nodes": [{**boundary, "id": "live_start"}, {**boundary, "id": "draft_start"},
             {**boundary, "id": "live", "definition_id": "entry.live"},
             {**boundary, "id": "draft", "definition_id": "entry.draft"}, {**boundary, "id": "end"}],
-            "edges": [["live_start", "live"], ["draft_start", "draft"], ["live", "end"], ["draft", "end"]],
+            "edges": [route("live_start", "live"), route("draft_start", "draft"), route("live", "end"), route("draft", "end")],
             "entries": {name: {"start": name + "_start"} for name in ("live", "draft")}})
     workflow = write(config.with_name("entry-plans.jsonc"), value)
     runs = tmp_path / "runs"
@@ -300,7 +300,7 @@ class Normal:
         "nodes": [{**boundary, "id": name, "definition_id": definition} for name, definition in
                   (("left_start", "entry.boundary"), ("right_start", "entry.boundary"),
                    ("ambient", "entry.ambient"), ("normal", "entry.normal"), ("end", "entry.boundary"))],
-        "edges": [["left_start", "ambient"], ["right_start", "normal"], ["ambient", "end"], ["normal", "end"]],
+        "edges": [route("left_start", "ambient"), route("right_start", "normal"), route("ambient", "end"), route("normal", "end")],
         "entries": {"left": {"start": "left_start"}, "right": {"start": "right_start"}},
     })
     workflow = write(config.with_name("entry-locks.jsonc"), value)
@@ -325,7 +325,7 @@ def test_javascript_reviews_a_draft_body_lock_and_checks_active_calls(entry_proj
                    "requires": [], "provides": [], "rulesets": [], "status": "planned", "expand": False}
     declaration["pipeline"] = {
         "nodes": [{**boundary, "id": name} for name in ("start", "work", "end")],
-        "edges": [["start", "work"], ["work", "end"]],
+        "edges": [route("start", "work"), route("work", "end")],
     }
     lock = {"key": "entry.draft.lock"}
     declaration["pipeline"]["nodes"][1]["execution_lock"] = lock
@@ -333,7 +333,7 @@ def test_javascript_reviews_a_draft_body_lock_and_checks_active_calls(entry_proj
     value.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/locked-draft.jsonc"}], pipeline={
         "nodes": [{**boundary, "id": "start"}, {**boundary, "id": "draft", "definition_id": "entry.draft"},
                   {**boundary, "id": "end"}],
-        "edges": [["start", "draft"], ["draft", "end"]],
+        "edges": [route("start", "draft"), route("draft", "end")],
     })
     workflow = write(config.with_name("draft-lock.jsonc"), value)
     args = ["--workspace", root / "vibeflow_config.jsonc", "--config", workflow]
@@ -358,10 +358,10 @@ def test_named_entry_declarations_are_rejected_inside_nodesets(entry_project, tm
     boundary = workflow["pipeline"]["nodes"][0]
     write(config.parent / "nodeset_types/invalid_entry.jsonc", {"type_key": "entry.nested", "display_name": "Nested",
         "description": "A child of the root workflow", "requires": [], "provides": [], "rulesets": [],
-        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}], "edges": [["start", "end"]], field: value}})
+        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}], "edges": [route("start", "end")], field: value}})
     workflow.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/invalid_entry.jsonc"}], pipeline={
         "nodes": [{**boundary, "id": "start"}, {**boundary, "id": "nested", "definition_id": "entry.nested"},
-            {**boundary, "id": "end"}], "edges": [["start", "nested"], ["nested", "end"]]})
+            {**boundary, "id": "end"}], "edges": [route("start", "nested"), route("nested", "end")]})
     nested = write(config.with_name("invalid-entry.jsonc"), workflow)
     args = ["--workspace", root / "vibeflow_config.jsonc", "--config", nested]
     target = ["--target", "node", "--profile", "single-esm"] if language == "javascript" else []
@@ -384,9 +384,9 @@ def test_default_rules_reject_disconnected_named_entries(entry_project, tmp_path
     for node in list(pipeline["nodes"]):
         if node["id"] in {"core", "end"}:
             pipeline["nodes"].append({**node, "id": "gui_" + node["id"]})
-    pipeline["edges"].remove(["gui", "core"])
+    pipeline["edges"].remove(route("gui", "core"))
     pipeline["edges"].extend([
-        ["gui", "gui_core"], ["gui_core", "gui_end"],
+        route("gui", "gui_core"), route("gui_core", "gui_end"),
         {"from": "cli", "to": "gui_core", "schedule": False, "transfer": True},
     ])
     disconnected = write(config.with_name("disconnected.jsonc"), value)

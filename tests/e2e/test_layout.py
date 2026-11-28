@@ -1,7 +1,7 @@
 """Branch order and independent folding from a real reviewed SDK project."""
 import json
 
-from .support import ROOT, cli, command, workspace, write
+from .support import ROOT, cli, command, workspace, write, route
 
 
 def test_expansion_preserves_parallel_branch_order(tmp_path,browser_runtime):
@@ -19,16 +19,16 @@ class Work:
         return {"type_key":key,"display_name":key,"description":"A real nested branch","rulesets":[],
             "requires":[],"provides":[],"pipeline":{"nodes":nodes,"edges":edges}}
     write(app / "configs/leaf.jsonc",group("layout.leaf",[node("start"),node("work","layout.work"),node("end")],
-        [["start","work"],["work","end"]]))
+        [route("start", "work"),route("work", "end")]))
     write(app / "configs/branch.jsonc",group("layout.branch",[node("start"),node("first","layout.leaf"),
         node("second","layout.leaf"),node("end",join_policy="all")],
-        [["start","first"],["start","second"],["first","end"],["second","end"]]))
+        [route("start", "first"),route("start", "second"),route("first", "end"),route("second", "end")]))
     nodes=[node("start"),node("request__start"),node("event__start"),node("request__boundary","layout.branch"),
         node("event__boundary","layout.branch"),node("request__end"),node("event__end")]
     config=write(app / "configs/main.jsonc",{"rulesets":[],"nodeset_imports":["leaf.jsonc","branch.jsonc"],"pipeline":{
-        "nodes":nodes,"edges":[["start","request__start"],["start","event__start"],
-            ["request__start","request__boundary"],["event__start","event__boundary"],
-            ["request__boundary","request__end"],["event__boundary","event__end"]]}})
+        "nodes":nodes,"edges":[route("start", "request__start"),route("start", "event__start"),
+            route("request__start", "request__boundary"),route("event__start", "event__boundary"),
+            route("request__boundary", "request__end"),route("event__boundary", "event__end")]}})
     write(app / "vibeflow_project.jsonc",{"project_target":"python","architecture":{"documents":[{
         "workflow":"configs/main.jsonc","document":"ARCHITECTURE.jsonc"}]}})
     cli(tmp_path,"review","--workspace",tmp_path / "vibeflow_config.jsonc","--config",config)

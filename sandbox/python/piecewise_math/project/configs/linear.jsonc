@@ -55,23 +55,33 @@
     "edges": [
       {
         "from": "start",
-        "to": "u"
+        "to": "u",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "u",
-        "to": "left"
+        "to": "left",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "copy"
+        "to": "copy",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "copy",
-        "to": "finish"
+        "to": "finish",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "finish",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

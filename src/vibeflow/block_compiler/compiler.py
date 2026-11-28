@@ -374,8 +374,10 @@ def _block(
 
 
 def _routes(compiled: CompiledGraph) -> tuple[RoutePlan, ...]:
-    return tuple(RoutePlan(edge.source, edge.target, edge.condition, edge.schedule, edge.transfer)
-        for edge in compiled.edges)
+    return tuple(
+        RoutePlan(edge.source, edge.target, edge.condition, schedule=edge.schedule, transfer=edge.transfer)
+        for edge in compiled.edges
+    )
 
 
 def _loop_plan(spec: LoopSpec) -> LoopPlan:

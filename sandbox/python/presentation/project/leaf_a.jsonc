@@ -41,18 +41,9 @@
       }
     ],
     "edges": [
-      [
-        "a_start",
-        "left"
-      ],
-      [
-        "left",
-        "right"
-      ],
-      [
-        "right",
-        "a_end"
-      ]
+      {"from": "a_start", "to": "left", "schedule": true, "transfer": true},
+      {"from": "left", "to": "right", "schedule": true, "transfer": true},
+      {"from": "right", "to": "a_end", "schedule": true, "transfer": true}
     ]
   }
 }

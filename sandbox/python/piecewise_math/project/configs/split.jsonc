@@ -79,57 +79,77 @@
     "edges": [
       {
         "from": "start",
-        "to": "u"
+        "to": "u",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "v"
+        "to": "v",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "u",
-        "to": "compare"
+        "to": "compare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "v",
-        "to": "compare"
+        "to": "compare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "u",
         "to": "left",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "v",
         "to": "right",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "compare",
         "to": "left",
-        "when": "route == 'left'"
+        "when": "route == 'left'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compare",
         "to": "right",
-        "when": "route == 'right'"
+        "when": "route == 'right'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "left_end"
+        "to": "left_end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right",
-        "to": "right_end"
+        "to": "right_end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "u",
         "to": "left_end",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "u",
         "to": "right_end",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       }
     ],
     "outputs": [

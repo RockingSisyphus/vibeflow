@@ -8,10 +8,10 @@
       { "id": "end", "definition_id": "sandbox.terminal", "display_name": "End", "description": "Ends after finishing the call." }
     ],
     "edges": [
-      { "from": "start", "to": "receive_event" },
-      { "from": "receive_event", "to": "finish_call", "when": "route == 'done'" },
-      { "from": "receive_event", "to": "finish_call", "when": "route == 'failed'" },
-      { "from": "finish_call", "to": "end" }
+      { "from": "start", "to": "receive_event", "schedule": true, "transfer": true },
+      { "from": "receive_event", "to": "finish_call", "when": "route == 'done'", "schedule": true, "transfer": true },
+      { "from": "receive_event", "to": "finish_call", "when": "route == 'failed'", "schedule": true, "transfer": true },
+      { "from": "finish_call", "to": "end", "schedule": true, "transfer": true }
     ],
     "outputs": [{ "type": "sandbox.math.result", "cardinality": "exactly_one", "display_name": "Final result", "as": "result" }]
   },

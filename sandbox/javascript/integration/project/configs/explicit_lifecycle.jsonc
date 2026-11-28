@@ -54,26 +54,11 @@
       }
     ],
     "edges": [
-      [
-        "start_application",
-        "open"
-      ],
-      [
-        "open",
-        "double"
-      ],
-      [
-        "double",
-        "close"
-      ],
-      [
-        "close",
-        "end"
-      ],
-      [
-        "start",
-        "start_application"
-      ],
+      {"from": "start_application", "to": "open", "schedule": true, "transfer": true},
+      {"from": "open", "to": "double", "schedule": true, "transfer": true},
+      {"from": "double", "to": "close", "schedule": true, "transfer": true},
+      {"from": "close", "to": "end", "schedule": true, "transfer": true},
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
       {
         "from": "start_application",
         "to": "close",

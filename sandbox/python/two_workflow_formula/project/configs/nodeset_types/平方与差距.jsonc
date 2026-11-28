@@ -24,12 +24,12 @@
       }
     ],
     "edges": [
-      ["start", "sum_squares"],
-      ["start", "difference"],
-      ["difference", "absolute_gap"],
-      ["sum_squares", "combine"],
-      ["absolute_gap", "combine"],
-      ["combine", "end"]
+      {"from": "start", "to": "sum_squares", "schedule": true, "transfer": true},
+      {"from": "start", "to": "difference", "schedule": true, "transfer": true},
+      {"from": "difference", "to": "absolute_gap", "schedule": true, "transfer": true},
+      {"from": "sum_squares", "to": "combine", "schedule": true, "transfer": true},
+      {"from": "absolute_gap", "to": "combine", "schedule": true, "transfer": true},
+      {"from": "combine", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {"type": "formula.square_gap", "as": "square_gap", "cardinality": "exactly_one", "display_name": "平方与差距项"}

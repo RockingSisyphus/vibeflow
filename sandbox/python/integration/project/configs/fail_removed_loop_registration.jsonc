@@ -26,10 +26,7 @@
       {
         "name": "old",
         "edges": [
-          [
-            "copy",
-            "increment"
-          ]
+          {"from": "copy", "to": "increment", "schedule": true, "transfer": true}
         ],
         "max_iterations": 2
       }

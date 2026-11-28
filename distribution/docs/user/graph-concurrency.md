@@ -15,7 +15,7 @@ flowchart LR
 
 标准 Workflow 规则将同一节点既回收又分发报告为错误 `GRAPH.JOIN.FORK_CONFLICT`，分支无法到达结束节点报告为错误 `GRAPH.FLOW.CANNOT_REACH_END`；验证和构建均拒绝这两类配置。
 
-这里的连接是实际调度边。仅传数据的 `schedule: false` 边不构成到结束节点的执行路径；需要传数据时可另外声明，不能用它替代工作节点到收集节点的正常下游连接。
+这里的连接均设置 `schedule: true`。仅传数据的边使用 `schedule: false, transfer: true`。每个工作节点须有调度路径经过收集节点到达结束节点。
 
 控制和数据来自不同分支时，已触发的调用会等必需输入到齐再运行。等待输入、等待汇合前驱和等待分发名额都不占用执行名额。
 

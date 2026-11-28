@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from .support import cli, findings, workspace, write
+from .support import cli, findings, workspace, write, route
 
 
 CASES = Path(__file__).with_name("cases")
@@ -71,7 +71,7 @@ def test_source_policy_matrix(tmp_path, family, group):
     write(app / "plugins/example/plugin.py", "\n".join(resources) + "\n")
     config = write(app / "configs/main.jsonc", {"rulesets":[],"plugins":[{
         "source":{"kind":"file","ref":"plugins/example/plugin.py"}}],"pipeline":{"nodes":nodes,
-        "edges":[[a["id"],b["id"]] for a,b in zip(nodes,nodes[1:])]}})
+        "edges":[route(a["id"], b["id"]) for a,b in zip(nodes,nodes[1:])]}})
     result = cli(tmp_path, "validate", "--workspace", tmp_path / "vibeflow_config.jsonc", "--config", config,
         "--json", success=False)
     report = findings(result)

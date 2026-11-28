@@ -87,11 +87,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "accumulate"
+        "to": "accumulate",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "accumulate",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

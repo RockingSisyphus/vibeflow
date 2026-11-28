@@ -61,26 +61,21 @@
       }
     ],
     "edges": [
-      [
-        "receive_start_application",
-        "receive"
-      ],
+      {"from": "receive_start_application", "to": "receive", "schedule": true, "transfer": true},
       {
         "from": "receive",
-        "to": "calculate"
+        "to": "calculate",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "calculate",
-        "to": "send"
+        "to": "send",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "send",
-        "send_end"
-      ],
-      [
-        "receive_start",
-        "receive_start_application"
-      ],
+      {"from": "send", "to": "send_end", "schedule": true, "transfer": true},
+      {"from": "receive_start", "to": "receive_start_application", "schedule": true, "transfer": true},
       {
         "from": "receive_start_application",
         "to": "send",

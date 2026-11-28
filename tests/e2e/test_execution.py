@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from .support import ROOT, cli, command, example, findings, write
+from .support import ROOT, cli, command, example, findings, write, route
 
 
 def cases(name):
@@ -122,7 +122,7 @@ def test_reused_nodeset_inherits_the_lock_of_each_call(tmp_path):
     ]
     root.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/locked_probe.jsonc"}], pipeline={
         "nodes": [start, *calls, {**end, "definition_id": start["definition_id"]}],
-        "edges": [["start", "first"], ["first", "second"], ["second", "end"]],
+        "edges": [route("start", "first"), route("first", "second"), route("second", "end")],
         "entry_mode": "async",
     })
     config = write(configs / "two_locked_calls.jsonc", root)

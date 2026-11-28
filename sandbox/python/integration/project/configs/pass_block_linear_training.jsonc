@@ -67,39 +67,57 @@
     "edges": [
       {
         "from": "start",
-        "to": "training_input"
+        "to": "training_input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "training_input",
-        "to": "forward_loss"
+        "to": "forward_loss",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "forward_loss",
-        "to": "backward_grad"
+        "to": "backward_grad",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "backward_grad",
-        "to": "optimizer_step"
+        "to": "optimizer_step",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "optimizer_step",
-        "to": "training_metrics"
+        "to": "training_metrics",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "training_metrics",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "forward_loss",
-        "to": "training_metrics"
+        "to": "training_metrics",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "training_input",
-        "to": "backward_grad"
+        "to": "backward_grad",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "training_input",
-        "to": "optimizer_step"
+        "to": "optimizer_step",
+        "schedule": false,
+        "transfer": true
       }
     ],
     "outputs": [

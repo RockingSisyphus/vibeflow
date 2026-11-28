@@ -14,7 +14,10 @@
         "similar_to": {"node": "start", "relationship": "copy", "reason": "两个节点都只标记流程边界。"}
       }
     ],
-    "edges": [["start", "score"], ["score", "end"]],
+    "edges": [
+      {"from": "start", "to": "score", "schedule": true, "transfer": true},
+      {"from": "score", "to": "end", "schedule": true, "transfer": true}
+    ],
     "outputs": [
       {"type": "formula.square_gap", "as": "square_gap", "display_name": "平方与差距项", "cardinality": "exactly_one"}
     ]

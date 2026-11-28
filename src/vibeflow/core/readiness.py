@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from vibeflow.core.algorithms import strongly_connected_components
 from vibeflow.core.constants import FlowKind
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
-from vibeflow.core.edge_roles import join_gate
-from vibeflow.core.flow import JOIN_POLICY_ALL, STATUS_PLANNED
+from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE, STATUS_PLANNED
 
 
 def incoming_routes(routes):
@@ -37,16 +36,12 @@ class CallReadiness:
 
 def call_readiness(nodes, schedule_incoming, starts):
     seeded = input_seed_nodes(nodes, schedule_incoming, starts)
-    return {
-        name: CallReadiness(
-            name in seeded,
-            *join_gate(
-                node.join_policy, schedule_incoming.get(name, ()),
-                {item.type for item in node.requires}, nodes,
-            ),
-        )
-        for name, node in nodes.items()
-    }
+    readiness = {}
+    for name, node in nodes.items():
+        tokens = tuple(dict.fromkeys(edge.pair for edge in schedule_incoming.get(name, ())))
+        policy = (node.join_policy or JOIN_POLICY_ANY_ACTIVE) if tokens else None
+        readiness[name] = CallReadiness(name in seeded, policy, tokens)
+    return readiness
 
 
 def initial_input_nodes(graph, compiled):
@@ -80,9 +75,8 @@ def mixed_dependency_cycles(graph, compiled):
             groups[name] = []
             continue
         required = {req.type for req in node.requires if req.cardinality == CARDINALITY_EXACTLY_ONE}
-        routes = scheduled[name]
         check = readiness[name]
-        predecessors = {source for source, _ in check.tokens} if check.tokens else {edge.source for edge in routes}
+        predecessors = {source for source, _ in check.tokens}
         gates = ([("", {source}) for source in sorted(predecessors)] if check.policy == JOIN_POLICY_ALL
                  else [("", predecessors)] if predecessors else [])
         data = [(kind, transfers[name][kind]) for kind in sorted(required)

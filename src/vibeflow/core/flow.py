@@ -198,17 +198,26 @@ class NodeCallSpec:
     def flow_kind(self) -> FlowKind | None:
         return self.resolved_type.flow_kind if self.resolved_type is not None else None
 
+
+def validate_edge_roles(schedule: bool, transfer: bool) -> None:
+    if not isinstance(schedule, bool) or not isinstance(transfer, bool):
+        raise ValueError("edge must explicitly declare boolean schedule and transfer")
+    if not (schedule or transfer):
+        raise ValueError("edge must schedule, transfer, or both")
+
+
 @dataclass(frozen=True)
 class EdgeSpec:
     source: str
     target: str
     when: str = ""
-    schedule: bool | None = None
-    transfer: bool | None = None
+    schedule: bool = field(kw_only=True)
+    transfer: bool = field(kw_only=True)
 
     condition: Condition | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
+        validate_edge_roles(self.schedule, self.transfer)
         if not isinstance(self.when, str):
             raise ValueError("edge condition must be a string")
         object.__setattr__(self, "when", self.when.strip())
@@ -217,34 +226,6 @@ class EdgeSpec:
     @property
     def pair(self) -> tuple[str, str]:
         return (self.source, self.target)
-
-@dataclass(frozen=True)
-class ResolvedEdge:
-    """One route derived from one authored declaration."""
-
-    declaration: EdgeSpec
-    schedule: bool
-    transfer: bool
-
-    @property
-    def source(self) -> str:
-        return self.declaration.source
-
-    @property
-    def target(self) -> str:
-        return self.declaration.target
-
-    @property
-    def pair(self) -> tuple[str, str]:
-        return self.declaration.pair
-
-    @property
-    def when(self) -> str:
-        return self.declaration.when
-
-    @property
-    def condition(self) -> Condition | None:
-        return self.declaration.condition
 
     def to_dict(self) -> dict[str, object]:
         return {"from": self.source, "to": self.target, "when": self.when,

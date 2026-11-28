@@ -12,9 +12,9 @@
       }
     ],
     "edges": [
-      ["start", "add_one"],
-      ["add_one", "multiply"],
-      ["multiply", "end"]
+      {"from": "start", "to": "add_one", "schedule": true, "transfer": true},
+      {"from": "add_one", "to": "multiply", "schedule": true, "transfer": true},
+      {"from": "multiply", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [{"type": "formula.product", "as": "product", "display_name": "相邻整数乘积", "cardinality": "exactly_one"}]
   }

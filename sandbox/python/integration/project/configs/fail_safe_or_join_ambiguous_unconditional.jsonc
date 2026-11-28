@@ -41,24 +41,34 @@
     "edges": [
       {
         "from": "start",
-        "to": "left_value"
+        "to": "left_value",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "alt_value"
+        "to": "alt_value",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left_value",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "alt_value",
         "to": "join",
-        "when": "flow.use_alt == true"
+        "when": "flow.use_alt == true",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "join",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -50,11 +50,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "compute"
+        "to": "compute",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compute",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

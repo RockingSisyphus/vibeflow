@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Mapping, Sequence
 
 from vibeflow.core.constants import FlowKind
-from vibeflow.core.flow import GraphConfig, JOIN_POLICY_ALL, ResolvedEdge
+from vibeflow.core.flow import GraphConfig, JOIN_POLICY_ALL, EdgeSpec
 
 EDGE_CLASS_MAINLINE = "mainline"
 EDGE_CLASS_DATA_BYPASS = "data_bypass"
@@ -27,9 +27,9 @@ def mainline_findings(graph, compiled, *, owner="pipeline"):
 
 def _mainline_findings(
     graph: GraphConfig,
-    sync_edges: tuple[ResolvedEdge, ...],
-    mainline_edges: tuple[ResolvedEdge, ...],
-    data_bypass_edges: tuple[ResolvedEdge, ...],
+    sync_edges: tuple[EdgeSpec, ...],
+    mainline_edges: tuple[EdgeSpec, ...],
+    data_bypass_edges: tuple[EdgeSpec, ...],
     *,
     flow_kinds: Mapping[str, FlowKind],
     owner: str,
@@ -143,8 +143,8 @@ def _mainline_findings(
 
 
 def _fanout_has_explicit_join(
-    outgoing: Sequence[ResolvedEdge],
-    schedule_outgoing: Mapping[str, Sequence[ResolvedEdge]],
+    outgoing: Sequence[EdgeSpec],
+    schedule_outgoing: Mapping[str, Sequence[EdgeSpec]],
     nodes_by_name: Mapping[str, object],
 ) -> bool:
     if len(outgoing) <= 1:
@@ -174,7 +174,7 @@ def _fanout_has_explicit_join(
     return len(predecessors) > 1 and getattr(nodes_by_name[join], "join_policy", "") == JOIN_POLICY_ALL
 
 
-def _start_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
+def _start_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
     incoming = _incoming(edges)
     starts = {
         node.id
@@ -186,7 +186,7 @@ def _start_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds
     return {node.id for node in graph.nodes[:1]}
 
 
-def _end_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
+def _end_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
     outgoing = _outgoing(edges)
     ends = {
         node.id
@@ -201,13 +201,13 @@ def _end_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds: 
 def _finding(
     rule_id: str,
     owner: str,
-    edge: ResolvedEdge,
+    edge: EdgeSpec,
     why_invalid: str,
     *,
     attempted: str,
     mainline_path: Sequence[str],
     branch_nodes: Sequence[str],
-    branch_edges: Sequence[ResolvedEdge],
+    branch_edges: Sequence[EdgeSpec],
     suggested_fixes: Sequence[str],
 ) -> MainlineFinding:
     details = {
@@ -225,21 +225,21 @@ def _finding(
     return MainlineFinding(rule_id=rule_id, source=edge.source, target=edge.target, message=why_invalid, details=details)
 
 
-def _outgoing(edges: tuple[ResolvedEdge, ...]) -> dict[str, tuple[ResolvedEdge, ...]]:
-    grouped: dict[str, list[ResolvedEdge]] = {}
+def _outgoing(edges: tuple[EdgeSpec, ...]) -> dict[str, tuple[EdgeSpec, ...]]:
+    grouped: dict[str, list[EdgeSpec]] = {}
     for edge in edges:
         grouped.setdefault(edge.source, []).append(edge)
     return {key: tuple(value) for key, value in grouped.items()}
 
 
-def _incoming(edges: tuple[ResolvedEdge, ...]) -> dict[str, tuple[ResolvedEdge, ...]]:
-    grouped: dict[str, list[ResolvedEdge]] = {}
+def _incoming(edges: tuple[EdgeSpec, ...]) -> dict[str, tuple[EdgeSpec, ...]]:
+    grouped: dict[str, list[EdgeSpec]] = {}
     for edge in edges:
         grouped.setdefault(edge.target, []).append(edge)
     return {key: tuple(value) for key, value in grouped.items()}
 
 
-def _walk(starts: set[str], outgoing: Mapping[str, Sequence[ResolvedEdge]]) -> set[str]:
+def _walk(starts: set[str], outgoing: Mapping[str, Sequence[EdgeSpec]]) -> set[str]:
     seen: set[str] = set()
     pending = list(starts)
     while pending:
@@ -252,7 +252,7 @@ def _walk(starts: set[str], outgoing: Mapping[str, Sequence[ResolvedEdge]]) -> s
     return seen
 
 
-def _reverse_reachable(ends: set[str], edges: tuple[ResolvedEdge, ...]) -> set[str]:
+def _reverse_reachable(ends: set[str], edges: tuple[EdgeSpec, ...]) -> set[str]:
     incoming = _incoming(edges)
     seen: set[str] = set()
     pending = list(ends)
@@ -266,7 +266,7 @@ def _reverse_reachable(ends: set[str], edges: tuple[ResolvedEdge, ...]) -> set[s
     return seen | ends
 
 
-def _path_between(source: str, target: str, edges: tuple[ResolvedEdge, ...]) -> list[str]:
+def _path_between(source: str, target: str, edges: tuple[EdgeSpec, ...]) -> list[str]:
     outgoing = _outgoing(edges)
     pending: list[tuple[str, list[str]]] = [(source, [source])]
     seen = {source}
@@ -282,7 +282,7 @@ def _path_between(source: str, target: str, edges: tuple[ResolvedEdge, ...]) -> 
     return []
 
 
-def _first_mainline_path(starts: set[str], ends: set[str], edges: tuple[ResolvedEdge, ...]) -> list[str]:
+def _first_mainline_path(starts: set[str], ends: set[str], edges: tuple[EdgeSpec, ...]) -> list[str]:
     for start in sorted(starts):
         for end in sorted(ends):
             path = _path_between(start, end, edges)

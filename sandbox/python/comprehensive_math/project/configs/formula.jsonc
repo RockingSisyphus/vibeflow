@@ -220,74 +220,98 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "receive"
+        "to": "receive",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "offset"
+        "to": "offset",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "offset",
-        "to": "finish"
+        "to": "finish",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "receive",
-        "to": "prepare"
+        "to": "prepare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "receive",
-        "to": "companion"
+        "to": "companion",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "prepare",
-        "to": "route"
+        "to": "route",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "square",
-        "when": "nonnegative == true"
+        "when": "nonnegative == true",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "negative",
-        "when": "nonnegative == false"
+        "when": "nonnegative == false",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "square",
-        "to": "choice"
+        "to": "choice",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "negative",
-        "to": "choice"
+        "to": "choice",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "choice",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "companion",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "join",
-        "to": "loop"
+        "to": "loop",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "loop",
-        "to": "finish"
+        "to": "finish",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "finish",
-        "to": "send"
+        "to": "send",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "send",
-        "send_end"
-      ],
-      [
-        "start",
-        "start_application"
-      ],
+      {"from": "send", "to": "send_end", "schedule": true, "transfer": true},
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
       {
         "from": "start_application",
         "to": "send",

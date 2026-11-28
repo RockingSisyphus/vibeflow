@@ -36,11 +36,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "side_value"
+        "to": "side_value",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "side_value",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

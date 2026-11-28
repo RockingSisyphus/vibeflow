@@ -94,7 +94,7 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
         } if root else {}
         return GraphConfig(
             nodes=tuple(node_from_record(item) for item in data["nodes"]),
-            edges=tuple(EdgeSpec(item["from"], item["to"], item["when"], item["schedule"], item["transfer"])
+            edges=tuple(EdgeSpec(item["from"], item["to"], item["when"], schedule=item["schedule"], transfer=item["transfer"])
                         for item in data["edges"]),
             nodeset_types=definitions, inputs=_inputs(data["inputs"]), outputs=_outputs(data["outputs"]),
             max_steps=data["max_steps"], entry_mode=data["entry_mode"], project_root=relocate(data["project_root"]),

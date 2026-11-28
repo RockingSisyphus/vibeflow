@@ -42,23 +42,33 @@
     "edges": [
       {
         "from": "start",
-        "to": "seed"
+        "to": "seed",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "side_task"
+        "to": "side_task",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "seed",
-        "to": "main_add"
+        "to": "main_add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "main_add",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "side_task",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -74,38 +74,53 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "prepare"
+        "to": "prepare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "prepare",
-        "to": "compute"
+        "to": "compute",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compute",
-        "to": "route"
+        "to": "route",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compute",
         "to": "external",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "external",
-        "when": "flow.route == 'external'"
+        "when": "flow.route == 'external'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "again_end",
-        "when": "flow.route == 'again'"
+        "when": "flow.route == 'again'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -16,6 +16,13 @@ from threading import Thread
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def route(source, target, *, schedule=True, transfer=True, when=""):
+    edge = {"from": source, "to": target, "schedule": schedule, "transfer": transfer}
+    if when:
+        edge["when"] = when
+    return edge
+
+
 def write(path: Path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(value if isinstance(value, str) else json.dumps(value, indent=2), encoding="utf-8")

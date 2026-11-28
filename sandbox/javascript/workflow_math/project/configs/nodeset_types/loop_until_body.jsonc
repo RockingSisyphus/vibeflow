@@ -62,15 +62,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "increment"
+        "to": "increment",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "increment",
-        "to": "done"
+        "to": "done",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "done",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

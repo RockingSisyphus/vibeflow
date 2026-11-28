@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
-from tests.e2e.support import cli,write
+from tests.e2e.support import cli,write, route
 
 
 def register(root,target):
@@ -42,7 +42,7 @@ def python_project(root):
     workspace, config = python_input_project(root, source, plugin_source)
     data = json.loads(config.read_text())
     data['rulesets'] = ['vibeflow.workflow']
-    data['pipeline'] = {'entry_mode': 'async', 'nodes': [{'id': key, 'definition_id': node, 'display_name': key, 'description': key} for key, node in [('start', 'peer.boundary'), ('work', 'peer.work'), ('end', 'peer.boundary')]], 'edges': [['start', 'work'], ['work', 'end']], 'outputs': [{'type': 'number', 'as': 'result', 'cardinality': 'exactly_one', 'display_name': 'Result'}]}
+    data['pipeline'] = {'entry_mode': 'async', 'nodes': [{'id': key, 'definition_id': node, 'display_name': key, 'description': key} for key, node in [('start', 'peer.boundary'), ('work', 'peer.work'), ('end', 'peer.boundary')]], 'edges': [route('start', 'work'), route('work', 'end')], 'outputs': [{'type': 'number', 'as': 'result', 'cardinality': 'exactly_one', 'display_name': 'Result'}]}
     data['pipeline']['nodes'][1]['rulesets'] = ['vibeflow.process']
     config.write_text(json.dumps(data))
     return (workspace, config)
@@ -91,7 +91,7 @@ def node_module(root, *, caller=False, peer=None, prefix=""):
         "nodes":[{"id":key,"definition_id":"peer.work" if key=="work" else "peer.boundary",
                   "display_name":key,"description":key, **({"config":peer or {}} if key=="work" else {})}
                  for key in ("start","work","end")],
-        "edges":[["start","work"],["work","end"]],
+        "edges":[route("start", "work"),route("work", "end")],
         "outputs":[{"type":"number","as":"result","cardinality":"exactly_one","display_name":"Result"}],
     }
     config.write_text(json.dumps(value))

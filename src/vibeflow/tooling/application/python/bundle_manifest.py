@@ -8,7 +8,7 @@ from vibeflow.targets.shared.aot_publish import (
 )
 
 
-PYTHON_AOT_FORMAT = "vibeflow.aot-build.v12"
+PYTHON_AOT_FORMAT = "vibeflow.aot-build.v13"
 
 
 def _validate_target_metadata(value: Mapping[str, Any]) -> None:

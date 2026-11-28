@@ -76,22 +76,10 @@
       }
     ],
     "edges": [
-      [
-        "start",
-        "outer_a"
-      ],
-      [
-        "outer_a",
-        "outer_b"
-      ],
-      [
-        "outer_b",
-        "loop"
-      ],
-      [
-        "loop",
-        "end"
-      ]
+      {"from": "start", "to": "outer_a", "schedule": true, "transfer": true},
+      {"from": "outer_a", "to": "outer_b", "schedule": true, "transfer": true},
+      {"from": "outer_b", "to": "loop", "schedule": true, "transfer": true},
+      {"from": "loop", "to": "end", "schedule": true, "transfer": true}
     ]
   }
 }

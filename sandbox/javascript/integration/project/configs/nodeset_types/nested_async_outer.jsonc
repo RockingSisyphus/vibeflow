@@ -65,16 +65,17 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "inner"
+        "to": "inner",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "inner",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ]
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

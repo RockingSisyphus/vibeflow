@@ -164,51 +164,75 @@
     "edges": [
       {
         "from": "start",
-        "to": "seed"
+        "to": "seed",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "seed",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "external_boost"
+        "to": "external_boost",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external_boost",
-        "to": "worker_a"
+        "to": "worker_a",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external_boost",
-        "to": "worker_b"
+        "to": "worker_b",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external_boost",
-        "to": "worker_c"
+        "to": "worker_c",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external_boost",
-        "to": "worker_d"
+        "to": "worker_d",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external_boost",
-        "to": "end"
+        "to": "end",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "worker_a",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "worker_b",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "worker_c",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "worker_d",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -110,11 +110,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "inner_loop"
+        "to": "inner_loop",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "inner_loop",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

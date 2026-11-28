@@ -96,11 +96,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "loop"
+        "to": "loop",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "loop",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

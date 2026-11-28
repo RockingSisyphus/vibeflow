@@ -48,19 +48,27 @@
     "edges": [
       {
         "from": "start",
-        "to": "input_boundary"
+        "to": "input_boundary",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input_boundary",
-        "to": "process_payload"
+        "to": "process_payload",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "process_payload",
-        "to": "output_boundary"
+        "to": "output_boundary",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "output_boundary",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

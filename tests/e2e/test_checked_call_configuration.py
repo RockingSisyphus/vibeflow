@@ -6,7 +6,7 @@ import pytest
 
 from sandbox.python.runtime_observation.project import write_project
 from .cooperation import prepare
-from .support import ROOT, cli, command, findings, write
+from .support import ROOT, cli, command, findings, write, route
 
 
 @pytest.mark.parametrize("language", ["python", "javascript"])
@@ -21,7 +21,7 @@ def test_workflow_call_error_reaches_all_checks(tmp_path, language, toolchain, b
         graph = data["pipeline"]
         graph["entries"]["local"] = {"start": "local_only", "inputs": [], "outputs": []}
         graph["nodes"].append({**graph["nodes"][0], "id": "local_only"})
-        graph["edges"].append({"from": "local_only", "to": "end", "transfer": False})
+        graph["edges"].append(route("local_only", "end", transfer=False))
     write(config, data)
     options = ["--workspace", workspace, "--config", config]
     target = ["--target", "node", "--profile", "single-esm"] if language == "javascript" else []
@@ -119,7 +119,7 @@ class Outside:
         "nodes": [start, {"id": "phase", "definition_id": "probe.phase", "display_name": "Phase",
             "description": "Invoke the nested graph", "node_configs": {"inspect": {"cleanup_record_roots": 5}}},
             {**inspect, "id": "phase.inspect", "definition_id": "probe.outside"}, end],
-        "edges": [["start", "phase"], ["phase", "phase.inspect"], ["phase.inspect", "end"]],
+        "edges": [route("start", "phase"), route("phase", "phase.inspect"), route("phase.inspect", "end")],
         "outputs": [body["outputs"][0], {"type": "probe.outside_result", "as": "outside",
             "display_name": "Outer result", "cardinality": "exactly_one"}],
     })
@@ -166,7 +166,7 @@ def test_mainline_warning_is_reported_once(tmp_path):
     data = json.loads(config.read_text(encoding="utf-8"))
     graph = data["pipeline"]
     graph["nodes"].append({**graph["nodes"][-1], "id": "side"})
-    graph["edges"].append(["start", "side"])
+    graph["edges"].append(route("start", "side"))
     write(config, data)
     outcome = cli(tmp_path, "validate", "--workspace", tmp_path / "vibeflow_config.jsonc", "--config", config, "--json")
     report = json.loads(outcome.stdout)

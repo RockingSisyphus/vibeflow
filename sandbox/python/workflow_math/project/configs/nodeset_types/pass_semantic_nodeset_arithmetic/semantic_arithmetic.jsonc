@@ -67,15 +67,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "add_pair"
+        "to": "add_pair",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add_pair",
-        "to": "scale"
+        "to": "scale",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "scale",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

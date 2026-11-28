@@ -2,6 +2,8 @@
 from copy import deepcopy
 import json
 
+from .support import route
+
 SUCCESS_CASES = (('concurrent', 'success', None), ('capacity-four', 'queue4', 4), ('default-eight', 'queue8', 8))
 
 TOPOLOGY_CASES = {'collector-dispatch': ('GRAPH.JOIN.FORK_CONFLICT', 'error'), 'disconnected-worker': ('GRAPH.FLOW.CANNOT_REACH_END', 'error')}
@@ -22,7 +24,7 @@ def write_cases(work):
         data = deepcopy(original)
         graph = data['pipeline']
         if name == 'disconnected-worker':
-            graph['edges'].remove(['w11', 'collect'])
+            graph['edges'].remove(route('w11', 'collect'))
         else:
             keep = {'start', 'w0', 'w1', 'w2', 'w3', 'w4', 'collect', 'end'}
             graph['nodes'] = [node for node in graph['nodes'] if node['id'] in keep]
@@ -31,7 +33,7 @@ def write_cases(work):
                     node['definition_id'] = 'native.noop'
             graph['outputs'] = []
             next((node for node in graph['nodes'] if node['id'] == 'w0'))['join_policy'] = 'all'
-            graph['edges'] = [['start', 'w1'], ['start', 'w2'], ['w1', 'w0'], ['w2', 'w0'], ['w0', 'w3'], ['w0', 'w4'], ['w3', 'collect'], ['w4', 'collect'], ['collect', 'end']]
+            graph['edges'] = [route('start', 'w1'), route('start', 'w2'), route('w1', 'w0'), route('w2', 'w0'), route('w0', 'w3'), route('w0', 'w4'), route('w3', 'collect'), route('w4', 'collect'), route('collect', 'end')]
         (directory / f'{name}.jsonc').write_text(json.dumps(data, indent=2) + '\n')
 
 def assert_worker_trace(events, capacity=None):

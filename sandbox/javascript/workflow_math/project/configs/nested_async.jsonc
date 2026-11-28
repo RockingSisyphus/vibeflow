@@ -52,16 +52,17 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "outer"
+        "to": "outer",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "outer",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ]
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

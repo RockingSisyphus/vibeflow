@@ -61,25 +61,35 @@
     "edges": [
       {
         "from": "start",
-        "to": "prepare"
+        "to": "prepare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "prepare",
-        "to": "route"
+        "to": "route",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "dead",
-        "when": "flow.route == 'again'"
+        "when": "flow.route == 'again'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "dead",
-        "to": "sink"
+        "to": "sink",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "end",
-        "when": "flow.route == 'external'"
+        "when": "flow.route == 'external'",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

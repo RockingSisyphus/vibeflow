@@ -49,15 +49,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "train"
+        "to": "train",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "train",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

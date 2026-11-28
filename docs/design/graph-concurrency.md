@@ -6,7 +6,7 @@
 
 NodeCallSpec 只描述正常调用；Nodeset 和 Loop 继续复用普通子图。断路检查沿正常调度边反向分析结束可达性，所有 worker 都参加检查。分支的首个必经合流点必须是多前驱 all 汇合节点；绕过收集器的出口、先隐式合流再放单输入标记都不构成有效收集。多前驱 all 节点继续分发多路时，由两 Target 共用的 join 检查产生错误级 `GRAPH.JOIN.FORK_CONFLICT`，阻止验证和构建；不再保留 mainline review 中仅作警告的重复路径。
 
-Workflow ABI v16 的 Block 种类限定为 workflow、nodeset、loop。解码器拒绝旧 ABI 和已删除字段，调用方必须重建产物。Core 和 Block Compiler 保存纯数据，不持有线程、Promise 或语言 callable。
+Workflow ABI v17 的 Block 种类限定为 workflow、nodeset、loop。解码器拒绝旧 ABI 和已删除字段，调用方必须重建产物。Core 和 Block Compiler 保存纯数据，不持有线程、Promise 或语言 callable。
 
 ## Target 调度
 
@@ -14,7 +14,7 @@ Python 的 [scheduler.py](../../src/vibeflow/targets/python/runtime/scheduler.py
 
 JavaScript 的 [AOT 生成器](../../src/vibeflow/targets/javascript/frontend/codegen_generator.py) 提前编译路由和汇合条件，[共享调度器](../../src/vibeflow/targets/javascript/resources/static_scheduler.mjs) 执行这些表。running Map 保存已启动调用，失败后向共享 AbortController 发出停止请求，并等待剩余调用结束。同步入口保持同步 ABI，不创建 Worker。
 
-Core 先确定每条路线的角色和每个调用的汇合条件，入口投影、静态检查、Workflow 计划和架构展示消费已解析的路线。两个执行器分别记录等待执行的调用、入边完成信号和输入 envelope。调度边登记等待中的调用，数据边补齐输入。准入同时检查调用的输入、汇合和所属分发的额度。任务完成后重新判断等待中的调用。没有剩余任务能够推进时，本次块结束并按公共输出契约收集结果。all 交付保留每个 envelope，按节点声明顺序排序，且每轮消费已用的入边信号。
+每条边在 Config 中声明调度和传递角色。入口投影、静态检查、Workflow 计划和架构展示读取同一份声明。两个执行器分别记录等待执行的调用、入边完成信号和输入 envelope。调度边登记等待中的调用，数据边补齐输入。默认 `any_active` 允许任一已激活的调度前驱触发，`all` 等待所有调度前驱。准入同时检查调用的输入、汇合和所属分发的额度。任务完成后重新判断等待中的调用。没有剩余任务能够推进时，本次块结束并按公共输出契约收集结果。all 交付保留每个 envelope，按节点声明顺序排序，且每轮消费已用的入边信号。
 
 Core 对每个有效入口检查调度与必需输入是否互相阻塞。分析使用和两端相同的入口输入投递与汇合条件，把条件边和多个来源都当成可能出现的选择。在这些选择都已纳入后仍无法启动的混合依赖环，以 `GRAPH.READINESS.DEADLOCK` 报告。
 

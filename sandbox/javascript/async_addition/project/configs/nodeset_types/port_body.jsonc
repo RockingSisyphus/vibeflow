@@ -72,28 +72,35 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "receive"
+        "to": "receive",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "receive",
-        "to": "unpack"
+        "to": "unpack",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "unpack",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "send"
+        "to": "send",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "send",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ],
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
       {
         "from": "start_application",
         "to": "send",

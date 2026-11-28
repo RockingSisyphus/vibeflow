@@ -1,12 +1,23 @@
 # 发行与文档装配
 
-当前本地分发版本为 1.5.6。版本使用 Workflow ABI v12、Plugin ABI v5、Python AOT v8、JavaScript AOT v6、预览快照 v5、Rule ABI v3 和协作启动清单 v2。本页记录本地分发包的构建与解压验证。 [源码测试覆盖](../../sandbox/TEST_COVERAGE.md)
+已分发的 1.5.6 使用 Workflow ABI v12、Plugin ABI v5、Python AOT v8、JavaScript AOT v6、预览快照 v5、Rule ABI v3 和协作启动清单 v2。本页记录各版本的构建与解压验证。 [源码测试覆盖](../../sandbox/TEST_COVERAGE.md)
 
 1.3.5 修复 JavaScript 核心 SDK 解压到 workspace 内时被误认成业务资源的问题：Target 按既有资源清单识别准确文件，在形成业务引用与插件源码闭包时排除核心内部依赖；原始分析保留，用户贡献声明及共享 Rule 政策不变。1.3.4 统一资源使用 Rule 与 `vibeflow.resource_use.v1` 结果：独立 BaseLib（包括间接依赖）必须显式声明，Plugin 贡献资源整包引入并禁止重复声明，贡献代码实际路径必须位于所属 Plugin 目录。Python、JavaScript 的验证、构建、运行准备和展示共同消费规则结果；旧选择器及重复许可检查已删除。Python AOT 按实际引用收集实现，未引用的可用库不随包加载或复制。预览最新快照覆盖各注册 root 当前仍存在的 workflow，继续隐藏 Plugin 贡献资源。1.3.3 的 global_state 环境变量能力保留。
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码使用 Workflow ABI v16、Plugin ABI v6、Python AOT v11、Rule ABI v5 和预览快照 v7。新版加载器需要重新构建旧格式产物。NodeType、调用参数和编译边的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。以下 1.5.6 记录对应已分发的旧格式。
+当前源码版本为 1.6.0，使用 Workflow ABI v17、Plugin ABI v6、Python AOT v13、JavaScript AOT v6、Rule ABI v5 和预览快照 v7。先为配置中的每条边填写两个角色，再重新构建 Python bundle 和 JavaScript AOT。NodeType、调用参数、编译边及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.6.0 本地构建
+
+2026-11-28 使用 `python distribution/build.py --profile all` 构建，构建器的仓库自检通过。分别解压两份最终 ZIP，验证包内版本和内核，重命名项目根后运行 Python、JavaScript 示例的审查与构建。移除解压工作区后，Python bundle 和 Node.js AOT 均独立运行并返回预期业务输出。两个包的内核字节一致。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.6.0.zip` | 2,453,624 |
+| `vibeflow-distribution-autonomous-1.6.0.zip` | 2,453,158 |
+
+两份 ZIP 与 `SHA256SUMS-1.6.0.txt` 保存在 `dist/`，校验通过。
 
 ## 1.5.6 本地构建
 
@@ -21,7 +32,7 @@ JS AOT 的 `all` 汇合执行时消费本轮的入边信号。JavaScript 工具�
 | `vibeflow-distribution-1.5.6.zip` | 2,462,253 |
 | `vibeflow-distribution-autonomous-1.5.6.zip` | 2,461,786 |
 
-两份 ZIP 与 `SHA256SUMS-1.5.6.txt` 保存在 `dist/`，校验通过。
+随 1.6.0 构建，两份 ZIP 与 `SHA256SUMS-1.5.6.txt` 转入 `archive/`，校验通过。
 
 ## 1.5.5 历史构建
 

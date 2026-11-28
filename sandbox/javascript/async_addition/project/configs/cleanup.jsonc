@@ -40,9 +40,9 @@
       }
     ],
     "edges": [
-      ["cleanup_start", "cleanup_start_application"],
-      ["cleanup_start_application", "close"],
-      ["close", "cleanup_end"]
+      {"from": "cleanup_start", "to": "cleanup_start_application", "schedule": true, "transfer": true},
+      {"from": "cleanup_start_application", "to": "close", "schedule": true, "transfer": true},
+      {"from": "close", "to": "cleanup_end", "schedule": true, "transfer": true}
     ],
     "outputs": []
   }

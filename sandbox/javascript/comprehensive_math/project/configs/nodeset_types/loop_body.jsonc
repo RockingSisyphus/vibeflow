@@ -69,11 +69,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "step"
+        "to": "step",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "step",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

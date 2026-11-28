@@ -79,31 +79,45 @@
     "edges": [
       {
         "from": "start",
-        "to": "direct"
+        "to": "direct",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "direct",
-        "to": "disabled"
+        "to": "disabled",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "disabled",
-        "to": "left"
+        "to": "left",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "right"
+        "to": "right",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right",
-        "to": "takeover"
+        "to": "takeover",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "takeover",
-        "to": "muted"
+        "to": "muted",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "muted",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ]
   },

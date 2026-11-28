@@ -117,15 +117,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "seed"
+        "to": "seed",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "seed",
-        "to": "outer_loop"
+        "to": "outer_loop",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "outer_loop",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

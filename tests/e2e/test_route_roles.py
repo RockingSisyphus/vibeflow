@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from .host_projects import register
-from .support import ROOT, cli, command, serve, write
+from .support import ROOT, cli, command, route, serve, write
 
 
 def _call(name, definition=None, **fields):
@@ -16,7 +16,7 @@ def _call(name, definition=None, **fields):
 
 
 def _control(source, target):
-    return {"from": source, "to": target, "transfer": False}
+    return route(source, target, transfer=False)
 
 
 def _project(root, language, toolchain):
@@ -28,6 +28,8 @@ def _project(root, language, toolchain):
     contracts = {
         "terminal": {},
         "relay": {},
+        "choose": {"provides": [{"key": "flag", "type": "route.flag", "display_name": "Flag"}],
+                   "output_semantics": {"flag": ["Select the route around the calculation"]}},
         "produce": {"provides": [{"key": "number", "type": "route.number", "display_name": "Number"}],
                     "output_semantics": {"number": ["Input to the calculation"]}},
         "consume": {
@@ -41,17 +43,18 @@ def _project(root, language, toolchain):
     }
     if language == "python":
         lines = ["from vibeflow.targets.python.sdk import node"]
-        runs = {"produce": 'return {"number": 3}',
+        runs = {"produce": 'return {"number": 3}', "choose": 'return {"flag": True}',
                 "consume": 'return {"doubled": 2 * inputs["route.number"]["value"]}'}
         plugin = '''from vibeflow.targets.python.sdk import Plugin, data_schema
 plugin = Plugin(id="route.schema", resources=[
+    data_schema(type_key="route.flag", schema={"type": "boolean"}),
     data_schema(type_key="route.number", schema={"type": "integer"}),
     data_schema(type_key="route.doubled", schema={"type": "integer"}),
 ])
 '''
     else:
         lines = ['import {defineNode} from "@vibeflow/plugin";']
-        runs = {"produce": "return {number: 3};", "consume": '''
+        runs = {"produce": "return {number: 3};", "choose": "return {flag: true};", "consume": '''
     const local = params.local.visits;
     const shared = params._global.shared.visits;
     const doubled = 2 * inputs["route.number"].value + local.length + shared.length;
@@ -61,12 +64,13 @@ plugin = Plugin(id="route.schema", resources=[
 '''}
         plugin = '''import {definePlugin, defineDataSchema} from "@vibeflow/plugin";
 export const plugin = definePlugin({id: "route.schema", resources: [
+    defineDataSchema({type_key: "route.flag", schema: {type: "boolean"}}),
     defineDataSchema({type_key: "route.number", schema: {type: "integer"}}),
     defineDataSchema({type_key: "route.doubled", schema: {type: "integer"}}),
 ]});
 '''
     for name, contract in contracts.items():
-        kind = "terminal" if name == "terminal" else "process"
+        kind = {"terminal": "terminal", "choose": "decision"}.get(name, "process")
         descriptor = {"id": f"route.{name}", "node_type": f"vibeflow.type.{kind}", "contract": contract, "rulesets": []}
         if language == "python":
             lines.append(f"@node(**{descriptor!r})\nclass {name.title()}:\n"
@@ -84,30 +88,37 @@ export const plugin = definePlugin({id: "route.schema", resources: [
 
 
 @pytest.mark.parametrize("language", ["python", "javascript"])
-def test_role_inference_uses_unconditional_scheduling_paths(tmp_path, toolchain, language):
+@pytest.mark.parametrize(("wire", "code", "location"), [
+    (["produce", "consume"], "EDGE_PAIR", "pipeline.edges[5]"),
+    ({"from": "produce", "to": "consume", "transfer": True}, "EDGE_SCHEDULE", "pipeline.edges[5].schedule"),
+    ({"from": "produce", "to": "consume", "schedule": True}, "EDGE_TRANSFER", "pipeline.edges[5].transfer"),
+    (route("produce", "consume", schedule=False, transfer=False), "EDGE_ROLES", "pipeline.edges[5]"),
+])
+def test_ambiguous_routes_are_rejected_before_build(tmp_path, toolchain, language, wire, code, location):
     root = tmp_path / "example"
     workspace, config = _project(root, language, toolchain)
-    nodes = [_call("start", "terminal"), _call("relay"), _call("produce"), _call("consume"), _call("end", "terminal")]
-    for first, direct, expected in [
-        ({"from": "start", "to": "relay", "schedule": False}, ["start", "produce"], (True, True)),
-        ({"from": "start", "to": "relay", "when": "enabled == true"}, ["start", "produce"], (True, True)),
-        (["start", "relay"], ["start", "produce"], (False, True)),
-        (["start", "relay"], _control("start", "produce"), (True, False)),
-    ]:
-        config.update(rulesets=[], pipeline={"nodes": nodes, "edges": [
-            first, ["relay", "produce"], direct, ["produce", "consume"], ["consume", "end"]]})
-        path = write(root / "workflow.jsonc", config)
-        result = cli(tmp_path, "inspect-config", "--workspace", workspace, "--config", path)
-        report = json.loads(result.stdout)
-        if language == "python":
-            exported = cli(tmp_path, "export-architecture", "--workspace", workspace, "--config", path)
-            architecture = json.loads("\n".join(line for line in exported.stdout.splitlines() if not line.startswith("//")))
-            views = (report["config"], architecture["workflow"])
-        else:
-            views = (report["workflow"], report["architecture"]["workflow"])
-        for view in views:
-            shortcut = next(edge for edge in view["edges"] if (edge["from"], edge["to"]) == ("start", "produce"))
-            assert (shortcut["schedule"], shortcut["transfer"]) == expected, shortcut
+    _decision_graph(config, wire)
+    path = write(root / "workflow.jsonc", config)
+    args = ["--workspace", workspace, "--config", path]
+    target = [] if language == "python" else ["--target", "node", "--profile", "single-esm"]
+    bundle = tmp_path / "bundle"
+    for action, options in (("validate", ["--json"]), ("build", ["--out-dir", bundle, *target])):
+        result = cli(tmp_path, action, *args, *options, success=False)
+        assert result.returncode == 1 and f"CONFIG.SCHEMA.{code}" in result.stdout
+        assert location in result.stdout
+    assert not bundle.exists()
+
+
+def _decision_graph(config, wire):
+    config.update(rulesets=[], pipeline={
+        "nodes": [_call("start", "terminal"), _call("produce"), _call("choose"),
+                  _call("consume"), _call("end", "terminal")],
+        "edges": [_control("start", "produce"), _control("produce", "choose"),
+                  route("choose", "consume", transfer=False, when="flag == false"),
+                  route("choose", "end", transfer=False, when="flag == true"),
+                  _control("consume", "end"), wire],
+        "outputs": [{"type": "route.doubled", "as": "answer", "cardinality": "optional_one", "display_name": "Answer"}],
+    })
 
 
 @pytest.mark.parametrize("language", ["python", "javascript"])
@@ -118,7 +129,7 @@ def test_control_and_required_data_cannot_wait_on_each_other(tmp_path, toolchain
     pipeline = {
         "nodes": [_call("start", "terminal"), _call("consume"), _call("produce"), _call("end", "terminal")],
         "edges": [_control("start", "consume"), _control("consume", "produce"), _control("produce", "end"),
-                  {"from": "produce", "to": "consume", "schedule": False}],
+                  route("produce", "consume", schedule=False)],
         "outputs": [{"type": "route.doubled", "as": "answer", "cardinality": "optional_one", "display_name": "Answer"}],
     }
     if named:
@@ -138,32 +149,15 @@ def test_control_and_required_data_cannot_wait_on_each_other(tmp_path, toolchain
     cli(tmp_path, "validate", *args, "--json")
 
 
-@pytest.mark.parametrize("language", ["python", "javascript"])
-def test_data_only_route_does_not_start_a_call(tmp_path, toolchain, language):
+@pytest.mark.parametrize("host", ["python", "python-bundle", "node", "browser"])
+def test_data_only_route_does_not_start_an_unselected_branch(tmp_path, toolchain, browser_runtime, host):
     root = tmp_path / "example"
-    workspace, config = _project(root, language, toolchain)
-    config.update(rulesets=[], pipeline={
-        "nodes": [_call("start", "terminal"), _call("produce"), _call("consume"), _call("end", "terminal")],
-        "edges": [_control("start", "produce"), _control("produce", "end"),
-                  {"from": "produce", "to": "consume", "schedule": False}],
-        "outputs": [{"type": "route.number", "as": "seed", "cardinality": "exactly_one", "display_name": "Seed"},
-                    {"type": "route.doubled", "as": "answer", "cardinality": "optional_one", "display_name": "Answer"}],
-    })
-    path = write(root / "workflow.jsonc", config)
-    request = write(tmp_path / "request.json", {"workspace": str(workspace)})
-    if language == "python":
-        result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
-                         "source", path, request, tmp_path / "runs", cwd=tmp_path)
-        payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
-        assert payload["outputs"] == {"seed": 3}
-    else:
-        bundle = tmp_path / "bundle"
-        cli(tmp_path, "build", "--workspace", workspace, "--config", path, "--out-dir", bundle,
-            "--target", "node", "--profile", "single-esm")
-        result = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", bundle / "index.js",
-                         request, cwd=tmp_path)
-        payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
-        assert payload["output"] == {"seed": 3}
+    python = host.startswith("python")
+    workspace, config = _project(root, "python" if python else "javascript", toolchain)
+    for schedules, expected in [(False, {}), (True, {"answer": 6})]:
+        _decision_graph(config, route("produce", "consume", schedule=schedules))
+        path = write(root / f"schedule-{schedules}.jsonc", config)
+        assert _run_project(tmp_path, host, workspace, path, "sync", browser_runtime) == expected
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
@@ -181,37 +175,42 @@ def test_control_trigger_waits_for_data_only_route(tmp_path, toolchain, browser_
         ("control", [_control("start", "control"), _control("start", "relay")]),
         ("data", [_control("start", "relay"), _control("produce", "control")]),
     ]:
-        data = {"from": "produce", "to": "consume", "schedule": False}
+        data = route("produce", "consume", schedule=False)
         config.update(rulesets=["vibeflow.workflow"], pipeline={
             "entry_mode": mode, "nodes": nodes, "edges": [*controls, *common, data],
             "outputs": [{"type": "route.doubled", "as": "answer",
                          "cardinality": "exactly_one", "display_name": "Answer"}],
         })
         path = write(root / f"{first}_first.jsonc", config)
-        args = ["--workspace", workspace, "--config", path]
-        cli(tmp_path, "validate", *args, "--json")
-        bundle = tmp_path / f"{first}-bundle"
-        if host != "python":
-            target = [] if python else ["--target", host, "--profile", "single-esm"]
-            built = json.loads(cli(tmp_path, "build", *args, "--out-dir", bundle, *target).stdout)
-        if python:
-            request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode,
-                "runtime_options": {"execution": "compiled" if host == "python-bundle" else "plan"}})
-            result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
-                "bundle" if host == "python-bundle" else "source", bundle if host == "python-bundle" else path,
-                request, tmp_path / "runs", cwd=tmp_path)
-            report = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
-            assert report["outputs"] == {"answer": 6}
-        else:
-            invoke = "runWorkflowAsync" if mode == "async" else "runWorkflow"
-            entry = Path(built["entry"]).relative_to(tmp_path).as_posix()
-            if host == "node":
-                script = write(tmp_path / "app.mjs", f'''import {{ {invoke} }} from "./{entry}";
+        assert _run_project(tmp_path, host, workspace, path, mode, browser_runtime) == {"answer": 6}
+
+
+def _run_project(tmp_path, host, workspace, path, mode, browser_runtime):
+    python = host.startswith("python")
+    args = ["--workspace", workspace, "--config", path]
+    cli(tmp_path, "validate", *args, "--json")
+    bundle = tmp_path / f"{path.stem}-bundle"
+    if host != "python":
+        target = [] if python else ["--target", host, "--profile", "single-esm"]
+        built = json.loads(cli(tmp_path, "build", *args, "--out-dir", bundle, *target).stdout)
+    if python:
+        request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode,
+            "runtime_options": {"execution": "compiled" if host == "python-bundle" else "plan"}})
+        result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+            "bundle" if host == "python-bundle" else "source", bundle if host == "python-bundle" else path,
+            request, tmp_path / "runs", cwd=tmp_path)
+        report = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+        return report["outputs"]
+
+    invoke = "runWorkflowAsync" if mode == "async" else "runWorkflow"
+    entry = Path(built["entry"]).relative_to(tmp_path).as_posix()
+    if host == "node":
+        script = write(tmp_path / "app.mjs", f'''import {{ {invoke} }} from "./{entry}";
 console.log(JSON.stringify([await {invoke}({{}}), await {invoke}({{}})]));
 ''')
-                result = command("node", script, cwd=tmp_path)
-            else:
-                page = write(tmp_path / "app.html", f'''<button id="run">Run workflow twice</button><pre id="result"></pre>
+        result = command("node", script, cwd=tmp_path)
+    else:
+        page = write(tmp_path / "app.html", f'''<button id="run">Run workflow twice</button><pre id="result"></pre>
 <script type="module">
 import {{ {invoke} }} from "./{entry}";
 document.querySelector("#run").onclick = async () => {{
@@ -219,7 +218,9 @@ document.querySelector("#run").onclick = async () => {{
 }};
 </script>
 ''')
-                with serve(tmp_path) as url:
-                    result = command("node", ROOT / "tests/e2e/browser/application.cjs",
-                                     browser_runtime / "package.json", f"{url}/{page.name}", cwd=tmp_path)
-            assert json.loads(result.stdout) == [{"answer": 6}, {"answer": 6}]
+        with serve(tmp_path) as url:
+            result = command("node", ROOT / "tests/e2e/browser/application.cjs",
+                             browser_runtime / "package.json", f"{url}/{page.name}", cwd=tmp_path)
+    first, second = json.loads(result.stdout)
+    assert first == second
+    return first

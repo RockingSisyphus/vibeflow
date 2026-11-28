@@ -31,11 +31,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "local"
+        "to": "local",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "local",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ]
   }

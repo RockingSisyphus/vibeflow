@@ -45,15 +45,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "add_two"
+        "to": "add_two",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add_two",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

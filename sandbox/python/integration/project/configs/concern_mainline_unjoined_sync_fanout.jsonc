@@ -44,19 +44,27 @@
     "edges": [
       {
         "from": "start",
-        "to": "source"
+        "to": "source",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "source",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "source",
-        "to": "side"
+        "to": "side",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

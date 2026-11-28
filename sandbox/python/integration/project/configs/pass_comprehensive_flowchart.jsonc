@@ -97,58 +97,83 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "runtime_mode"
+        "to": "runtime_mode",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "runtime_mode",
-        "to": "prepare"
+        "to": "prepare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "prepare",
-        "to": "core"
+        "to": "core",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "core",
-        "to": "route"
+        "to": "route",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "core",
         "to": "external",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "external",
-        "when": "flow.route == 'external'"
+        "when": "flow.route == 'external'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "route",
         "to": "again_end",
-        "when": "flow.route == 'again'"
+        "when": "flow.route == 'again'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external",
-        "to": "store"
+        "to": "store",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "external",
-        "to": "document"
+        "to": "document",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "store",
-        "to": "document"
+        "to": "document",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "document",
-        "to": "output"
+        "to": "output",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "output",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

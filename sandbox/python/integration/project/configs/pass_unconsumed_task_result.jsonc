@@ -45,23 +45,33 @@
     "edges": [
       {
         "from": "start",
-        "to": "slow"
+        "to": "slow",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "seed"
+        "to": "seed",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "seed",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "slow",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

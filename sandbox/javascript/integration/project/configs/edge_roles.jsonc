@@ -53,29 +53,39 @@
     "edges": [
       {
         "from": "start",
-        "to": "seed"
+        "to": "seed",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "delay"
+        "to": "delay",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "seed",
         "to": "consume",
-        "schedule": false
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "delay",
-        "to": "poison"
+        "to": "poison",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "poison",
         "to": "consume",
-        "transfer": false
+        "transfer": false,
+        "schedule": true
       },
       {
         "from": "consume",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

@@ -18,12 +18,10 @@ from vibeflow.core.flow import (
     STATUS_PLANNED,
     EdgeSpec,
     ExecutionLockSpec,
-    ResolvedEdge,
     GraphConfig,
     NodeCallSpec,
     NodesetTypeSpec,
 )
-from vibeflow.core.edge_roles import resolve_edges
 from vibeflow.core.nodeset_dependencies import nodeset_call_target
 from vibeflow.core.readiness import mixed_dependency_cycles
 from vibeflow.core.models import (
@@ -86,7 +84,7 @@ class ExecutionDomains:
 @dataclass(frozen=True)
 class CompiledGraph:
     order: tuple[str, ...]
-    edges: tuple[ResolvedEdge, ...]
+    edges: tuple[EdgeSpec, ...]
     providers: dict[str, str]
     consumers: dict[str, tuple[str, ...]]
     flow_kinds: dict[str, FlowKind]
@@ -128,11 +126,11 @@ class CompiledGraph:
         return bool(self.global_state_paths)
 
     @cached_property
-    def schedule_edges(self) -> tuple[ResolvedEdge, ...]:
+    def schedule_edges(self) -> tuple[EdgeSpec, ...]:
         return tuple(edge for edge in self.edges if edge.schedule)
 
     @cached_property
-    def transfer_edges(self) -> tuple[ResolvedEdge, ...]:
+    def transfer_edges(self) -> tuple[EdgeSpec, ...]:
         return tuple(edge for edge in self.edges if edge.transfer)
 
 
@@ -233,8 +231,7 @@ def _compile_graph(request: CoreCompileRequest, graph: GraphConfig) -> CoreCompi
             domains=domains,
             implemented_execution_lock_nodes=execution_lock_paths,
         )
-    edges = resolve_edges(graph.edges, flow_kinds)
-    _validate_effective_edge_roles(edges)
+    edges = tuple(dict.fromkeys(graph.edges))
     compiled = CompiledGraph(
         order=tuple(node.id for node in graph.nodes),
         edges=edges,
@@ -398,25 +395,6 @@ def _collect_consumers(graph: GraphConfig) -> dict[str, tuple[str, ...]]:
     return {key: tuple(values) for key, values in consumers.items()}
 
 
-def _validate_effective_edge_roles(edges: tuple[ResolvedEdge, ...]) -> None:
-    for edge in edges:
-        if edge.schedule or edge.transfer:
-            continue
-        raise GraphCompileError(
-            (
-                f"edge {edge.source}->{edge.target} must schedule, transfer, "
-                "or both after role inference"
-            ),
-            "GRAPH.EDGE.NO_ROLE",
-            details={
-                "source": edge.source,
-                "target": edge.target,
-                "schedule": False,
-                "transfer": False,
-            },
-        )
-
-
 def _validate_joint_readiness(graph: GraphConfig, compiled: CompiledGraph, *, owner: str) -> None:
     cycles = mixed_dependency_cycles(graph, compiled)
     if cycles:
@@ -429,7 +407,7 @@ def _validate_joint_readiness(graph: GraphConfig, compiled: CompiledGraph, *, ow
         )
 
 
-def explicit_flow_cycles(nodes_by_name: dict[str, NodeCallSpec], edges: tuple[ResolvedEdge, ...], *, owner: str = "pipeline") -> tuple[dict[str, object], ...]:
+def explicit_flow_cycles(nodes_by_name: dict[str, NodeCallSpec], edges: tuple[EdgeSpec, ...], *, owner: str = "pipeline") -> tuple[dict[str, object], ...]:
     adjacency: dict[str, list[str]] = {name: [] for name in nodes_by_name}
     for edge in edges:
         if edge.source in nodes_by_name and edge.target in nodes_by_name:

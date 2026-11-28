@@ -76,15 +76,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "subtract"
+        "to": "subtract",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "subtract",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

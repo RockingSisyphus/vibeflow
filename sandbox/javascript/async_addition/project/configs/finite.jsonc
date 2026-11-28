@@ -64,20 +64,23 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "read"
+        "to": "read",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "read",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ]
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

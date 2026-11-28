@@ -24,15 +24,15 @@
       }
     ],
     "edges": [
-      ["start", "sum"],
-      ["start", "difference"],
-      ["start", "score"],
-      ["sum", "product_call"],
-      ["difference", "double"],
-      ["product_call", "add_terms"],
-      ["double", "add_terms"],
-      ["score", "add_terms"],
-      ["add_terms", "end"]
+      {"from": "start", "to": "sum", "schedule": true, "transfer": true},
+      {"from": "start", "to": "difference", "schedule": true, "transfer": true},
+      {"from": "start", "to": "score", "schedule": true, "transfer": true},
+      {"from": "sum", "to": "product_call", "schedule": true, "transfer": true},
+      {"from": "difference", "to": "double", "schedule": true, "transfer": true},
+      {"from": "product_call", "to": "add_terms", "schedule": true, "transfer": true},
+      {"from": "double", "to": "add_terms", "schedule": true, "transfer": true},
+      {"from": "score", "to": "add_terms", "schedule": true, "transfer": true},
+      {"from": "add_terms", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [{"type": "formula.result", "as": "result", "display_name": "公式计算结果", "cardinality": "exactly_one"}]
   }

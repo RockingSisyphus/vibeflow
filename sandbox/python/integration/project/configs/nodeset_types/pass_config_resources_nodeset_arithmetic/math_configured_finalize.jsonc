@@ -72,19 +72,27 @@
     "edges": [
       {
         "from": "start",
-        "to": "scale"
+        "to": "scale",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "scale",
-        "to": "use_scaled"
+        "to": "use_scaled",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "use_scaled",
-        "to": "finalize"
+        "to": "finalize",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "finalize",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

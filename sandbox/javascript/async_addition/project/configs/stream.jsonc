@@ -70,16 +70,17 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "open"
+        "to": "open",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "open",
-        "to": "loop"
+        "to": "loop",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ],
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
       {
         "from": "start_application",
         "to": "loop",

@@ -41,7 +41,7 @@ Core 在拓扑分析前解析调用契约。NodeType 统一提供 Core 的 `Flow
 
 ## 公共计划
 
-Workflow ABI 为 `vibeflow.workflow.v16`。公共计划保存稳定 ID、可移植值、端口、已解析路由、Loop、SourceRef、effect scope 和 execution-lock。根 Block 是工作流端口、步数上限、锁和全局状态事实的来源。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 派生输入投递与合流条件。终止行为由 Call 的 `flow_kind` 决定。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
+Workflow ABI 为 `vibeflow.workflow.v17`。公共计划保存稳定 ID、可移植值、端口、声明的边角色、Loop、SourceRef、effect scope 和 execution-lock。根 Block 是工作流端口、步数上限、锁和全局状态事实的来源。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。终止行为由 Call 的 `flow_kind` 决定。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
 
 Python AOT 用公共计划执行，通过原生配置快照支持调用参数覆盖、全局配置和 stub 定位。源码和 AOT 由同一运行入口绑定停止信号、创建运行插件、绑定 Node 实例和释放插件。由调用方注入的插件注册表仍由调用方管理。
 

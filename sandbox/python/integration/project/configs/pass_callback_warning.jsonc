@@ -31,11 +31,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "callback"
+        "to": "callback",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "callback",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

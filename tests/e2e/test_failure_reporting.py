@@ -11,7 +11,7 @@ from vibeflow.targets.python.runtime.workflow_host import bind_workflow
 from vibeflow.tooling.application.python import load_bundle
 
 from .async_cases import async_case
-from .support import cli, command, workspace, write
+from .support import cli, command, workspace, write, route
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +43,7 @@ plugin=Plugin(id="failure",resources=[create,data_schema(type_key="answer",schem
     config=write(app / "configs/main.jsonc",{"rulesets":[],"plugins":[{"source":{"kind":"file","ref":"plugins/example/plugin.py"}}],
         "pipeline":{"nodes":[{"id":name,"definition_id":"failure.work" if name=="work" else "failure.boundary",
             "display_name":name,"description":"Failure application "+name} for name in ("start","work","end")],
-            "edges":[["start","work"],["work","end"]],"outputs":[{"type":"answer","as":"result","cardinality":"exactly_one","display_name":"Result"}]}})
+            "edges":[route("start", "work"),route("work", "end")],"outputs":[{"type":"answer","as":"result","cardinality":"exactly_one","display_name":"Result"}]}})
     cli(app.parent,"build","--workspace",app.parent / "vibeflow_config.jsonc","--config",config,"--out-dir",root / "bundle")
     shutil.rmtree(app.parent)
     return load_bundle(root / "bundle")
@@ -116,7 +116,7 @@ plugin = Plugin(id="publication", resources=[create])
         "pipeline": {"entry_mode": "async", "nodes": [
             {"id": name, "definition_id": "publication.boundary", "display_name": name, "description": name}
             for name in ("start", "end")
-        ], "edges": [["start", "end"]]},
+        ], "edges": [route("start", "end")]},
     })
     project = app.parent / "vibeflow_config.jsonc"
     bundle = tmp_path / "bundle"

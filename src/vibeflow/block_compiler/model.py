@@ -5,14 +5,15 @@ from __future__ import annotations
 import json
 import math
 from functools import cached_property
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping, TypeAlias
 
 
 from vibeflow.core.conditions import Condition
 from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow import validate_edge_roles
 
-WORKFLOW_ABI_VERSION = "vibeflow.workflow.v16"
+WORKFLOW_ABI_VERSION = "vibeflow.workflow.v17"
 _CARDINALITIES = frozenset({"exactly_one", "optional_one", "all"})
 _BLOCK_KINDS = frozenset({"workflow", "nodeset", "loop"})
 _ENTRY_MODES = frozenset({"sync", "async"})
@@ -182,8 +183,14 @@ class RoutePlan:
     source: str
     target: str
     condition: Condition | None = None
-    schedule: bool = False
-    transfer: bool = False
+    schedule: bool = field(kw_only=True)
+    transfer: bool = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        try:
+            validate_edge_roles(self.schedule, self.transfer)
+        except ValueError as error:
+            raise PortablePlanError(str(error)) from error
 
     @property
     def pair(self) -> tuple[str, str]:

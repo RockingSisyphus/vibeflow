@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 
-from tests.e2e.support import ROOT, write
+from tests.e2e.support import ROOT, route, write
 
 
 CASES = [
@@ -65,9 +65,8 @@ def graphs(language):
         nodes = [node("start", "math.boundary"), *nodes, node("end", "math.boundary")]
         # Schedule and data are explicit: repeated Send/Receive templates must
         # consume the right round, never an earlier same-typed payload.
-        edges = [{"from": a["id"], "to": b["id"], "transfer": False}
-                 for a, b in zip(nodes, nodes[1:])]
-        edges += [{"from": a, "to": b, "schedule": False} for a, b in wires]
+        edges = [route(a["id"], b["id"], transfer=False) for a, b in zip(nodes, nodes[1:])]
+        edges += [route(a, b, schedule=False) for a, b in wires]
         return {"plugins": deepcopy(plugins), "rulesets": [], "pipeline": {
             "entry_mode": mode, "entries": {"calculate": {"start": "start"}},
             "inputs": [{"key": key, "type": kind, "display_name": key, "required": True}
@@ -100,9 +99,9 @@ def graphs(language):
     a["pipeline"]["edges"] = [edge for edge in a["pipeline"]["edges"]
         if not (edge["from"],edge["to"]) in {("choose","finish_normal"),("finish_normal","ready_to_kill")}]
     a["pipeline"]["edges"] += [
-        {"from":"choose","to":"finish_normal","when":"stop_route == false","transfer":False},
-        {"from":"choose","to":"ready_to_kill","when":"stop_route == true","transfer":False},
-        {"from":"finish_normal","to":"end","transfer":False}]
+        route("choose", "finish_normal", when="stop_route == false", transfer=False),
+        route("choose", "ready_to_kill", when="stop_route == true", transfer=False),
+        route("finish_normal", "end", transfer=False)]
     a["nodeset_types"] = [{"type_key":"math.normal_round", "display_name":"Normal completion",
         "description":"Send the continuation, wait for B and compute the original formula.", "rulesets":[],
         "requires":[{"type":kind,"cardinality":"exactly_one","display_name":kind}

@@ -12,11 +12,10 @@ def edge_shape_issues(value, prefix):
         return code, path, f"{path} {message}"
 
     if isinstance(value, (list, tuple)):
-        if len(value) != 2 or not all(isinstance(item, str) and item.strip() for item in value):
-            yield issue("CONFIG.SCHEMA.EDGE_PAIR", "", "must be [from, to] with non-empty strings")
+        yield issue("CONFIG.SCHEMA.EDGE_PAIR", "", "must be an object with from, to, schedule and transfer")
         return
     if not isinstance(value, Mapping):
-        yield issue("CONFIG.SCHEMA.EDGE_OBJECT", "", "must be [from, to] or an object")
+        yield issue("CONFIG.SCHEMA.EDGE_OBJECT", "", "must be an edge object")
         return
     deprecated = {
         "source": ("CONFIG.SCHEMA.EDGE_ENDPOINT_REMOVED", "use from"),
@@ -32,10 +31,11 @@ def edge_shape_issues(value, prefix):
         endpoint = value.get(field)
         if alias not in value and not (isinstance(endpoint, str) and endpoint.strip()):
             yield issue(f"CONFIG.SCHEMA.EDGE_{field.upper()}", field, "must be a non-empty string")
-    for field, expected in (("when", str), ("schedule", bool), ("transfer", bool)):
-        if field in value and not isinstance(value[field], expected):
-            description = "a string" if expected is str else "a boolean"
-            yield issue(f"CONFIG.SCHEMA.EDGE_{field.upper()}", field, f"must be {description}")
+    if "when" in value and not isinstance(value["when"], str):
+        yield issue("CONFIG.SCHEMA.EDGE_WHEN", "when", "must be a string")
+    for field in ("schedule", "transfer"):
+        if not isinstance(value.get(field), bool):
+            yield issue(f"CONFIG.SCHEMA.EDGE_{field.upper()}", field, "must be explicitly set to true or false")
     if value.get("schedule") is False and value.get("transfer") is False:
         yield issue("CONFIG.SCHEMA.EDGE_ROLES", "", "must schedule, transfer, or both")
     fields = {"from", "to", "when", "schedule", "transfer", *deprecated}
@@ -47,11 +47,9 @@ def parse_edge(item, *, index: int) -> EdgeSpec:
     prefix = f"pipeline.edges[{index}]"
     for code, _, message in edge_shape_issues(item, prefix):
         raise GraphConfigError(message, code)
-    if isinstance(item, (list, tuple)):
-        return EdgeSpec(item[0].strip(), item[1].strip())
     try:
         return EdgeSpec(item["from"].strip(), item["to"].strip(), when=item.get("when", ""),
-            schedule=item.get("schedule"), transfer=item.get("transfer"))
+            schedule=item["schedule"], transfer=item["transfer"])
     except ValueError as error:
         raise GraphConfigError(f"{prefix}.when {error}", "CONFIG.SCHEMA.EDGE_WHEN") from error
 

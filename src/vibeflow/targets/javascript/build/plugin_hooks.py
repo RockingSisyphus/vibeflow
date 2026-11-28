@@ -21,7 +21,7 @@ from vibeflow.targets.javascript.frontend.plugin_descriptors import (
     JavascriptPluginBindingPlan,
 )
 from vibeflow.core.compiler import CompiledGraph
-from vibeflow.core.flow import GraphConfig, ResolvedEdge
+from vibeflow.core.flow import GraphConfig
 from vibeflow.targets.javascript.build.graph_wire import graph_wire
 
 
@@ -219,8 +219,6 @@ def json_projection(value: object) -> object:
         return json_projection(value.value)
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
-    if isinstance(value, ResolvedEdge):
-        return value.to_dict()
     if isinstance(value, CompiledGraph):
         return {key: json_projection(item) for key, item in value.to_dict().items()}
     if isinstance(value, GraphConfig):

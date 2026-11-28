@@ -64,7 +64,7 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
                 _data_finding(
                     "GRAPH.JOIN.AMBIGUOUS_UNCONDITIONAL",
                     requirement.type,
-                    f"node '{node.id}' mixes conditional and unconditional incoming providers for type '{requirement.type}', which can trigger safe OR join before the selected branch is ready",
+                    f"node '{node.id}' mixes conditional and unconditional incoming providers for type '{requirement.type}', which can activate an any_active join before the selected branch is ready",
                     node=node.id,
                     severity="error",
                     details={
@@ -133,7 +133,7 @@ def _append_all_join_edge_class_findings(node, schedule_incoming, transfer_incom
                 node=node.id,
                 details={
                     **base_details,
-                    "suggestion": "Remove join_policy='all'; the default safe_any join is sufficient for one schedule incoming edge.",
+                    "suggestion": "Remove join_policy='all'. The default any_active join is sufficient for one scheduling predecessor.",
                 },
             )
         )

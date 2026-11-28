@@ -67,39 +67,57 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "forward"
+        "to": "forward",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "forward",
-        "to": "backward"
+        "to": "backward",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "backward",
-        "to": "step"
+        "to": "step",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "step",
-        "to": "metrics"
+        "to": "metrics",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "metrics",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "forward",
-        "to": "metrics"
+        "to": "metrics",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "backward"
+        "to": "backward",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "step"
+        "to": "step",
+        "schedule": false,
+        "transfer": true
       }
     ],
     "outputs": [

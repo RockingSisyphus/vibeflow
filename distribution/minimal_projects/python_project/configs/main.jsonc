@@ -46,22 +46,10 @@
       }
     ],
     "edges": [
-      [
-        "start",
-        "input_boundary"
-      ],
-      [
-        "input_boundary",
-        "process_payload"
-      ],
-      [
-        "process_payload",
-        "output_boundary"
-      ],
-      [
-        "output_boundary",
-        "end"
-      ]
+      {"from": "start", "to": "input_boundary", "schedule": true, "transfer": true},
+      {"from": "input_boundary", "to": "process_payload", "schedule": true, "transfer": true},
+      {"from": "process_payload", "to": "output_boundary", "schedule": true, "transfer": true},
+      {"from": "output_boundary", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

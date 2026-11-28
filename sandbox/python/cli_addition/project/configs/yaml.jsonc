@@ -61,51 +61,75 @@
     "edges": [
       {
         "from": "start",
-        "to": "parse_argv"
+        "to": "parse_argv",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "parse_argv",
-        "to": "read_stdin"
+        "to": "read_stdin",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "read_stdin",
-        "to": "read_document"
+        "to": "read_document",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "read_document",
-        "to": "sum_numbers"
+        "to": "sum_numbers",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "sum_numbers",
-        "to": "write_file"
+        "to": "write_file",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "write_file",
-        "to": "write_output"
+        "to": "write_output",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "write_output",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "parse_argv",
-        "to": "write_file"
+        "to": "write_file",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "parse_argv",
-        "to": "write_output"
+        "to": "write_output",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "read_stdin",
-        "to": "sum_numbers"
+        "to": "sum_numbers",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "sum_numbers",
-        "to": "write_output"
+        "to": "write_output",
+        "schedule": false,
+        "transfer": true
       },
       {
         "from": "parse_argv",
-        "to": "read_document"
+        "to": "read_document",
+        "schedule": false,
+        "transfer": true
       }
     ],
     "outputs": [

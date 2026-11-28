@@ -14,10 +14,8 @@ def append_runtime_requirement_findings(
 ) -> None:
     """Report required envelopes that the runtime can never place in a node inbox.
 
-    Runtime input injection follows schedule edges, while output delivery follows all
-    transfer edges.  Keeping those two edge sets separate is important: an explicit
-    shortcut may be classified as transfer-only and therefore cannot make its target
-    an initial-input node.
+    Public input eligibility uses the declared scheduling edges. A node's outputs
+    can reach other calls only through declared transfer edges.
     """
 
     schedule_edges = tuple(compiled.schedule_edges)

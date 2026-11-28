@@ -48,12 +48,11 @@
     "edges": [
       {
         "from": "start_application",
-        "to": "loop"
+        "to": "loop",
+        "schedule": true,
+        "transfer": true
       },
-      [
-        "start",
-        "start_application"
-      ]
+      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
     ],
     "outputs": [],
     "inputs": [

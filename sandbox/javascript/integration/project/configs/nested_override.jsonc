@@ -48,11 +48,15 @@
     "edges": [
       {
         "from": "start",
-        "to": "outer"
+        "to": "outer",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "outer",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

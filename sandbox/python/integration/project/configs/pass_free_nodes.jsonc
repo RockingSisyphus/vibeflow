@@ -47,27 +47,39 @@
     "edges": [
       {
         "from": "start",
-        "to": "left"
+        "to": "left",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "right"
+        "to": "right",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right",
-        "to": "sum"
+        "to": "sum",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "sum",
-        "to": "add"
+        "to": "add",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left",
-        "to": "sum"
+        "to": "sum",
+        "schedule": false,
+        "transfer": true
       }
     ],
     "outputs": [

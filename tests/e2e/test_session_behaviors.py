@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from tests.e2e.async_cases import async_case
-from tests.e2e.support import cli
+from tests.e2e.support import cli, route
 from vibeflow.coordination import Coordinator, CoordinationError, WorkflowClient, WorkflowServer
 from vibeflow.targets.python.runtime.workflow_host import bind_workflow
 from vibeflow.targets.python.sdk import CancellationSignal
@@ -100,7 +100,7 @@ plugin=Plugin(id="session.protocol",resources=[data_schema(type_key="session.res
         config = app / f"configs/{name}.jsonc"
         write(config, {"rulesets":[], "plugins":[{"source":{"kind":"file","ref":"plugins/protocol/plugin.py"}}],
             "pipeline":{"entry_mode":"sync" if name == "worker" else "async", "nodes":nodes,
-                "edges":[["start","operate"],["operate","end"]],
+                "edges":[route("start", "operate"),route("operate", "end")],
                 "outputs":[{"type":"session.result","as":"result","cardinality":"exactly_one","display_name":"Result"}]}})
         destination = root / name
         cli(source, "build", "--workspace", source / "vibeflow_config.jsonc", "--config", config,

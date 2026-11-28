@@ -49,14 +49,8 @@
       }
     ],
     "edges": [
-      [
-        "start",
-        "add_one"
-      ],
-      [
-        "add_one",
-        "end"
-      ]
+      {"from": "start", "to": "add_one", "schedule": true, "transfer": true},
+      {"from": "add_one", "to": "end", "schedule": true, "transfer": true}
     ],
     "outputs": [
       {

@@ -25,7 +25,10 @@ NodesetType 定义可复用子图，Nodeset 是对它的一次调用。Loop 重�
       {"id": "normalize", "definition_id": "example.normalize_text", "display_name": "Normalize text", "description": "Normalizes the supplied text."},
       {"id": "end", "definition_id": "example.end", "display_name": "End preparation", "description": "Ends after prepared text is available."}
     ],
-    "edges": [["start", "normalize"], ["normalize", "end"]],
+    "edges": [
+      {"from": "start", "to": "normalize", "schedule": true, "transfer": true},
+      {"from": "normalize", "to": "end", "schedule": true, "transfer": true}
+    ],
     "outputs": [
       {"type": "text.prepared", "cardinality": "exactly_one", "display_name": "Prepared text"}
     ]
@@ -54,7 +57,10 @@ Nodeset 内部的 `pipeline.inputs` 同样显式声明 `required`。这里原始
       },
       {"id": "end", "definition_id": "example.end", "display_name": "End request", "description": "Ends after the prepared text is available."}
     ],
-    "edges": [["start", "prepare"], ["prepare", "end"]],
+    "edges": [
+      {"from": "start", "to": "prepare", "schedule": true, "transfer": true},
+      {"from": "prepare", "to": "end", "schedule": true, "transfer": true}
+    ],
     "outputs": [
       {"type": "text.prepared", "cardinality": "exactly_one", "display_name": "Prepared text"}
     ]

@@ -4,16 +4,16 @@
 
 | 接口／产物 | 当前版本 |
 | --- | --- |
-| Workflow ABI | `vibeflow.workflow.v16` |
+| Workflow ABI | `vibeflow.workflow.v17` |
 | Plugin ABI | `vibeflow.plugin.v6` |
 | Rule ABI | `vibeflow.rule.v5` |
-| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v12` |
+| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v13` |
 | Workflow 启动清单 | `vibeflow.workflow-launches.v2` |
 | 预览快照 | v7 |
 
 旧计划、manifest、启动清单、项目索引和预览格式通过重新生成升级。运行 `vibeflow preview --workspace vibeflow_config.jsonc` 更新 `PROJECT_ARCHITECTURE.jsonc` 至 v3。业务输出、日志、trace 和发布归档按原用途保留。
 
-Workflow ABI v16 将根端口及执行属性保存到 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。通过 Python API 读取的 `WorkflowPlan.inputs`、`outputs` 等属性由根 Block 派生。现有 workflow JSONC 使用相同写法。加载旧计划或用新工具加载旧包前，请从项目重新构建。
+Workflow ABI v17 将显式的边角色写入公共计划。根端口及执行属性保存在 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。通过 Python API 读取的 `WorkflowPlan.inputs`、`outputs` 等属性由根 Block 派生。加载旧计划或用新工具加载旧包前，请从项目重新构建。
 
 JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript 升至 7，并更新对应锁文件。
 
@@ -23,7 +23,7 @@ JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript
 | --- | --- |
 | 调用对象顶层的业务参数 | 把值移到该调用的 `config`。同时从两处赋值时，核对原先实际生效的值 |
 | 扁平作用域、`global_config.values`、`override_child_config` | 作用域值写到 `global_config.config`，覆盖提示使用 `allow_config_override` |
-| 边对象的 `source`、`target` | 使用 `from`、`to`，简单边可写成 `[from, to]` |
+| 边数组 `[from, to]`、旧端点名 `source`／`target` 或缺少角色的边对象 | 改为 `{"from": "A", "to": "B", "schedule": true, "transfer": true}`，并按实际用途填写两个角色 |
 | 编译图的多组边列表 | 读取 `edges`。每条边有布尔字段 `schedule`、`transfer` 和解析后的条件。Python 编译对象通过 `edge.source`、`edge.target` 访问端点，JSON 使用 `from`、`to` |
 | 便携路线的 `explicit`、`mainline`、`data_bypass` | 便携路线用 `schedule` 和 `transfer` 表达角色 |
 | 主线诊断的 `details.mainline_variant` | 从 `details.mainline_path` 读取原有的节点路径 |
@@ -32,7 +32,7 @@ JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript
 
 JavaScript 编译插件的 `afterCompile` 和图规则的编译事实使用相同的边 JSON，`entry_providers` 由 Core 已校验的命名入口结果生成。Python AOT 旧包可用自带的运行器运行，使用新工具加载旧格式时应重新构建。重新构建 JavaScript AOT 后，同步和异步产物都会在通知失败钩子前登记首个错误。重新发布预览即可生成新版快照，现存历史记录可由其配套查看器读取。
 
-跨条件分支的辅助数据边请补写 `schedule: false`。Core 只用无条件调度路径推断旁路。迁移后重新构建 Python 与 JavaScript AOT，使产物包含新的调度与参数隔离逻辑。对同时提供 Node.js 和浏览器实现的 Node，请使两端的 `completion` 声明和实际返回方式一致。
+逐条核对旧边的业务意图。跨条件分支的辅助数据边写 `schedule: false, transfer: true`，由分支本身的调度边触发。每个汇合默认由任一已激活的调度边触发，等待所有调度前驱时写 `join_policy: "all"`。迁移后重新构建 Python bundle 和 JavaScript AOT。已生成的 JavaScript 包携带构建时的调度代码，需要用新产物重新部署。对同时提供 Node.js 和浏览器实现的 Node，请使两端的 `completion` 声明和实际返回方式一致。
 
 Python AOT 的 `create_runtime(global_config=...)` 和 JavaScript 构建 SDK 的 `global_config` 选项接受平铺的业务值或 `{"config": {...}}`。旧键 `values` 和 `override_child_config` 会报出迁移提示。业务字段也叫 `values` 时，写成 `{"config": {"values": ...}}`。
 

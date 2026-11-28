@@ -6,7 +6,7 @@ import shutil
 import pytest
 
 from .host_projects import register
-from .support import ROOT, cli, command, example, write
+from .support import ROOT, cli, command, example, write, route
 
 
 ROWS=[
@@ -43,7 +43,7 @@ export const task = defineNode({id: "example.task", node_type: "vibeflow.type.pr
     nodes = [{"id": name, "definition_id": "example.task" if name == "task" else "example.boundary",
               "display_name": name, "description": f"Run {name}"} for name in ("start", "task", "end")]
     config = write(project / "workflow.jsonc", {"rulesets": [], "pipeline": {
-        "entry_mode": mode, "nodes": nodes, "edges": [["start", "task"], ["task", "end"]],
+        "entry_mode": mode, "nodes": nodes, "edges": [route("start", "task"), route("task", "end")],
     }})
     return ["--workspace", workspace, "--config", config]
 
@@ -256,7 +256,7 @@ export function createRuntime() {
     ]
     workers = ("task", "quick", "second", "queued")
     data["pipeline"]["edges"] = [
-        *[["start", name] for name in workers], *[[name, "join"] for name in workers], ["join", "end"],
+        *[route("start", name) for name in workers], *[route(name, "join") for name in workers], route("join", "end"),
     ]
     write(config, data)
     cli(tmp_path, "build", *args, "--target", "node", "--profile", "single-esm", "--out-dir", tmp_path / "bundle")
@@ -481,7 +481,7 @@ def test_repeated_nodeset_calls_keep_parameter_and_trace_paths(tmp_path, toolcha
         start_id = f"{name}_start"
         workflow["entries"][name] = {"start": start_id}
         workflow["nodes"].extend([{**start, "id": start_id}, call(name, scale, offset)])
-        workflow["edges"].extend([[start_id, name], [name, end["id"]]])
+        workflow["edges"].extend([route(start_id, name), route(name, end["id"])])
     workflow["outputs"] = [{"type": "sandbox.math.result", "cardinality": "exactly_one",
                             "display_name": "Result", "as": "result"}]
     write(path, config)

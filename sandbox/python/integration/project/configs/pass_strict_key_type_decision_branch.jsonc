@@ -88,45 +88,65 @@
     "edges": [
       {
         "from": "start",
-        "to": "add_pair"
+        "to": "add_pair",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "compare"
+        "to": "compare",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "add_pair",
-        "to": "scale"
+        "to": "scale",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "scale",
-        "to": "left_adjust"
+        "to": "left_adjust",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "scale",
-        "to": "right_adjust"
+        "to": "right_adjust",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compare",
         "to": "left_adjust",
-        "when": "route.branch == 'left'"
+        "when": "route.branch == 'left'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "compare",
         "to": "right_adjust",
-        "when": "route.branch == 'right'"
+        "when": "route.branch == 'right'",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left_adjust",
-        "to": "consume_branch"
+        "to": "consume_branch",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right_adjust",
-        "to": "consume_branch"
+        "to": "consume_branch",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "consume_branch",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

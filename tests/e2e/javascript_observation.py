@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from tests.e2e.support import cli
+from tests.e2e.support import cli, route
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,7 +54,7 @@ def write_project(work, toolchain):
     pipeline = {"entry_mode": "sync", "inputs": [{"key": "value", "type": "monitor.number", "display_name": "Value", "required": True}],
                 "nodes": [{"id": name, "definition_id": "monitor." + name, "display_name": name.title(),
                            "description": "Runtime monitoring " + name} for name in ("start", "calculate", "end")],
-                "edges": [["start", "calculate"], ["calculate", "end"]],
+                "edges": [route("start", "calculate"), route("calculate", "end")],
                 "outputs": [{"type": "monitor.result", "as": "result", "display_name": "Result", "cardinality": "exactly_one"}]}
     pipeline["nodes"][2]["similar_to"] = {"node": "start", "relationship": "copy", "reason": "Both boundaries return an empty output"}
     (project / "workflow.jsonc").write_text(json.dumps({"plugins": [{"source": {"kind": "file", "ref": "plugins/monitor/plugin.ts"}}],

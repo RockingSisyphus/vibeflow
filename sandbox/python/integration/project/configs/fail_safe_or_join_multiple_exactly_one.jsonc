@@ -41,23 +41,33 @@
     "edges": [
       {
         "from": "start",
-        "to": "left_value"
+        "to": "left_value",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "start",
-        "to": "right_value"
+        "to": "right_value",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "left_value",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "right_value",
-        "to": "join"
+        "to": "join",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "join",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

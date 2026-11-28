@@ -52,29 +52,41 @@
     "edges": [
       {
         "from": "start",
-        "to": "input"
+        "to": "input",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "input",
-        "to": "increment"
+        "to": "increment",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "increment",
-        "to": "done"
+        "to": "done",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "done",
         "to": "copy",
-        "when": "loop.done == false"
+        "when": "loop.done == false",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "done",
         "to": "end",
-        "when": "loop.done == true"
+        "when": "loop.done == true",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "copy",
-        "to": "increment"
+        "to": "increment",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

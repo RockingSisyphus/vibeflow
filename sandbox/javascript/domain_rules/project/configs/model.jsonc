@@ -37,15 +37,21 @@
     "edges": [
       {
         "from": "start",
-        "to": "model"
+        "to": "model",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "model",
-        "to": "transform"
+        "to": "transform",
+        "schedule": true,
+        "transfer": true
       },
       {
         "from": "transform",
-        "to": "end"
+        "to": "end",
+        "schedule": true,
+        "transfer": true
       }
     ],
     "outputs": [

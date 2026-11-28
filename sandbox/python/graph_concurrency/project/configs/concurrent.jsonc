@@ -123,106 +123,31 @@
       }
     ],
     "edges": [
-      [
-        "start",
-        "w0"
-      ],
-      [
-        "start",
-        "w1"
-      ],
-      [
-        "start",
-        "w2"
-      ],
-      [
-        "start",
-        "w3"
-      ],
-      [
-        "start",
-        "w4"
-      ],
-      [
-        "start",
-        "w5"
-      ],
-      [
-        "start",
-        "w6"
-      ],
-      [
-        "start",
-        "w7"
-      ],
-      [
-        "start",
-        "w8"
-      ],
-      [
-        "start",
-        "w9"
-      ],
-      [
-        "start",
-        "w10"
-      ],
-      [
-        "start",
-        "w11"
-      ],
-      [
-        "w0",
-        "collect"
-      ],
-      [
-        "w1",
-        "collect"
-      ],
-      [
-        "w2",
-        "collect"
-      ],
-      [
-        "w3",
-        "collect"
-      ],
-      [
-        "w4",
-        "collect"
-      ],
-      [
-        "w5",
-        "collect"
-      ],
-      [
-        "w6",
-        "collect"
-      ],
-      [
-        "w7",
-        "collect"
-      ],
-      [
-        "w8",
-        "collect"
-      ],
-      [
-        "w9",
-        "collect"
-      ],
-      [
-        "w10",
-        "collect"
-      ],
-      [
-        "w11",
-        "collect"
-      ],
-      [
-        "collect",
-        "end"
-      ]
+      {"from": "start", "to": "w0", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w1", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w2", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w3", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w4", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w5", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w6", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w7", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w8", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w9", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w10", "schedule": true, "transfer": true},
+      {"from": "start", "to": "w11", "schedule": true, "transfer": true},
+      {"from": "w0", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w1", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w2", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w3", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w4", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w5", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w6", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w7", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w8", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w9", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w10", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "w11", "to": "collect", "schedule": true, "transfer": true},
+      {"from": "collect", "to": "end", "schedule": true, "transfer": true}
     ]
   }
 }
