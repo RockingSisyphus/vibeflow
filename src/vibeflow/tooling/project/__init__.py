@@ -14,11 +14,11 @@ _EXPORTS = {
         "WorkspaceRoot",
     ),
     "ProjectTarget": (
-        "vibeflow.tooling.project.workspace_model",
+        "vibeflow.targets.shared.project_target",
         "ProjectTarget",
     ),
     "PROJECT_TARGETS": (
-        "vibeflow.tooling.project.workspace_model",
+        "vibeflow.targets.shared.project_target",
         "PROJECT_TARGETS",
     ),
     "WorkspaceConfigError": (

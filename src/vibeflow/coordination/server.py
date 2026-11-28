@@ -17,14 +17,13 @@ class WorkflowServer:
         from .engine import Coordinator
         from .process_launcher import ProcessLauncher
         self.loop = asyncio.new_event_loop()
-        def failed(item, code):
-            def report():
-                if not item['registered'] and item['state'] not in TERMINAL:
-                    self.coordinator.complete(item, 'failed', error={
-                        'code':'VF_LAUNCH_FAILED','message':f'launcher exited with code {code} before registration'})
-            if not self.loop.is_closed():
-                self.loop.call_soon_threadsafe(report)
-        self.coordinator = Coordinator(launches=self.launches, launcher=ProcessLauncher(lambda: self.url, failed))
+        def exited(item, pid, code):
+            try:
+                self.loop.call_soon_threadsafe(self.coordinator.launched_process_exited, item, pid, code)
+            except RuntimeError:
+                if not self.loop.is_closed():
+                    raise
+        self.coordinator = Coordinator(launches=self.launches, launcher=ProcessLauncher(lambda: self.url, exited))
         self.instances = self.coordinator.instances
         self.loop_thread = None
         owner = self
@@ -115,10 +114,13 @@ class WorkflowServer:
         if operation == 'kill':
             engine.request_stop(item,request.get('workflow'))
             return engine.status(item)
-        if operation in {'ready','wait','receive','control'}:
+        if operation in {'ready','wait','receive_ready','receive','control'}:
+            poll = float(request.get('poll', 0 if operation == 'receive' else .25))
+            if operation == 'receive' and poll > 0:
+                raise CoordinationError('VF_RECEIVE_WAIT_REQUIRED', 'wait with receive_ready before taking a message with receive')
             try:
                 return await engine.wait_for(operation,item['id'],port=request.get('port','default'),
-                                             timeout=min(max(float(request.get('poll',.25)),0),1))
+                                             timeout=min(max(poll,0),1))
             except CoordinationError as error:
                 if error.code != 'VF_WAIT_TIMEOUT':raise
                 return {'pending':True}

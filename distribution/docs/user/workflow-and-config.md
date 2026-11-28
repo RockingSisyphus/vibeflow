@@ -40,9 +40,15 @@ Config 描述工作流中的调用实例、公共输入输出、资源选择和�
 
 每个调用实例必须有非空 `display_name` 和 `description`。`id` 在当前作用域唯一，`definition_id` 指向 业务 Node 的 `id`、NodesetType 的 `type_key` 或系统类型。
 
-已实现普通 Node 和 Nodeset 调用不在 Config 重复写 `requires` / `provides`。planned Node、`vibeflow.loop.while` 以及 pipeline 公共输入输出继续显式声明其结构。
+已实现普通 Node 和 Nodeset 调用不在 Config 重复写 `requires` / `provides`。planned Node、`vibeflow.loop.while` 以及 pipeline 公共输入输出继续显式声明其结构。计划叶节点在调用配置中直接填写 `node_type` 和契约。计划 Nodeset 和 Loop 通过 `definition_id` 标识复合块。
 
 Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。每个 `pipeline.inputs` 项都必须显式写布尔值 `required`：`true` 要求调用时提供该 key，`false` 允许省略；两者都拒绝未声明的输入 key。省略 `inputs` 或声明空列表时，调用输入只能是 `{}`。`required` 不能省略或写成 `null`。
+
+## 调用参数
+
+调用的业务参数统一写在 `config`，例如 `"config": {"prefix": "Hello"}`。工作流或 NodesetType 的作用域值写在 `global_config.config`，具体内部调用的覆盖写在 `node_configs`。普通节点先取定义默认值，再应用调用 `config`、契约声明的作用域值和路径覆盖。必填参数、未知参数和最终值的类型由准备阶段按契约检查。带名字的源码入口只绑定从该入口可达的调用。完整审查和构建覆盖所有入口。
+
+`allow_config_override` 控制作用域覆盖提示。框架把调度额度 `max_concurrency` 单独交给调度器，并用保留参数 `_global` 为业务节点提供当前作用域。每次节点调用都收到一份独立的 `params`，包括其中的嵌套值和 `_global`。对这份参数的修改只在本次调用内生效。
 
 ## 执行模式
 
@@ -63,9 +69,9 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 {"from": "trigger", "to": "save", "transfer": false}
 ```
 
-省略 `schedule` 时，如果普通无条件边的两端已有间接路径，Core 会把这条捷径推断为只传数据的旁路。需要固定角色时显式写 `schedule`。
+省略 `schedule` 时，Core 只在另一条无条件调度路径已连接两端时，把捷径推断为数据旁路。仅传数据的边和带 `when` 的路线都不能组成这条路径。跨 Decision 给下游分支送辅助数据时，请显式写 `schedule: false`。写了 `transfer: false` 且省略 `schedule` 的边只负责调度。
 
-`schedule: false` 只传数据，`transfer: false` 只调度；两者不能同时为 `false`。同步并行分支需要等待全部分支时，在汇合调用写 `join_policy: "all"`。互斥 decision 分支通常使用默认 safe-OR 合流。
+`schedule: false` 只传数据，`transfer: false` 只调度。两者不能同时为 `false`。已触发的调用等必需数据到齐才执行，数据边可以补齐输入，首次触发仍需经过调度边或工作流入口。并行分支需要等待全部分支时，在汇合调用写 `join_policy: "all"`。互斥 Decision 分支通常使用默认 safe-OR 合流。
 
 分支并发额度与汇合方式见[普通图并发](graph-concurrency.md)。
 
@@ -73,7 +79,7 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 ## Decision
 
-Decision Node 使用 `flow_kind="decision"`，提供 route-like 输出，例如 `flow.route`。从 Decision 发出的分支 edge 写明 `when`：
+Decision Node 选择 `node_type="vibeflow.type.decision"`，提供 route-like 输出，例如 `flow.route`。每条出边都必须写明 `when`。
 
 ```jsonc
 {"from": "route", "to": "accept", "when": "flow.route == 'accept'"}

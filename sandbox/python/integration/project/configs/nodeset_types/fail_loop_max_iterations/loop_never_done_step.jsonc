@@ -39,16 +39,20 @@
       {
         "display_name": "Increment",
         "description": "Increments too slowly to reach the target before max_iterations.",
-        "step": 1,
         "id": "increment",
-        "definition_id": "semantic.increment_until"
+        "definition_id": "semantic.increment_until",
+        "config": {
+          "step": 1
+        }
       },
       {
         "display_name": "Done Check",
         "description": "Uses a high target so the loop exceeds max_iterations.",
-        "target": 99,
         "id": "done",
-        "definition_id": "semantic.loop_done_value"
+        "definition_id": "semantic.loop_done_value",
+        "config": {
+          "target": 99
+        }
       },
       {
         "display_name": "Body End",

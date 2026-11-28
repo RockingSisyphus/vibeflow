@@ -1,14 +1,12 @@
 from vibeflow.targets.python.sdk import Plugin, node
 
-invalid = node(**{'node_type':'vibeflow.node', 'id': 'bad.missing_contract',
+invalid = node(**{'node_type':'vibeflow.type.process', 'id': 'bad.missing_contract',
  'display_name': 'Bad',
  'description': 'Bad node without contract.',
  'version': '0.1.0',
- 'flow_kind': 'process',
  'author': None,
  'tags': ['bad'],
  'external': False,
- 'rulesets': ['vibeflow.process'],
  'implementations': [{'language': 'python',
                       'targets': ['python'],
                       'source': {'kind': 'file',

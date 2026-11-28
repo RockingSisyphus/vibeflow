@@ -28,18 +28,22 @@
         "description": "Runs add_pair."
       },
       {
-        "factor": 3,
         "id": "scale",
         "definition_id": "semantic.scale",
         "display_name": "Scale",
-        "description": "Runs scale."
+        "description": "Runs scale.",
+        "config": {
+          "factor": 3
+        }
       },
       {
-        "offset": 1,
         "id": "finalize",
         "definition_id": "semantic.finalize",
         "display_name": "Finalize",
-        "description": "Runs finalize."
+        "description": "Runs finalize.",
+        "config": {
+          "offset": 1
+        }
       },
       {
         "id": "end",

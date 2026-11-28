@@ -32,11 +32,13 @@
         "description": "Runs start."
       },
       {
-        "factor": 2,
         "id": "compute",
         "definition_id": "sandbox.core_compute",
         "display_name": "Compute",
-        "description": "Runs compute."
+        "description": "Runs compute.",
+        "config": {
+          "factor": 2
+        }
       },
       {
         "id": "end",

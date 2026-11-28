@@ -3,6 +3,11 @@ export class WorkflowCoordinationError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
 
+export function defaultEntryName(descriptor) {
+  const names = Object.keys(descriptor?.entries || {});
+  return descriptor?.default_entry || (names.length === 1 ? names[0] : undefined);
+}
+
 export function portable(value) {
   const visit = item => {
     if(typeof item === "number" && (!Number.isFinite(item) || Number.isInteger(item) && !Number.isSafeInteger(item)))
@@ -24,7 +29,8 @@ export function errorRecord(error, ancestors = new Set()) {
   const next = new Set(ancestors); next.add(error);
   if (error?.workflowCalls) result.workflow_calls = error.workflowCalls;
   if (error?.cause) result.cause = errorRecord(error.cause, next);
-  if (Array.isArray(error?.errors)) result.errors = error.errors.map(item => errorRecord(item, next));
+  const executionErrors = [...(Array.isArray(error?.errors) ? error.errors : []), ...(error?.executionErrors || [])];
+  if (executionErrors.length) result.errors = executionErrors.map(item => errorRecord(item, next));
   if (error?.cleanupErrors) result.cleanup_errors = error.cleanupErrors.map(item => errorRecord(item, next));
   return result;
 }
@@ -35,9 +41,12 @@ function mergeCleanupError(primary, cleanup) {
 }
 
 export class WorkflowClient {
-  static async open(url, {id=null, workflow=null, onStop=null}={}) {
+  static async open(url, {id=null, workflow=null, onStop=null, entry}={}) {
     const client = new WorkflowClient(url);
-    const registered = await client.request("register", {id, workflow, stop_supported:Boolean(onStop)});
+    const pid = globalThis.process?.pid;
+    const registered = await client.request("register", {id, workflow, stop_supported:Boolean(onStop),
+      ...(entry === undefined ? {} : {entry}),
+      ...(typeof pid === "number" ? {pid} : {})});
     client.id=registered.id;client.inputs=registered.inputs;client.entry=registered.entry;client.workflow=registered.workflow;
     if(onStop)client.watching=client.watch(onStop);
     return client;
@@ -47,8 +56,12 @@ export class WorkflowClient {
     this.closed=false;this.controller=new AbortController();
   }
   async request(operation, value, signal) {
+    signal?.throwIfAborted();
+    // Only the readiness poll is cancellable. A take must return the message
+    // if the service has already transferred it to this client.
     const response=await fetch(this.url+"/"+operation,{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(portable(value)),signal});
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(portable(value)),
+      signal: operation === "receive" ? undefined : signal});
     const result=await response.json();
     if(result.error)throw new WorkflowCoordinationError(result.error.code,result.error.message);
     return result.value;
@@ -85,7 +98,19 @@ export class WorkflowClient {
     return this.poll("ready",launched.id,{timeout,signal});
   }
   wait(id, options={}) {return this.poll("wait",id,options);}
-  receive(port="default", options={}) {return this.poll("receive",this.id,{...options,port});}
+  async receive(port="default", {timeout,signal}={}) {
+    const deadline = timeout == null ? Infinity : Date.now() + timeout * 1000;
+    while (true) {
+      if (timeout !== 0) {
+        await this.poll("receive_ready", this.id, {port, timeout: Math.max(0, deadline - Date.now()) / 1000, signal});
+      }
+      if (this.closed) throw new WorkflowCoordinationError("VF_INSTANCE_ENDED", this.id);
+      const result = await this.request("receive", {id:this.id, port}, signal);
+      if (!result.pending) return result;
+      signal?.throwIfAborted();
+      if (Date.now() >= deadline) throw new WorkflowCoordinationError("VF_WAIT_TIMEOUT", this.id);
+    }
+  }
   async kill(id, options={}) {await this.request("kill",{id,...(options.workflow?{workflow:{...options.workflow,root:options.workflow.root||this.workflow?.root||""}}:{})},options.signal);return this.wait(id,options);}
   session() {
     return {

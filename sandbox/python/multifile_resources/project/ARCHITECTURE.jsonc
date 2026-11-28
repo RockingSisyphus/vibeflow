@@ -28,7 +28,8 @@
       "nodes": 3,
       "nodeset_types": 0,
       "explicit_edges": 2,
-      "data_edges": 0,
+      "schedule_edges": 2,
+      "transfer_edges": 2,
       "reported_edges": 2,
       "contains_global_state": false
     },
@@ -53,8 +54,22 @@
           "description_source": "call"
         },
         "flow_kind": "terminal",
-        "rulesets": [],
-        "selected_rulesets": [],
+        "node_type": "vibeflow.type.terminal",
+        "node_type_label": "Terminal",
+        "rule_selection": {
+          "references": [],
+          "source": "static",
+          "origin": "demo.start",
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
+        },
         "tags": [],
         "metadata": {},
         "presentation": {
@@ -68,7 +83,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false
@@ -118,12 +133,22 @@
           "description_source": "call"
         },
         "flow_kind": "process",
-        "rulesets": [
-          "vibeflow.process"
-        ],
-        "selected_rulesets": [
-          "vibeflow.process"
-        ],
+        "node_type": "vibeflow.type.process",
+        "node_type_label": "Process",
+        "rule_selection": {
+          "references": [
+            "vibeflow.process"
+          ],
+          "source": "static",
+          "origin": "vibeflow.type.process",
+          "replaced": [],
+          "origin_kind": "node_type",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": null,
+          "call_override": null
+        },
         "tags": [
           "model_block"
         ],
@@ -197,8 +222,22 @@
           "description_source": "call"
         },
         "flow_kind": "terminal",
-        "rulesets": [],
-        "selected_rulesets": [],
+        "node_type": "vibeflow.type.terminal",
+        "node_type_label": "Terminal",
+        "rule_selection": {
+          "references": [],
+          "source": "static",
+          "origin": "demo.start",
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
+        },
         "tags": [],
         "metadata": {},
         "presentation": {
@@ -212,7 +251,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false
@@ -255,22 +294,18 @@
         "from": "start",
         "to": "model",
         "when": "",
-        "roles": [
-          "mainline",
-          "schedule",
-          "transfer"
-        ],
+        "schedule": true,
+        "transfer": true,
+        "decision_branch": false,
         "transfers": []
       },
       {
         "from": "model",
         "to": "end",
         "when": "",
-        "roles": [
-          "mainline",
-          "schedule",
-          "transfer"
-        ],
+        "schedule": true,
+        "transfer": true,
+        "decision_branch": false,
         "transfers": []
       }
     ],
@@ -286,7 +321,7 @@
   "node_definitions": {
     "demo.model": {
       "id": "demo.model",
-      "node_type": "vibeflow.node",
+      "node_type": "vibeflow.type.process",
       "source": {
         "module": "nodes.node_resource",
         "class": "Model",
@@ -336,9 +371,7 @@
         "shape": "rounded",
         "icon": "M"
       },
-      "declared_rulesets": [
-        "vibeflow.process"
-      ],
+      "declared_rulesets": null,
       "presentation": {
         "values": {
           "fill": "#add8e6",
@@ -365,7 +398,7 @@
     },
     "demo.start": {
       "id": "demo.start",
-      "node_type": "vibeflow.node",
+      "node_type": "vibeflow.type.terminal",
       "source": {
         "module": "nodes.node_resource",
         "class": "Start",
@@ -407,7 +440,7 @@
           "fill": "native",
           "stroke": "native",
           "text": "native",
-          "shape": "native"
+          "shape": "node_type"
         },
         "modifiers": {
           "planned": false
@@ -420,13 +453,139 @@
     }
   },
   "node_types": {
-    "vibeflow.node": {
+    "vibeflow.type.data_store": {
       "kind": "node_type",
-      "id": "vibeflow.node",
-      "display_name": "Node",
+      "id": "vibeflow.type.data_store",
+      "display_name": "Data Store",
       "description": "",
-      "rulesets": [],
-      "presentation": {}
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.data_store"
+      ],
+      "presentation": {
+        "shape": "cyl"
+      }
+    },
+    "vibeflow.type.decision": {
+      "kind": "node_type",
+      "id": "vibeflow.type.decision",
+      "display_name": "Decision",
+      "description": "",
+      "flow_kind": "decision",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "diamond"
+      }
+    },
+    "vibeflow.type.document": {
+      "kind": "node_type",
+      "id": "vibeflow.type.document",
+      "display_name": "Document",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.document"
+      ],
+      "presentation": {
+        "shape": "doc",
+        "fill": "#f0fdf4",
+        "stroke": "#16a34a",
+        "text": "#14532d"
+      }
+    },
+    "vibeflow.type.global_state": {
+      "kind": "node_type",
+      "id": "vibeflow.type.global_state",
+      "display_name": "Global State",
+      "description": "",
+      "flow_kind": "global_state",
+      "rulesets": [
+        "vibeflow.global_state"
+      ],
+      "presentation": {
+        "shape": "cloud"
+      }
+    },
+    "vibeflow.type.host_io": {
+      "kind": "node_type",
+      "id": "vibeflow.type.host_io",
+      "display_name": "Host IO",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.python_io"
+      ],
+      "presentation": {
+        "shape": "lean-r"
+      }
+    },
+    "vibeflow.type.io": {
+      "kind": "node_type",
+      "id": "vibeflow.type.io",
+      "display_name": "IO",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.io"
+      ],
+      "presentation": {
+        "shape": "lean-r"
+      }
+    },
+    "vibeflow.type.preparation": {
+      "kind": "node_type",
+      "id": "vibeflow.type.preparation",
+      "display_name": "Preparation",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "hex"
+      }
+    },
+    "vibeflow.type.process": {
+      "kind": "node_type",
+      "id": "vibeflow.type.process",
+      "display_name": "Process",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "rect",
+        "parallel_shape": "dbl-circ"
+      }
+    },
+    "vibeflow.type.terminal": {
+      "kind": "node_type",
+      "id": "vibeflow.type.terminal",
+      "display_name": "Terminal",
+      "description": "",
+      "flow_kind": "terminal",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "stadium"
+      }
+    },
+    "vibeflow.type.workflow": {
+      "kind": "node_type",
+      "id": "vibeflow.type.workflow",
+      "display_name": "Workflow",
+      "description": "",
+      "flow_kind": "workflow",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "notch-rect"
+      }
     }
   },
   "resources": {
@@ -509,7 +668,52 @@
       },
       {
         "kind": "node_type",
-        "id": "vibeflow.node",
+        "id": "vibeflow.type.data_store",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.decision",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.document",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.global_state",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.host_io",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.io",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.preparation",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.process",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.terminal",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.workflow",
         "reason": "builtin"
       },
       {
@@ -865,12 +1069,11 @@
     "resources": {
       "node:demo.model": {
         "kind": "node",
-        "node_type": "vibeflow.node",
+        "node_type": "vibeflow.type.process",
         "id": "demo.model",
         "display_name": "demo.model",
         "description": "demo.model",
         "version": "1.0.0",
-        "flow_kind": "process",
         "tags": [
           "model_block"
         ],
@@ -918,9 +1121,6 @@
           "demo.math"
         ],
         "workflow_operations": [],
-        "rulesets": [
-          "vibeflow.process"
-        ],
         "presentation": {
           "fill": "#add8e6",
           "stroke": "#1a5276",
@@ -1261,12 +1461,11 @@
       },
       "node:demo.start": {
         "kind": "node",
-        "node_type": "vibeflow.node",
+        "node_type": "vibeflow.type.terminal",
         "id": "demo.start",
         "display_name": "demo.start",
         "description": "demo.start",
         "version": "1.0.0",
-        "flow_kind": "terminal",
         "tags": [],
         "external": false,
         "contract": {
@@ -1334,7 +1533,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false
@@ -2256,7 +2455,7 @@
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.start",
+      "definition_id": "demo.start",
       "call_path": [
         "start"
       ],
@@ -2265,13 +2464,21 @@
         "references": [],
         "source": "static",
         "origin": "demo.start",
-        "replaced": []
+        "replaced": [
+          "vibeflow.process"
+        ],
+        "origin_kind": "node",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": [],
+        "call_override": null
       }
     },
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.model",
+      "definition_id": "demo.model",
       "call_path": [
         "model"
       ],
@@ -2281,14 +2488,20 @@
           "vibeflow.process"
         ],
         "source": "static",
-        "origin": "demo.model",
-        "replaced": []
+        "origin": "vibeflow.type.process",
+        "replaced": [],
+        "origin_kind": "node_type",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": null,
+        "call_override": null
       }
     },
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.start",
+      "definition_id": "demo.start",
       "call_path": [
         "end"
       ],
@@ -2297,7 +2510,15 @@
         "references": [],
         "source": "static",
         "origin": "demo.start",
-        "replaced": []
+        "replaced": [
+          "vibeflow.process"
+        ],
+        "origin_kind": "node",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": [],
+        "call_override": null
       }
     }
   ]

@@ -3,14 +3,13 @@ from dataclasses import dataclass, field
 from collections.abc import Callable, Mapping
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
-from vibeflow.core.inspection import build_architecture_report
+from vibeflow.core.nodeset_dependencies import nodeset_call_target, reachable_nodeset_types
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.core.rules.models import plain
-from vibeflow.core.rules.selection import selection_data
-from vibeflow.core.workflows.references import node_workflow_actions, workflow_node_params
-from vibeflow.core.graph_calls import graph_call_subjects
+from vibeflow.core.rules.selection import resolve_node_selection, selection_data
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
 from .entries import entry_facts, workflow_operation_facts
+from .graph_facts import execution_lock_data, graph_edge_facts, graph_summary
 
 
 @dataclass(frozen=True)
@@ -26,7 +25,8 @@ class ArchitectureInputs:
     global_config: Mapping = field(default_factory=dict)
     health_classes: Mapping = field(default_factory=dict)
     extras: Mapping = field(default_factory=dict)
-    effective_params: Mapping = field(default_factory=dict)
+    operations: Mapping = field(default_factory=dict)
+    edge_facts: Callable = graph_edge_facts
 
 
 def configuration(values, source):
@@ -41,77 +41,64 @@ def source_reference(graph):
     return {"root_id": graph.root_id, "path": path.as_posix() if path else ""}
 
 
-def graph_document(graph, compiled, *, descriptor, compile_graph=None, health_classes=None,
-                   graph_lock_scope="root", source=None):
+def graph_document(graph, compiled, *, descriptor, health_classes=None,
+                   graph_lock_scope="root", source=None, edge_facts=graph_edge_facts):
     source = dict(source) if source is not None else source_reference(graph)
     records = []
+    domains = compiled.execution_domains
     for node in graph.nodes:
         definition = descriptor(node.definition_id)
-        target = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+        target = nodeset_call_target(node)
         nodeset = graph.nodeset_types.get(target)
         planned = node.status == STATUS_PLANNED or getattr(nodeset, "status", "") == STATUS_PLANNED
-        flow_kind = compiled.flow_kinds.get(node.id, node.flow_kind)
-        selected = nodeset.graph.rulesets if nodeset else node.rulesets if node.rulesets is not None else getattr(definition, "rulesets", None)
+        flow_kind = compiled.flow_kinds.get(node.id)
+        node_type = node.resolved_type or getattr(definition, "type_descriptor", None)
+        choice = resolve_node_selection(definition, node) if node_type is not None and nodeset is None else None
         invocation = ({"kind": "loop_body" if node.definition_id in LOOP_DEFINITION_IDS else "nodeset",
                        "target": target, "target_status": nodeset.status} if nodeset else None)
         native = ("loopNode" if node.definition_id in LOOP_DEFINITION_IDS else "nodesetNode") if nodeset else ""
-        contains_global = not planned and flow_kind == "global_state"
-        if nodeset and not planned and compile_graph:
-            contains_global |= compile_graph(nodeset.graph)[1].contains_global_state
-        lock = node.execution_lock or graph.execution_lock
-        scope = ("block" if nodeset else "node") if node.execution_lock else graph_lock_scope
+        path = (node.id,)
+        lock = domains.call_locks.get(path)
         records.append({
             "id": node.id, "definition_id": node.definition_id, "source": source,
             "role": {**node.metadata.to_dict(), "description_source": "call"},
-            "flow_kind": flow_kind, "rulesets": selection_data(selected), "selected_rulesets": selection_data(selected),
+            "flow_kind": flow_kind.value if flow_kind is not None else None,
+            "node_type": node_type.id if node_type is not None and nodeset is None else None,
+            "node_type_label": (node_type.display_name or node_type.id) if node_type is not None and nodeset is None else None,
+            **({"rule_selection": choice.to_dict()} if choice is not None else {}),
+            **({"rulesets": selection_data(nodeset.graph.rulesets)} if nodeset is not None else {}),
             "tags": list(getattr(definition, "tags", ())), "metadata": plain(getattr(definition, "metadata", {})),
             "presentation": resolve_presentation(definition, native_class=native,
                 status_class="plannedNode" if planned else (health_classes or {}).get((id(graph), node.id), ""),
-                call_style=node.style, flow_kind=flow_kind, node=node, compiled=compiled).to_dict(),
+                call_style=node.style, node=node, compiled=compiled).to_dict(),
             "effect_scope": "unavailable" if planned else compiled.effect_scopes.get(node.id, "unconstrained"),
-            "execution_lock": {"key": node.execution_lock.key, "scope": scope} if node.execution_lock else None,
-            "effective_execution_lock": {"key": lock.key, "scope": scope, "inherited": node.execution_lock is None} if lock else None,
-            "contains_global_state": bool(contains_global), "status": node.status,
+            "execution_lock": execution_lock_data(lock, root_scope=graph_lock_scope, declared=True),
+            "effective_execution_lock": execution_lock_data(lock, root_scope=graph_lock_scope),
+            "contains_global_state": path in domains.global_state_scopes, "status": node.status,
             "planned_behavior": effective_planned_behavior(node, nodeset).to_dict() if planned else None,
             "requires": requirements_to_dicts(node.requires), "provides": providers_to_dicts(node.provides),
             "contract_source": "planned_config" if node.status == STATUS_PLANNED else "system_config" if node.definition_id in LOOP_DEFINITION_IDS else "nodeset" if nodeset else "node_definition",
             "join_policy": node.join_policy, "loop": node.loop.to_dict() or None, "invokes": invocation,
             "config": {"call": configuration(node.params, source), "node_configs": configuration(node.node_config_overrides, source), "allow_config_override": node.allow_config_override},
         })
-    nodes = {node.id: node for node in graph.nodes}
-    edges = []
-    for edge in compiled.effective_edges:
-        requirements = {item.type: item for item in nodes[edge.target].requires}
-        edges.append({"from": edge.source, "to": edge.target, "when": edge.when,
-            "roles": [name for name in ("mainline", "data_bypass", "schedule", "transfer") if edge in getattr(compiled, name + "_edges")],
-            "transfers": [{"provider": item.to_dict(), "requirement": requirements[item.type].to_dict()}
-                          for item in nodes[edge.source].provides if item.type in requirements]})
-    report = build_architecture_report(graph, compiled=compiled)
-    return {**entry_facts(graph, compiled), "source": source, "rulesets": selection_data(graph.rulesets),
+    return {"source": source, "rulesets": selection_data(graph.rulesets),
         "inputs": providers_to_dicts(graph.inputs), "outputs": requirements_to_dicts(graph.outputs),
         "max_steps": graph.max_steps, "entry_mode": graph.entry_mode,
-        "execution_lock": {"key": graph.execution_lock.key, "scope": graph_lock_scope} if graph.execution_lock else None,
-        "contains_global_state": bool(compiled.contains_global_state or any(row["contains_global_state"] for row in records)),
-        **{key: report[key] for key in ("summary", "entry_nodes", "terminal_nodes", "god_nodes")},
-        "nodes": records, "edges": edges}
+        "execution_lock": execution_lock_data(domains.block_locks.get(()), root_scope=graph_lock_scope, declared=True),
+        "contains_global_state": compiled.contains_global_state,
+        **graph_summary(graph, compiled),
+        "nodes": records, "edges": list(edge_facts(graph, compiled))}
 
 
 def build_workflow_architecture(inputs):
     graph = inputs.graph
     def body(current, compiled, scope):
         return graph_document(current, compiled, descriptor=inputs.descriptor,
-            compile_graph=inputs.compile_graph, health_classes=inputs.health_classes, graph_lock_scope=scope)
-    workflow = body(graph, inputs.compiled, "root")
+            health_classes=inputs.health_classes, graph_lock_scope=scope, edge_facts=inputs.edge_facts)
+    workflow = {**entry_facts(graph, inputs.compiled), **body(graph, inputs.compiled, "root")}
     workflow["global_config"] = configuration(inputs.global_config, workflow["source"])
     definitions = {}
-    # Reachability is a presentation annotation, not a second scheduler.
-    reachable = set()
-    def visit(current):
-        for node in current.nodes:
-            key = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
-            if key in graph.nodeset_types and key not in reachable:
-                reachable.add(key); visit(graph.nodeset_types[key].graph)
-    visit(graph)
+    reachable = reachable_nodeset_types(graph)
     for key, definition in sorted(graph.nodeset_types.items()):
         source = source_reference(definition)
         child = None
@@ -121,32 +108,15 @@ def build_workflow_architecture(inputs):
         definitions[key] = {"type_key": key, "source": source,
             "display_name": definition.display_name, "description": definition.description,
             "status": definition.status, "planned_behavior": definition.planned_behavior.to_dict() if definition.status == STATUS_PLANNED else None,
-            "expand": definition.expand, "flow_kind": definition.flow_kind,
+            "expand": definition.expand,
             "effect_scope": "unavailable" if definition.status == STATUS_PLANNED else "unconstrained",
             "rulesets": selection_data(definition.graph.rulesets), "reachable_from_workflow": key in reachable,
             "requires": requirements_to_dicts(definition.requires), "provides": providers_to_dicts(definition.provides),
             "global_config": configuration(definition.global_config, source), "body": child}
-    from vibeflow.core.workflows.operations import operation_facts
-    operations = operation_facts(graph, inputs.descriptor, global_config=inputs.global_config)
-    effective_params = {(*subject.call_path, node.id): workflow_node_params(node, inputs.descriptor(node.definition_id), subject)
-        for subject in graph_call_subjects(graph, global_config=inputs.global_config, include_planned=True, include_planned_calls=True) for node in subject.graph.nodes}
-    effective_params.update(inputs.effective_params)
-    def annotate(body, prefix=(), active=(), inherited_planned=False):
-        for row in body["nodes"]:
-            path = (*prefix, row["id"])
-            facts = operations.setdefault(path, {"actions": []})
-            actions = facts.get("actions", ())
-            planned = inherited_planned or row["status"] == STATUS_PLANNED or (row.get("invokes") or {}).get("target_status") == STATUS_PLANNED
-            if planned:
-                actions = [{**action, "planned": True} for action in actions]
-            actions = node_workflow_actions(actions, effective_params.get(path, row["config"]["call"]["values"]), root=graph.root_id)
-            facts["actions"] = actions
-            # Call-path-specific operations also remain in workflow_operations for reused Nodesets.
-            if not prefix: row["operations"] = actions
-            target = (row.get("invokes") or {}).get("target")
-            if target in definitions and target not in active and definitions[target]["body"]:
-                annotate(definitions[target]["body"], path, (*active, target), planned)
-    annotate(workflow)
+    operations = {path: {"actions": [{key: value for key, value in action.items() if key != "launch"}
+                                    for action in actions]} for path, actions in inputs.operations.items()}
+    for row in workflow["nodes"]:
+        row["operations"] = operations.get((row["id"],), {}).get("actions", [])
     return {"project_target": inputs.target, "workflow": workflow, "nodeset_types": definitions,
         "node_definitions": plain(inputs.node_definitions), "node_types": plain(inputs.node_types),
         "resources": plain(inputs.resources), "workflow_operations": workflow_operation_facts(operations), **plain(inputs.extras)}

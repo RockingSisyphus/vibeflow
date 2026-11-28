@@ -11,13 +11,21 @@ import shutil
 from vibeflow.core.findings import HealthReport
 from vibeflow.targets.shared.aot import BuildResult, artifact_manifest, staged_build, write_manifest
 from vibeflow.targets.python.runtime.preparation import prepare_python_workflow, bind_python_workflow
-from vibeflow.tooling.application.python.bundle_snapshot import PYTHON_AOT_FORMAT, encode_snapshot
+from vibeflow.tooling.application.python.bundle_manifest import PYTHON_AOT
+from vibeflow.tooling.application.python.bundle_snapshot import encode_native_graph
 from vibeflow.tooling.application.python.delegate_contract import delegate_cli_contract_findings
 
 
 @dataclass(frozen=True)
 class PythonBuildResult(BuildResult):
     health: HealthReport
+
+
+class PythonBuildError(ValueError):
+    def __init__(self, health: HealthReport):
+        self.health = health
+        self.code = health.errors[0].rule_id if health.errors else "VF_BUILD_FAILED"
+        super().__init__(health.errors[0].message if health.errors else f"workflow check ended with {health.status}")
 
 
 @dataclass(frozen=True)
@@ -46,24 +54,23 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
         workflow=config, includes=request.include)
     environment = _environment_or_report(workspace,config,preparation=preparation)
     if isinstance(environment,HealthReport):
-        raise ValueError(json.dumps(environment.to_dict(),ensure_ascii=False))
+        raise PythonBuildError(environment)
     with python_check_scope(environment.registry):
         checked = _prepare_workspace_graph(config,workspace=workspace,env=environment)
         if isinstance(checked,HealthReport):
-            raise ValueError(json.dumps(checked.to_dict(),ensure_ascii=False))
+            raise PythonBuildError(checked)
         options = _workspace_runtime_options(config,workspace=workspace,overrides=request.runtime_options)
         health = _validate_prepared_workspace_graph(checked,env=environment,workspace=workspace,
             runtime_options=options,rule_phase='run')
         if health.status in {'FAIL','ERROR'}:
-            raise ValueError(json.dumps(health.to_dict(),ensure_ascii=False))
+            raise PythonBuildError(health)
         compilation = checked.compilation
-        prepared = prepare_python_workflow(compilation.workflow.graph,compilation.compiled_graph,
+        prepared = prepare_python_workflow(compilation,
             registry=environment.registry,global_config=checked.resources.global_config)
-        from vibeflow.targets.python.runtime.helpers import planned_items
-        planned = planned_items(compilation.workflow.graph)
-        if planned and not (options.allow_planned_stub and all(item.get('behavior') == 'python_stub' for item in planned)):
+        from vibeflow.targets.python.runtime.helpers import planned_run_blockers
+        if planned_run_blockers(health.info["planned"], allow_stub=options.allow_planned_stub):
             raise ValueError('GRAPH.PLANNED.NODE_IN_RUN: planned nodes cannot run; implement them or enable allow_planned_stub for python_stub')
-        native_plan = bind_python_workflow(prepared,registry=environment.registry,runtime_options=options,instantiate=False,select_entry=False)
+        native_plan = bind_python_workflow(prepared)
         framework = Path(__file__).resolve().parents[3]
         owner = workspace.root_for_path(config)
         # Preserve the project tree: root-local and project-qualified imports
@@ -113,8 +120,10 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
 
         registry = environment.registry
         nodes = []
+        node_types = {}
         for key in sorted(used):
             descriptor = registry.descriptor(key)
+            node_types[descriptor.node_type] = descriptor.type_descriptor.to_dict()
             path, symbol, _, load_root = registry.source_locations[key]
             implementation = registry.direct_bindings.get(("node", key))
             # Plugin exports retain the namespace that loaded the class, which
@@ -144,43 +153,29 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
                 item['factory_path'] = relative(_implementation_path(source.kind,source.ref,owner.path,registry.source_roots))
             plugins.append(item)
 
-        blocks = {}
-        def save_blocks(plan,block_id):
-            blocks[block_id] = [
-                dict(name=block.name,entry=block.entry,exits=block.exits,nodes=block.nodes,
-                     kind=block.kind,path=block.path)
-                for block in plan.blocks
-            ]
-            common = prepared.workflow.block(block_id)
-            for call in common.nodes:
-                frame = plan.frames[call.id]
-                if call.child_block:
-                    save_blocks(frame.subplan,call.child_block)
-        save_blocks(native_plan,prepared.workflow.entry_block)
         delegate_findings = delegate_cli_contract_findings(compilation.workflow.graph)
         from vibeflow.core.workflows.entries import project_entry
         delegate_entries = {
             name: [finding.to_dict() for finding in delegate_cli_contract_findings(
                 project_entry(compilation.workflow.graph, compilation.compiled_graph, name)[0])]
             for name in compilation.workflow.graph.entries}
-        snapshot_types = {}
+        native_config, planned_types = encode_native_graph(prepared.graph, relocate=relocate)
+        node_types.update(planned_types)
         data = dict(workflow_reference={"root":workspace.root_for_path(config).id, "path":config.relative_to(workspace.root_for_path(config).path).as_posix()}, resource_use=checked.resources.resource_use.to_dict(),
             delegate_findings=[finding.to_dict() for finding in delegate_findings], delegate_findings_by_entry=delegate_entries,
             workflow=prepared.workflow.to_dict(),
-            graphs=encode_snapshot(prepared.graphs, types=snapshot_types, relocate=relocate),
-            compiled=encode_snapshot(prepared.compiled, types=snapshot_types),
-            globals=encode_snapshot(prepared.globals, types=snapshot_types),
-            overrides=encode_snapshot(prepared.overrides, types=snapshot_types),
-            snapshot_types=list(snapshot_types),
+            native_config=native_config, globals=thaw_json(prepared.globals),
             source_roots=list(dict.fromkeys([*destinations.values(),*(destination for _,destination in dependency_roots)])),
             source_import_roots={relative(root):[relative(path) for path in namespace.roots]
                                  for root,namespace in registry.source_namespaces.items()},
-            nodes=nodes,plugins=plugins,blocks=blocks,
+            nodes=nodes,node_types=node_types,plugins=plugins,
             config_path=relative(config),runtime_options=asdict(options),health=health.to_dict())
         from vibeflow.tooling.application.python.build_files import python_bundle_files, copy_python_framework
         files = python_bundle_files(workspace, environment.registry, config, inputs,
             out_dir=Path(request.out_dir).resolve(), include=request.include)
-        files = tuple(sorted({*files,*(Path(graph.source_path) for graph in prepared.graphs.values() if graph.source_path)}))
+        used_nodesets = {call.nodeset_type_id for block in prepared.workflow.blocks for call in block.nodes if call.child_block}
+        sources = (prepared.graph.nodeset_types[key].graph.source_path for key in used_nodesets)
+        files = tuple(sorted({*files, *(Path(path) for path in (prepared.graph.source_path, *sources) if path)}))
         from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview, preview_operation
         from vibeflow.tooling.application.python.presentation.preview import python_preview
         def publish_build_preview():
@@ -189,14 +184,14 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
                 preview_root=request.preview_root, category="build", status="building", check_status=health.status)
         preview_record = incidental_preview(publish_build_preview)
         with preview_operation(preview_record), staged_build(
-            request.out_dir, replace=request.replace, manifest_format=PYTHON_AOT_FORMAT
+            request.out_dir, replace=request.replace, contract=PYTHON_AOT
         ) as staging:
             copy_python_framework(staging/'_framework/vibeflow')
-            from vibeflow.tooling.project.workflow_launches import graph_launches, write_bundle_launches
-            launches = graph_launches(compilation.workflow.graph, registry.prepared_resources.catalogs,
-                root=workspace.root_for_path(config), global_config=checked.resources.global_config)
-            from vibeflow.core.workflows.coordination import workflow_descriptor
-            data['workflow_descriptor'] = workflow_descriptor(prepared.workflow, data['workflow_reference'], launches)
+            from vibeflow.tooling.project.workflow_launches import write_bundle_launches
+            from vibeflow.core.workflows.coordination import plan_workflow_operations, workflow_descriptor
+            from vibeflow.core.workflows.references import launch_declarations
+            data['workflow_descriptor'] = workflow_descriptor(prepared.workflow, data['workflow_reference'])
+            launches = launch_declarations(plan_workflow_operations(prepared.workflow), caller=data['workflow_reference'])
             write_bundle_launches(staging, launches, base=relative(workspace.root_for_path(config).path), workflow=data["workflow_reference"])
             copy_implementation_packages(dependency_resources,staging)
             for source in files:
@@ -205,9 +200,8 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
                 shutil.copy2(source,target)
             (staging/'python-workflow.json').write_text(json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",", ":"),allow_nan=False)+'\n',encoding='utf-8')
             (staging/'run.py').write_text("from pathlib import Path\nimport sys\nsys.dont_write_bytecode = True\nROOT = Path(__file__).resolve().parent\nsys.path.insert(0, str(ROOT / '_framework'))\nfrom vibeflow.tooling.application.python.bundle_cli import main\nif __name__ == '__main__':\n    raise SystemExit(main(ROOT))\n",encoding='utf-8')
-            manifest = artifact_manifest(staging,workflow=prepared.workflow,project_target='python',entry='run.py',
+            manifest = artifact_manifest(staging,workflow=prepared.workflow,contract=PYTHON_AOT,entry='run.py',
                 plan_sha256=hashlib.sha256(prepared.workflow.to_json().encode()).hexdigest(),
-                manifest_format=PYTHON_AOT_FORMAT,
                 target_metadata=dict(target='python',profile='python-package',toolchain={'python':platform.python_version()},bindings='python-workflow.json'))
             write_manifest(staging,manifest)
         output = Path(request.out_dir).resolve()

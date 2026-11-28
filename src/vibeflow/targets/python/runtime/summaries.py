@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Mapping
 
 
@@ -7,22 +8,20 @@ def summarize_mapping(values: Mapping[str, object]) -> dict[str, object]:
     return {str(key): summarize_value(value) for key, value in values.items()}
 
 
-def summarize_value(value: object) -> dict[str, object]:
+def summarize_value(value: object, *, include_mapping_keys: bool = True, mark_paths: bool = False) -> dict[str, object]:
     summary: dict[str, object] = {"type": type(value).__name__}
     if isinstance(value, Mapping):
-        summary["keys"] = sorted(str(key) for key in value.keys())
+        if include_mapping_keys:
+            summary["keys"] = sorted(str(key) for key in value.keys())
         summary["size"] = len(value)
-        return summary
-    if isinstance(value, (list, tuple, set)):
+    elif isinstance(value, (list, tuple, set, str, bytes)):
         summary["size"] = len(value)
-        return summary
-    if isinstance(value, (str, bytes)):
-        summary["size"] = len(value)
-        return summary
-    if value is None or isinstance(value, (int, float, bool)):
+    elif value is None or isinstance(value, (int, float, bool)):
         summary["scalar"] = True
-        return summary
-    summary["repr_type"] = type(value).__qualname__
+    elif mark_paths and isinstance(value, Path):
+        summary["path"] = True
+    else:
+        summary["repr_type"] = type(value).__qualname__
     return summary
 
 

@@ -12,10 +12,8 @@ from vibeflow.core.contracts import (
     parse_pipeline_outputs,
 )
 from vibeflow.core.flow import (
-    ExecutionLockSpec,
     GraphConfig,
     GraphConfigError,
-    JOIN_POLICIES,
     JOIN_POLICY_SAFE_ANY,
     ENTRY_MODES,
     ENTRY_MODE_SYNC,
@@ -23,7 +21,6 @@ from vibeflow.core.flow import (
     NodeMetadata,
     NodeSimilarity,
     NodeCallSpec,
-    NodeStyle,
     NodesetTypeSpec,
     SIMILAR_TO_RELATIONSHIPS,
     STATUSES,
@@ -31,14 +28,9 @@ from vibeflow.core.flow import (
     STATUS_PLANNED,
 )
 from vibeflow.core.config.edge import parse_edge as _parse_edge
-from vibeflow.core.constants import FLOW_KINDS, FLOW_KIND_PREDEFINED
-from vibeflow.core.planned import PlannedBehavior, parse_planned_behavior
-from vibeflow.core.style import (
-    NODE_STYLE_FIELDS,
-    is_hex_color,
-    is_reserved_system_color,
-    normalize_hex_color,
-)
+from vibeflow.core.config.node_shape import node_shape_issues, parse_execution_lock, parse_join_policy, parse_node_style
+from vibeflow.core.planned import PlannedBehavior, PlannedBehaviorError, parse_planned_behavior
+
 
 
 def parse_graph_config_data(
@@ -69,6 +61,7 @@ def parse_graph_config_data(
         known_nodeset_types=set(nodeset_types),
         project_root=root_text,
         field="pipeline",
+        workflow_root=True,
         root_id=root_id,
         root_path=actual_root_path,
         source_path=actual_source_path,
@@ -85,6 +78,7 @@ def _parse_graph_body(
     known_nodeset_types: set[str],
     project_root: str,
     field: str,
+    workflow_root: bool,
     root_id: str = "",
     root_path: str = "",
     source_path: str = "",
@@ -96,7 +90,7 @@ def _parse_graph_body(
     nodes_raw = raw.get("nodes")
     if not isinstance(nodes_raw, list) or not nodes_raw:
         raise GraphConfigError(f"{field}.nodes must be a non-empty list")
-    nodes = tuple(_parse_node(item, index=index) for index, item in enumerate(nodes_raw))
+    nodes = tuple(_parse_node(item, field=f"{field}.nodes[{index}]", nodeset_types=known_nodeset_types) for index, item in enumerate(nodes_raw))
     names = {node.id for node in nodes}
     if len(names) != len(nodes):
         raise GraphConfigError("duplicate node id")
@@ -114,18 +108,14 @@ def _parse_graph_body(
         raw.get("entry_mode", ENTRY_MODE_SYNC),
         field=f"{field}.entry_mode",
     )
-    execution_lock = _parse_execution_lock(
-        raw.get("execution_lock"),
-        field=f"{field}.execution_lock",
-    )
+    execution_lock = parse_execution_lock(raw, field=f"{field}.execution_lock")
 
     for edge in edges:
         if edge.source not in names or edge.target not in names:
             raise GraphConfigError(f"edge references unknown node: {edge.source}->{edge.target}")
-    from vibeflow.core.workflows.entries import parse_entries
+    from vibeflow.core.workflows.entries import parse_graph_entries
     try:
-        entries = parse_entries(raw.get("entries", {}), node_ids=names,
-            default=raw.get("default_entry", ""), field=field + ".entries")
+        entries = parse_graph_entries(raw, node_ids=names, workflow_root=workflow_root, field=field)
     except ValueError as error:
         raise GraphConfigError(str(error), "CONFIG.ENTRY.INVALID") from error
     return GraphConfig(
@@ -146,89 +136,45 @@ def _parse_graph_body(
     )
 
 
-def _parse_node(item: Any, *, index: int) -> NodeCallSpec:
-    if not isinstance(item, Mapping):
-        raise GraphConfigError(f"pipeline.nodes[{index}] must be an object")
-    if "name" in item:
-        raise GraphConfigError(f"pipeline.nodes[{index}].name is removed; use id")
-    if "type" in item or "registry_key" in item:
-        raise GraphConfigError(f"pipeline.nodes[{index}].type is removed; use definition_id")
-    if "expand" in item:
-        raise GraphConfigError(f"pipeline.nodes[{index}].expand belongs on the Nodeset definition")
-    node_id = str(item.get("id", "")).strip()
-    status = _parse_status(item.get("status", STATUS_IMPLEMENTED), field=f"pipeline.nodes[{index}].status")
-    definition_id = str(item.get("definition_id", "")).strip()
-    if not node_id:
-        raise GraphConfigError(f"pipeline.nodes[{index}] requires id")
-    if status == STATUS_IMPLEMENTED and "planned_behavior" in item:
-        raise GraphConfigError(f"pipeline.nodes[{index}].planned_behavior is only allowed for planned nodes")
-    if not definition_id:
-        if status != STATUS_PLANNED:
-            raise GraphConfigError(f"pipeline.nodes[{index}] requires definition_id")
-        definition_id = f"planned.{node_id}"
-    if definition_id.startswith("nodeset."):
-        raise GraphConfigError(f"pipeline.nodes[{index}].definition_id must use the nodeset type_key directly, not nodeset.<name>")
-    flow_kind = str(item.get("flow_kind", "")).strip()
+def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSpec:
+    issue = next(node_shape_issues(item, field, nodeset_types=nodeset_types), None)
+    if issue is not None:
+        code, _, detail = issue
+        raise GraphConfigError(detail, code)
+    node_id = item["id"].strip()
+    status = str(item.get("status", STATUS_IMPLEMENTED)).strip()
+    definition_id = str(item.get("definition_id", "")).strip() or f"planned.{node_id}"
+    node_type = item.get("node_type", "")
     try:
-        planned_behavior = parse_planned_behavior(item.get("planned_behavior", None), field=f"pipeline.nodes[{index}].planned_behavior")
+        planned_behavior = parse_planned_behavior(item, field=f"{field}.planned_behavior", status=status)
+    except PlannedBehaviorError as exc:
+        raise GraphConfigError(str(exc), exc.code) from exc
+    try:
+        requires = parse_data_requirements(item.get("requires", []), field=f"{field}.requires", declaration=True)
+        provides = parse_data_providers(item.get("provides", []), field=f"{field}.provides", declaration=True)
     except ValueError as exc:
         raise GraphConfigError(str(exc)) from exc
-    if status == STATUS_PLANNED and not flow_kind:
-        raise GraphConfigError(f"pipeline.nodes[{index}].flow_kind is required for planned nodes")
-    if flow_kind and flow_kind not in FLOW_KINDS:
-        raise GraphConfigError(f"pipeline.nodes[{index}].flow_kind must be one of {sorted(FLOW_KINDS)}")
-    if status == STATUS_IMPLEMENTED and flow_kind:
-        raise GraphConfigError(f"pipeline.nodes[{index}].flow_kind is only allowed for planned nodes")
-    if "io" in item or definition_id == "vibeflow.io":
-        raise GraphConfigError("replace native io with ordinary SDK nodes, explicit contracts; add terminal boundaries", "GRAPH.IO.MIGRATION")
-    explicit_contract = status == STATUS_PLANNED or definition_id in LOOP_DEFINITION_IDS
-    if explicit_contract:
-        for field_name in ("requires", "provides"):
-            if field_name not in item:
-                raise GraphConfigError(
-                    f"pipeline.nodes[{index}].{field_name} is required for planned or system nodes"
-                )
-    else:
-        for field_name in ("requires", "provides"):
-            if field_name in item:
-                raise GraphConfigError(
-                    f"pipeline.nodes[{index}].{field_name} is derived from definition_id and must not be declared"
-                )
-    try:
-        requires = parse_data_requirements(item.get("requires", ()), field=f"node[{node_id}].requires")
-        provides = parse_data_providers(item.get("provides", ()), field=f"node[{node_id}].provides")
-    except ValueError as exc:
-        raise GraphConfigError(str(exc)) from exc
-    _reject_removed_async_fields(item)
-    join_policy = _parse_join_policy(item.get("join_policy", JOIN_POLICY_SAFE_ANY), field=f"pipeline.nodes[{index}].join_policy")
-    from vibeflow.core.config.loop import _parse_loop_spec
+    join_policy = parse_join_policy(item.get("join_policy", JOIN_POLICY_SAFE_ANY), field=f"{field}.join_policy")
+    from vibeflow.core.config.loop import parse_call_loop
 
-    loop = _parse_loop_spec(item.get("loop", {}), definition_id=definition_id, provides=provides, field=f"pipeline.nodes[{index}].loop")
-    execution_lock = _parse_execution_lock(
-        item.get("execution_lock"),
-        field=f"pipeline.nodes[{index}].execution_lock",
-    )
-    if "task_targets" in item:
-        raise GraphConfigError("GRAPH.TASK.MIGRATION: declare ordinary pipeline nodes and edges with an explicit downstream join", "GRAPH.TASK.MIGRATION")
-    if status != STATUS_PLANNED and "workflow_operations" in item:
-        raise GraphConfigError("workflow_operations for implemented nodes belongs on the Node definition")
-    reserved = {"workflow_operations", "task_targets", "rulesets", "id", "definition_id", "requires", "provides", "config", "node_configs", "allow_config_override", "override_child_config", "status", "flow_kind", "planned_behavior", "async", "result_key", "execution_lock", "display_name", "description", "style", "similar_to", "join_policy", "loop", "io"}
+    loop = parse_call_loop(item, definition_id=definition_id, provides=provides, field=f"{field}.loop")
+    execution_lock = parse_execution_lock(item, field=f"{field}.execution_lock")
     return NodeCallSpec(
         id=node_id,
         rulesets=_parse_rulesets(item.get("rulesets"), explicit="rulesets" in item),
         definition_id=definition_id,
         requires=requires,
         provides=provides,
-        params=_parse_node_params(item, reserved=reserved, field=f"node[{node_id}].config"),
-        metadata=_parse_node_metadata(item),
-        style=_parse_node_style(item.get("style", {}), field=f"pipeline.nodes[{index}].style"),
-        similar_to=_parse_node_similarity(item.get("similar_to", {}), field=f"pipeline.nodes[{index}].similar_to"),
+        params=parse_call_params(item, field=f"{field}"),
+        metadata=NodeMetadata(item["display_name"].strip(), item["description"].strip()),
+        style=parse_node_style(item.get("style", {}), field=f"{field}.style"),
+        similar_to=_parse_node_similarity(item.get("similar_to", {}), field=f"{field}.similar_to"),
         join_policy=join_policy,
         loop=loop,
         node_config_overrides=_parse_node_config_overrides(item.get("node_configs", {}), field=f"node[{node_id}].node_configs"),
-        allow_config_override=_parse_bool(item.get("allow_config_override", item.get("override_child_config", False)), field=f"node[{node_id}].allow_config_override"),
+        allow_config_override=_parse_bool(item.get("allow_config_override", False), field=f"node[{node_id}].allow_config_override"),
         status=status,
-        flow_kind=flow_kind,
+        node_type=node_type.strip(),
         planned_behavior=planned_behavior,
         workflow_operations=item.get("workflow_operations", ()),
         execution_lock=execution_lock,
@@ -242,7 +188,7 @@ def _parse_nodeset_types(value: Any, *, project_root: str = "", root_id: str = "
         return {}
     if not isinstance(value, list):
         raise GraphConfigError("nodeset_types must be a list")
-    raw_nodesets: list[tuple[int, str, Mapping[str, Any], str, PlannedBehavior, str, bool]] = []
+    raw_nodesets: list[tuple[int, str, Mapping[str, Any], str, PlannedBehavior, bool]] = []
     type_keys: set[str] = set()
     for index, item in enumerate(value):
         if not isinstance(item, Mapping):
@@ -268,20 +214,17 @@ def _parse_nodeset_types(value: Any, *, project_root: str = "", root_id: str = "
             raise GraphConfigError(f"duplicate nodeset type_key: {type_key}")
         type_keys.add(type_key)
         status = _parse_status(item.get("status", STATUS_IMPLEMENTED), field=f"nodeset_types[{index}].status")
-        if status == STATUS_IMPLEMENTED and "planned_behavior" in item:
-            raise GraphConfigError(f"nodeset_types[{index}].planned_behavior is only allowed for planned nodes")
         try:
-            planned_behavior = parse_planned_behavior(item.get("planned_behavior", None), field=f"nodeset_types[{index}].planned_behavior")
-        except ValueError as exc:
-            raise GraphConfigError(str(exc)) from exc
-        flow_kind = str(item.get("flow_kind", FLOW_KIND_PREDEFINED)).strip() or FLOW_KIND_PREDEFINED
-        if flow_kind not in FLOW_KINDS:
-            raise GraphConfigError(f"nodeset_types[{index}].flow_kind must be one of {sorted(FLOW_KINDS)}")
+            planned_behavior = parse_planned_behavior(item, field=f"nodeset_types[{index}].planned_behavior", status=status)
+        except PlannedBehaviorError as exc:
+            raise GraphConfigError(str(exc), exc.code) from exc
+        if "flow_kind" in item:
+            raise GraphConfigError(f"nodeset_types[{index}].flow_kind is removed; Nodesets have their own identity")
         expand = _parse_bool(item.get("expand", True), field=f"nodeset_types[{index}].expand")
-        raw_nodesets.append((index, type_key, item, status, planned_behavior, flow_kind, expand))
+        raw_nodesets.append((index, type_key, item, status, planned_behavior, expand))
 
     out: dict[str, NodesetTypeSpec] = {}
-    for nodeset_index, type_key, item, status, planned_behavior, flow_kind, expand in raw_nodesets:
+    for nodeset_index, type_key, item, status, planned_behavior, expand in raw_nodesets:
         pipeline = item.get("pipeline")
         nodeset_root_id = str(item.get("__vibeflow_root_id__", root_id)).strip()
         nodeset_root_path = str(item.get("__vibeflow_root_path__", root_path)).strip()
@@ -305,6 +248,7 @@ def _parse_nodeset_types(value: Any, *, project_root: str = "", root_id: str = "
                 known_nodeset_types=type_keys,
                 project_root=nodeset_project_root,
                 field=f"nodeset_types[{nodeset_index}].pipeline",
+                workflow_root=False,
                 root_id=nodeset_root_id,
                 root_path=nodeset_root_path,
                 source_path=nodeset_source_path,
@@ -319,7 +263,6 @@ def _parse_nodeset_types(value: Any, *, project_root: str = "", root_id: str = "
             graph=graph,
             global_config=_parse_mapping(item.get("global_config", {}), field=f"nodeset[{type_key}].global_config"),
             status=status,
-            flow_kind=flow_kind,
             planned_behavior=planned_behavior,
             root_id=nodeset_root_id,
             root_path=nodeset_root_path,
@@ -341,14 +284,14 @@ def _parse_rulesets(value, *, explicit=False):
 
 def _parse_nodeset_requirements(value: Any, *, field: str) -> tuple[DataRequirement, ...]:
     try:
-        return parse_data_requirements(value, field=field)
+        return parse_data_requirements(value, field=field, declaration=True)
     except ValueError as exc:
         raise GraphConfigError(str(exc)) from exc
 
 
 def _parse_nodeset_providers(value: Any, *, field: str) -> tuple[DataProvider, ...]:
     try:
-        return parse_data_providers(value, field=field)
+        return parse_data_providers(value, field=field, declaration=True)
     except ValueError as exc:
         raise GraphConfigError(str(exc)) from exc
 
@@ -374,25 +317,6 @@ def _parse_bool(value: Any, *, field: str) -> bool:
     raise GraphConfigError(f"{field} must be a boolean")
 
 
-def _parse_execution_lock(value: Any, *, field: str) -> ExecutionLockSpec | None:
-    if value is None:
-        return None
-    if not isinstance(value, Mapping):
-        raise GraphConfigError(f"{field} must be an object")
-    unknown = sorted(set(str(key) for key in value) - {"key"})
-    if unknown:
-        raise GraphConfigError(f"{field} contains unsupported keys: {unknown}")
-    key = value.get("key")
-    if not isinstance(key, str) or not key.strip():
-        raise GraphConfigError(f"{field}.key must be a non-empty string")
-    normalized = key.strip()
-    if normalized.startswith("vibeflow."):
-        raise GraphConfigError(
-            f"{field}.key uses reserved prefix 'vibeflow.'"
-        )
-    return ExecutionLockSpec(normalized)
-
-
 def _parse_mapping(value: Any, *, field: str) -> dict[str, Any]:
     if value in (None, {}):
         return {}
@@ -408,82 +332,35 @@ def _parse_status(value: Any, *, field: str) -> str:
     return status
 
 
-def _reject_removed_async_fields(item: Mapping[str, Any]) -> None:
-    if "async" in item or "result_key" in item:
-        raise GraphConfigError("GRAPH.ASYNC.MIGRATION: use ordinary nodes, explicit edges and join_policy=all; async/result_key/detached calls have been removed", "GRAPH.ASYNC.MIGRATION")
+NODE_CALL_FIELDS = frozenset({
+    "id", "definition_id", "display_name", "description", "style", "similar_to",
+    "rulesets", "node_type", "status", "planned_behavior", "workflow_operations",
+    "requires", "provides", "execution_lock", "join_policy", "loop",
+    "config", "node_configs", "allow_config_override",
+    # These retired keys have dedicated migration diagnostics.
+    "async", "category", "detached", "expand", "flow_kind", "io", "name",
+    "registry_key", "result_key", "task_targets", "type", "version",
+})
 
+def parse_call_params(item: Mapping[str, Any], *, field: str) -> dict[str, Any]:
+    from vibeflow.core.config.concurrency import dispatch_limit
+    from vibeflow.core.config.node import NodeConfigError
 
-def _parse_join_policy(value: Any, *, field: str) -> str:
-    policy = str(value or JOIN_POLICY_SAFE_ANY).strip()
-    if policy not in JOIN_POLICIES:
-        raise GraphConfigError(f"{field} must be one of {sorted(JOIN_POLICIES)}")
-    return policy
-
-
-def _parse_node_params(item: Mapping[str, Any], *, reserved: set[str], field: str) -> dict[str, Any]:
-    from vibeflow.core.config.node import NodeConfigError, node_config_from_call_params
-
+    if "override_child_config" in item:
+        raise GraphConfigError(f"{field}.override_child_config is removed; use {field}.allow_config_override",
+            "CONFIG.SCHEMA.CONFIG_OVERRIDE_FLAG")
+    if extra := sorted(set(item) - NODE_CALL_FIELDS):
+        raise GraphConfigError(f"{field} contains {extra}; put business parameters under {field}.config",
+            "CONFIG.SCHEMA.CALL_CONFIG_LOCATION")
+    config = item.get("config", {})
+    if not isinstance(config, Mapping):
+        raise GraphConfigError(f"{field}.config must be an object", "CONFIG.SCHEMA.NODE_CONFIG_OBJECT")
     try:
-        from vibeflow.core.config.concurrency import dispatch_limit
-        params = node_config_from_call_params(item, reserved=reserved)
-        dispatch_limit(params)
-        return params
+        dispatch_limit(config)
     except NodeConfigError as error:
-        raise GraphConfigError(f"{field}: {error}") from error
-
-
-def _parse_node_metadata(item: Mapping[str, Any]) -> NodeMetadata:
-    for removed in ("category", "version", "purity"):
-        if removed in item:
-            raise GraphConfigError(f"node metadata field {removed!r} is removed; use display_name and description")
-    display_name = _optional_string(item.get("display_name", ""))
-    description = _optional_string(item.get("description", ""))
-    if not display_name:
-        raise GraphConfigError(
-            "node display_name must be a non-empty string describing this call instance"
-        )
-    if not description:
-        raise GraphConfigError(
-            "node description must be a non-empty string describing this call instance"
-        )
-    return NodeMetadata(display_name=display_name, description=description)
-
-
-def _optional_string(value: Any) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
-def _parse_node_style(value: Any, *, field: str) -> NodeStyle:
-    from vibeflow.core.style import NODE_PRESENTATION_FIELDS, NODE_SHAPES
-    if value in (None, {}):
-        return NodeStyle()
-    if not isinstance(value, Mapping):
-        raise GraphConfigError(f"{field} must be an object")
-    unknown = sorted(set(str(key) for key in value) - set(NODE_PRESENTATION_FIELDS))
-    if unknown:
-        raise GraphConfigError(f"{field} contains unknown keys: {unknown}")
-    parsed: dict[str, str] = {}
-    for key in NODE_STYLE_FIELDS:
-        if key not in value:
-            continue
-        color = value[key]
-        if not is_hex_color(color):
-            raise GraphConfigError(f"{field}.{key} must be a #RRGGBB color")
-        normalized = normalize_hex_color(str(color))
-        if is_reserved_system_color(normalized):
-            raise GraphConfigError(f"{field}.{key} uses reserved VibeFlow system color: {normalized}")
-        parsed[key] = normalized
-    for key in ("shape", "icon"):
-        if key not in value:
-            continue
-        item = value[key]
-        if not isinstance(item, str) or not item.strip():
-            raise GraphConfigError(f"{field}.{key} must be a non-empty string")
-        if key == "shape" and item not in NODE_SHAPES:
-            raise GraphConfigError(f"{field}.shape must be one of {sorted(NODE_SHAPES)}")
-        parsed[key] = item
-    return NodeStyle(**parsed)
-
+        raise GraphConfigError(f"{field}.config.max_concurrency must be a positive integer",
+            "CONFIG.SCHEMA.MAX_CONCURRENCY") from error
+    return dict(config)
 
 def _parse_node_similarity(value: Any, *, field: str) -> NodeSimilarity:
     if value in (None, {}):
@@ -537,20 +414,8 @@ def _validate_nodeset_call_targets(nodes: tuple[NodeCallSpec, ...], nodeset_type
 
 def _parse_node_config_overrides(value: Any, *, field: str) -> dict[str, dict[str, Any]]:
     from vibeflow.core.config.scope import normalize_node_config_overrides, ConfigBindingError
-    if value in (None, {}):
-        return {}
-    if not isinstance(value, Mapping):
-        raise GraphConfigError(f"{field} must be an object")
-    out: dict[str, dict[str, Any]] = {}
-    for key, item in value.items():
-        text_key = str(key).strip()
-        if not text_key:
-            raise GraphConfigError(f"{field} keys must be non-empty strings")
-        if not isinstance(item, Mapping):
-            raise GraphConfigError(f"{field}.{text_key} must be an object")
-        out[text_key] = {str(k): v for k, v in item.items()}
     try:
-        return normalize_node_config_overrides(out)
+        return normalize_node_config_overrides(value)
     except ConfigBindingError as error:
         raise GraphConfigError(f"{field}: {error}") from error
 

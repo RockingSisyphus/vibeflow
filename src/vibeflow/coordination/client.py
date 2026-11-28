@@ -16,14 +16,16 @@ class WorkflowClient:
     def __init__(self, url):
         self.url = url.rstrip('/')
         self.closed = False
-        self._pending, self._errors = [], []
+        self._send_tail = None
+        self._errors = []
         self._watcher = None
         self._finishing = None
 
     @classmethod
-    async def open(cls, url, *, identifier=None, workflow=None, stop=None):
+    async def open(cls, url, *, identifier=None, workflow=None, stop=None, entry=None):
         client = cls(url)
-        registered = await client.request('register',{'id':identifier,'workflow':workflow,'pid':os.getpid(),'stop_supported':stop is not None})
+        registered = await client.request('register', {'id':identifier, 'workflow':workflow, 'pid':os.getpid(),
+            'stop_supported':stop is not None, **({'entry':entry} if entry is not None else {})})
         client.id, client.inputs, client.entry, client.workflow = (registered[k] for k in ('id','inputs','entry','workflow'))
         if stop is not None:client._watcher=asyncio.create_task(client._watch_stop(stop))
         return client
@@ -42,12 +44,24 @@ class WorkflowClient:
         # The thread belongs to this request and is joined before cancellation exits.
         task=asyncio.create_task(asyncio.to_thread(transfer))
         try:result=await asyncio.shield(task)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as cancelled:
             while not task.done():
-                try:await asyncio.shield(task)
-                except asyncio.CancelledError:continue
-            task.exception()
-            raise
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    continue
+                except Exception:
+                    break
+            try:
+                result = task.result()
+            except Exception as failure:
+                cancelled.cleanup_errors = [*getattr(cancelled, "cleanup_errors", ()), failure]
+                raise cancelled
+            # A completed take transfers ownership. Waiting for readiness is
+            # cancellable and never removes anything from the service mailbox.
+            envelope = result.get('value')
+            if operation != 'receive' or not envelope or envelope.get('pending'):
+                raise
         if 'error' in result:raise CoordinationError(result['error']['code'],result['error']['message'])
         return result['value']
 
@@ -66,18 +80,22 @@ class WorkflowClient:
     def send(self, identifier, port, payload):
         if self.closed or self._finishing is not None:raise CoordinationError('VF_INSTANCE_ENDED',self.id)
         value=json_value({'id':identifier,'sender':self.id,'port':port,'payload':payload})
-        previous = self._pending[-1] if self._pending else None
+        previous = self._send_tail
+
         async def deliver():
             if previous is not None:
-                try:await previous
-                except Exception:pass  # Flush reports every earlier delivery failure.
-            return await self.request('send',value)
-        self._pending.append(asyncio.create_task(deliver()))
+                await previous
+            try:
+                await self.request('send', value)
+            except Exception as error:
+                self._errors.append(error)
+
+        self._send_tail = asyncio.create_task(deliver())
 
     async def flush(self):
-        pending,self._pending=self._pending,[]
-        outcomes=await asyncio.gather(*pending,return_exceptions=True)
-        self._errors.extend(item for item in outcomes if isinstance(item,BaseException))
+        tail = self._send_tail
+        if tail is not None:
+            await finish_cleanup(tail)
         if self._errors:raise self._errors[0]
 
     async def _wait(self, operation, identifier, *, port=None, timeout=None, signal=None):
@@ -104,7 +122,21 @@ class WorkflowClient:
         return await self._wait('wait',identifier,timeout=timeout,signal=signal)
 
     async def receive(self, port='default', *, timeout=None, signal=None):
-        return await self._wait('receive',self.id,port=port,timeout=timeout,signal=signal)
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
+        while True:
+            if timeout != 0:
+                remaining = None if deadline is None else max(0, deadline - loop.time())
+                await self._wait('receive_ready', self.id, port=port, timeout=remaining, signal=signal)
+            if signal is not None:
+                signal.throw_if_aborted()
+            if self.closed:
+                raise CoordinationError('VF_INSTANCE_ENDED', self.id)
+            result = await self.request('receive', {'id':self.id, 'port':port})
+            if not result.get('pending'):
+                return result
+            if deadline is not None and loop.time() >= deadline:
+                raise CoordinationError('VF_WAIT_TIMEOUT', self.id)
 
     async def kill(self, identifier, *, workflow=None, timeout=None, signal=None):
         value={'id':identifier}

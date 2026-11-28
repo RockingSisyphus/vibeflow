@@ -1,5 +1,4 @@
-export const VIBEFLOW_WORKFLOW_ABI = "vibeflow.workflow.v12";
-export const VIBEFLOW_PLUGIN_ABI = "vibeflow.plugin.v5";
+export const VIBEFLOW_PLUGIN_ABI = "vibeflow.plugin.v6";
 
 export class VibeFlowWorkflowError extends Error {
   constructor(code, message, details = {}) {
@@ -23,16 +22,15 @@ function vfError(code, message, workflow, details = {}) {
 
 function throwIfAborted(signal, workflow, nodePath = "", blockPath = "") {
   if (!signal?.aborted) return;
-  throw vfError("VF_ABORTED", "workflow execution was aborted", workflow, {
+  throw abortFailure(signal, workflow, nodePath, blockPath);
+}
+
+function abortFailure(signal, workflow, nodePath = "", blockPath = "") {
+  return vfError("VF_ABORTED", "workflow execution was aborted", workflow, {
     nodePath,
     blockPath,
     cause: signal.reason,
   });
-}
-
-async function awaitWithAbort(value, signal, workflow, nodePath = "", blockPath = "") {
-  // Cancellation is cooperative. Retain the actual operation through finally.
-  return await value;
 }
 
 function assertObject(value, code, message, workflow) {
@@ -288,7 +286,6 @@ function createStaticState(workflow, initial, root, path) {
     inboxes: dictionary(),
     candidates: new Map(),
     activeEdges: new Set(),
-    lastInputs: new Map(),
     nodeRuns: new Map(),
     stepCount: 0,
     initial,
@@ -384,7 +381,6 @@ function validateNodeOutputs(node, outputs, state) {
       { nodePath: nodePath(state, node.id) },
     );
   }
-  if (outputs && typeof outputs.then === "function") throw vfError("VF_COMPLETION_MISMATCH", "immediate node returned pending work", state.workflow);
   const expected = node.provides.map((item) => item.key).sort();
   const actual = Object.keys(outputs).sort();
   if (expected.length !== actual.length
@@ -446,40 +442,35 @@ function nodeContext(node, state, execution) {
   });
 }
 
-function invokeStaticImplementationSync(implementation, node, params, inputs, state) {
-  if (typeof implementation !== "function") {
-    throw vfError(
-      "VF_INTERNAL",
-      `node '${node.id}' has no emitted implementation binding`,
-      state.workflow,
-      { nodePath: nodePath(state, node.id) },
-    );
-  }
-  const execution = new NodeExecution(state.root.signal);
-  try {
-    const outputs = implementation(inputs, params, nodeContext(node, state, execution));
-    throwIfAborted(state.root.signal, state.workflow, nodePath(state, node.id));
-    return validateNodeOutputs(node, outputs, state);
-  } catch (cause) {
-    if (cause instanceof VibeFlowWorkflowError) {
-      cause.sourceLocation ||= {path:node.source?.ref || "", symbol:node.source?.export || ""};
-      throw ensureErrorLocation(cause, state.workflow, state.path, node.id);
-    }
-    if (state.root.signal?.aborted && (cause?.name === "AbortError" || cause === state.root.signal.reason)) {
-      throwIfAborted(state.root.signal, state.workflow, nodePath(state, node.id));
-    }
-    throw vfError(
-      "VF_NODE_FAILED",
-      `node '${node.id}' failed`,
-      state.workflow,
-      { nodePath: nodePath(state, node.id), cause },
-    );
-  } finally {
-    execution.exitSync();
-  }
+function checkStaticNodeCompletion(result, node, state, execution) {
+  const pending = typeof result?.then === "function";
+  if (pending === (node.completion === "suspend")) return;
+  if (pending) execution.own(Promise.resolve(result));
+  throw vfError(
+    "VF_COMPLETION_MISMATCH",
+    pending ? "immediate node returned pending work" : "suspending node returned a plain value",
+    state.workflow,
+    {nodePath: nodePath(state, node.id)},
+  );
 }
 
-async function invokeStaticImplementationAsync(implementation, node, params, inputs, state) {
+function nodeImplementationFailure(cause, node, state) {
+  const sourceLocation = {path: node.source?.ref || "", symbol: node.source?.export || ""};
+  if (cause instanceof VibeFlowWorkflowError) {
+    cause.sourceLocation ||= sourceLocation;
+    return ensureErrorLocation(cause, state.workflow, state.path, node.id);
+  }
+  const path = nodePath(state, node.id), block = formatBlockPath(state.path);
+  const {signal} = state.root;
+  if (signal.aborted && (cause?.name === "AbortError" || cause === signal.reason)) {
+    return abortFailure(signal, state.workflow, path, block);
+  }
+  return vfError("VF_NODE_FAILED", `node '${node.id}' failed`, state.workflow, {
+    nodePath: path, blockPath: block, sourceLocation, cause,
+  });
+}
+
+function* staticImplementationLifecycle(implementation, node, params, inputs, state, asynchronous) {
   if (typeof implementation !== "function") {
     throw vfError(
       "VF_INTERNAL",
@@ -491,48 +482,24 @@ async function invokeStaticImplementationAsync(implementation, node, params, inp
   const execution = new NodeExecution(state.root.signal);
   let primaryFailure;
   try {
-    const outputs = await awaitWithAbort(
-      Promise.resolve().then(() =>
-        implementation(inputs, params, nodeContext(node, state, execution))
-      ),
-      state.root.signal,
-      state.workflow,
-      nodePath(state, node.id),
-      formatBlockPath(state.path),
-    );
+    const result = implementation(inputs, params, nodeContext(node, state, execution));
+    checkStaticNodeCompletion(result, node, state, execution);
+    const outputs = asynchronous && node.completion === "suspend" ? (yield result) : result;
     throwIfAborted(state.root.signal, state.workflow, nodePath(state, node.id));
     return validateNodeOutputs(node, outputs, state);
   } catch (cause) {
-    if (cause instanceof VibeFlowWorkflowError) {
-      cause.sourceLocation ||= {path:node.source?.ref || "", symbol:node.source?.export || ""};
-      primaryFailure = ensureErrorLocation(cause, state.workflow, state.path, node.id);
-      throw primaryFailure;
-    }
-    if (state.root.signal?.aborted && (cause?.name === "AbortError" || cause === state.root.signal.reason)) {
-      try { throwIfAborted(
-        state.root.signal,
-        state.workflow,
-        nodePath(state, node.id),
-        formatBlockPath(state.path),
-      ); } catch(error) { primaryFailure=error; throw error; }
-    }
-    primaryFailure = vfError(
-      "VF_NODE_FAILED",
-      `node '${node.id}' failed`,
-      state.workflow,
-      {
-        nodePath: nodePath(state, node.id),
-        blockPath: formatBlockPath(state.path),
-        sourceLocation:{path:node.source?.ref || "",symbol:node.source?.export || ""},
-        cause,
-      },
-    );
+    primaryFailure = recordRunFailure(state.root, nodeImplementationFailure(cause, node, state));
     throw primaryFailure;
   } finally {
-    try { await execution.exit(); }
-    catch(cleanup) {
-      if(primaryFailure) (primaryFailure.cleanupErrors ||= []).push(cleanup);
-      else throw cleanup;
+    if (asynchronous) {
+      try { yield execution.exit(); }
+      catch (cause) {
+        const cleanup = ensureErrorLocation(cause, state.workflow, state.path, node.id);
+        recordRunFailure(state.root, cleanup, {cleanup: true});
+        if (!primaryFailure) throw cleanup;
+      }
+    } else {
+      execution.exitSync();
     }
   }
 }
@@ -540,7 +507,6 @@ async function invokeStaticImplementationAsync(implementation, node, params, inp
 function prepareStaticNode(node, state) {
   throwIfAborted(state.root.signal, state.workflow, nodePath(state, node.id));
   const inputs = requirementsFromInbox(node, state);
-  state.lastInputs.set(node.id, inputs);
   state.inboxes[node.id] = [];
   state.nodeRuns.set(node.id, (state.nodeRuns.get(node.id) || 0) + 1);
   emitTrace(state.root, "node_start", {
@@ -559,14 +525,6 @@ function finishStaticNode(node, state) {
     blockPath: formatBlockPath(state.path),
     type: node.definition_id,
   });
-}
-
-function enqueueStaticTargets(targets, ready, queued) {
-  for (const target of targets) {
-    if (queued.has(target)) continue;
-    ready.push(target);
-    queued.add(target);
-  }
 }
 
 function rawInputsForChild(inputSpecs, inputs, workflow, nodeId) {

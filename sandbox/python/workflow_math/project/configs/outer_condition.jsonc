@@ -10,10 +10,12 @@
       {
         "display_name": "Seed",
         "description": "Creates initial outer and total values for nested loop accumulation.",
-        "outer_start": 0,
-        "total_start": 0,
         "id": "seed",
-        "definition_id": "semantic.nested_loop_seed"
+        "definition_id": "semantic.nested_loop_seed",
+        "config": {
+          "outer_start": 0,
+          "total_start": 0
+        }
       },
       {
         "display_name": "Outer Bool Loop",

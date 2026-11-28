@@ -5,21 +5,17 @@ from inspect import unwrap
 from weakref import WeakKeyDictionary
 
 from vibeflow.targets.shared.rule_support.import_policy import normalized_import_policy
-from vibeflow.targets.shared.quality_support.policy_data import merge_policy_data
+from vibeflow.targets.shared.quality_support.policy_data import IMPLEMENTATION_POLICY_FIELDS, merge_policy_data
 from vibeflow.core.rules.models import plain
 from vibeflow.targets.python.rules.node.policy import PurityPolicy
 
 
 _POLICY_FIELDS = {
-    "node_source": {"max_lines":"max_source_lines", "max_bytes":"max_source_bytes",
-        "warn_lines":"warn_source_lines", "warn_bytes":"warn_source_bytes"},
-    "complexity": {name:name for name in ("max_functions", "max_branches", "max_nesting_depth", "max_params", "max_contract_keys")},
+    **IMPLEMENTATION_POLICY_FIELDS,
     "imports": {"allowed_roots":"allowed_import_roots", "banned_roots":"banned_import_roots",
         "allowed_modules":"allowed_import_modules", "banned_modules":"banned_import_modules"},
-    "maintainability": {name:name for name in ("warn_call_chain_length", "max_call_chain_length",
-        "warn_dependency_chain_length", "max_dependency_chain_length")},
 }
-NUMERIC_POLICY_SECTIONS = ("node_source", "complexity", "maintainability")
+NUMERIC_POLICY_SECTIONS = tuple(IMPLEMENTATION_POLICY_FIELDS)
 _SOURCE_POLICY_CONSUMERS = WeakKeyDictionary()
 
 

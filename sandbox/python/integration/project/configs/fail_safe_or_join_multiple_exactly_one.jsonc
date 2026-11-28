@@ -10,16 +10,20 @@
       {
         "display_name": "Left Value",
         "description": "Provides one active value.in source.",
-        "value": 3,
         "id": "left_value",
-        "definition_id": "semantic.left_value"
+        "definition_id": "semantic.left_value",
+        "config": {
+          "value": 3
+        }
       },
       {
         "display_name": "Right Value",
         "description": "Provides a second active value.in source.",
-        "value": 4,
         "id": "right_value",
-        "definition_id": "semantic.right_value"
+        "definition_id": "semantic.right_value",
+        "config": {
+          "value": 4
+        }
       },
       {
         "display_name": "Conflicting Join",

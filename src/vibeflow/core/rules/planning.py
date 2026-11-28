@@ -19,10 +19,12 @@ def graph_rule_subjects(graph, *, global_config=None, node_config_overrides=None
         if id(definition.graph) in visited:
             continue
         visited.add(id(definition.graph))
+        available = graph.nodeset_types if graph.selected_entry else {**graph.nodeset_types, **definition.graph.nodeset_types}
         found.append(GraphRuleSubject("nodeset:" + definition.type_key, definition.graph, declaration_only=True,
             definition=definition, global_config=normalize_config_scope(definition.global_config),
-            available_nodeset_types={**graph.nodeset_types, **definition.graph.nodeset_types}))
-        definitions.extend(definition.graph.nodeset_types.values())
+            available_nodeset_types=available))
+        if not graph.selected_entry:
+            definitions.extend(definition.graph.nodeset_types.values())
     return tuple(found)
 
 
@@ -103,8 +105,8 @@ def selection_report(graph, catalogs):
             "declaration_only":subject.declaration_only, "selection":choice.to_dict()})
         for node in subject.graph.nodes:
             descriptor = catalogs.nodes.get(node.definition_id)
-            if descriptor is not None:
-                result.append({"kind":"node", "owner":subject.owner, "type_key":node.definition_id,
+            if descriptor is not None or node.resolved_type is not None:
+                result.append({"kind":"node", "owner":subject.owner, "definition_id":node.definition_id,
                     "call_path":list((*subject.call_path,node.id)), "declaration_only":subject.declaration_only,
                     "selection":resolve_node_selection(descriptor,node).to_dict()})
     return result

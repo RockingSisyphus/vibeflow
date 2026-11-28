@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Mapping
 
 from vibeflow.targets.python.project.resource_bindings import PythonResourceBinding
+from vibeflow.core.descriptors.json_values import thaw_json
 from vibeflow.core.descriptors.resource_use import ResourceUse
 
 
@@ -20,7 +21,7 @@ class PythonResources:
         return any(item.status == "planned" for item in (*self.base_libs, *self.plugins))
 
     def to_dict(self):
-        return {"global_config": dict(self.global_config),
+        return {"global_config": thaw_json(self.global_config),
                 "base_lib": {"modules": [item.to_dict() for item in self.base_libs]},
                 "plugins": [item.to_dict() for item in self.plugins],
                 "resource_use": self.resource_use.to_dict() if self.resource_use else None}

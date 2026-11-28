@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const step_node = defineNode({"node_type":"vibeflow.node",
+export const step_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.step",
   "display_name": "Step",
   "description": "Step in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

@@ -1,36 +1,42 @@
 """Entry-specific preprocessing, contracts, shared joins and TypeScript callers."""
 import json
+from pathlib import Path
 import sys
 
 import pytest
+
+from tests.e2e.async_cases import async_case
+from vibeflow.coordination import Coordinator, WorkflowClient, WorkflowServer
+from vibeflow.targets.python.runtime.workflow_host import bind_workflow
+from vibeflow.tooling.application.python import load_bundle
 
 from .host_projects import javascript_project
 from .support import ROOT, cli, command, findings, workspace, write
 
 
 PYTHON='''from vibeflow.targets.python.sdk import node
-@node(id="entry.boundary",node_type="vibeflow.node",flow_kind="terminal",rulesets=[],contract={})
+@node(id="entry.boundary",node_type="vibeflow.type.terminal",rulesets=[],contract={})
 class Boundary:
     def run_pure(self,inputs,params):return {}
-@node(id="entry.cli",node_type="vibeflow.node",rulesets=[],contract={"input_semantics":{"string":["Selected entry input"]},"requires":[{"type":"string","cardinality":"exactly_one","display_name":"Text"}],"output_semantics":{"seed":["Selected seed"]},"provides":[{"key":"seed","type":"seed","display_name":"Seed"}]})
+@node(id="entry.cli",node_type="vibeflow.type.process",rulesets=[],contract={"input_semantics":{"string":["Selected entry input"]},"requires":[{"type":"string","cardinality":"exactly_one","display_name":"Text"}],"output_semantics":{"seed":["Selected seed"]},"provides":[{"key":"seed","type":"seed","display_name":"Seed"}]})
 class CLI:
     def run_pure(self,inputs,params):
         print("entered CLI")
         return {"seed":int(inputs["string"]["value"])}
-@node(id="entry.gui",node_type="vibeflow.node",rulesets=[],contract={"input_semantics":{"number":["Selected entry input"]},"requires":[{"type":"number","cardinality":"exactly_one","display_name":"Number"}],"output_semantics":{"seed":["Selected seed"]},"provides":[{"key":"seed","type":"seed","display_name":"Seed"}]})
+@node(id="entry.gui",node_type="vibeflow.type.process",rulesets=[],contract={"params_schema":{"scale":{"type":"integer"}},"params_defaults":{"scale":1},"input_semantics":{"number":["Selected entry input"]},"requires":[{"type":"number","cardinality":"exactly_one","display_name":"Number"}],"output_semantics":{"seed":["Selected seed"]},"provides":[{"key":"seed","type":"seed","display_name":"Seed"}]})
 class GUI:
     def run_pure(self,inputs,params):
         print("entered GUI")
         return {"seed":inputs["number"]["value"]}
-@node(id="entry.core",node_type="vibeflow.node",rulesets=[],contract={"input_semantics":{"seed":["Selected entry input"]},"requires":[{"type":"seed","cardinality":"exactly_one","display_name":"Seed"}],"output_semantics":{"answer":["Doubled seed"]},"provides":[{"key":"answer","type":"number","display_name":"Answer"}]})
+@node(id="entry.core",node_type="vibeflow.type.process",rulesets=[],contract={"params_schema":{"factor":{"type":"integer"}},"params_defaults":{"factor":2},"input_semantics":{"seed":["Selected entry input"]},"requires":[{"type":"seed","cardinality":"exactly_one","display_name":"Seed"}],"output_semantics":{"answer":["Scaled seed"]},"provides":[{"key":"answer","type":"number","display_name":"Answer"}]})
 class Core:
-    def run_pure(self,inputs,params):return {"answer":inputs["seed"]["value"]*2}
+    def run_pure(self,inputs,params):return {"answer":inputs["seed"]["value"]*params["factor"]}
 '''
 JAVASCRIPT='''import {defineNode} from "@vibeflow/plugin";
-export const boundary=defineNode({id:"entry.boundary",node_type:"vibeflow.node",flow_kind:"terminal",rulesets:[],contract:{},run(){return {};}});
-export const cli=defineNode({id:"entry.cli",node_type:"vibeflow.node",rulesets:[],contract:{input_semantics:{"string":["Selected entry input"]},requires:[{type:"string",cardinality:"exactly_one",display_name:"Text"}],output_semantics:{seed:["Selected seed"]},provides:[{key:"seed",type:"seed",display_name:"Seed"}]},run(inputs){console.log("entered CLI");return {seed:Number(inputs.string.value)};}});
-export const gui=defineNode({id:"entry.gui",node_type:"vibeflow.node",rulesets:[],contract:{input_semantics:{"number":["Selected entry input"]},requires:[{type:"number",cardinality:"exactly_one",display_name:"Number"}],output_semantics:{seed:["Selected seed"]},provides:[{key:"seed",type:"seed",display_name:"Seed"}]},run(inputs){console.log("entered GUI");return {seed:inputs.number.value};}});
-export const core=defineNode({id:"entry.core",node_type:"vibeflow.node",rulesets:[],contract:{input_semantics:{"seed":["Selected entry input"]},requires:[{type:"seed",cardinality:"exactly_one",display_name:"Seed"}],output_semantics:{answer:["Doubled seed"]},provides:[{key:"answer",type:"number",display_name:"Answer"}]},run(inputs){return {answer:inputs.seed.value*2};}});
+export const boundary=defineNode({id:"entry.boundary",node_type:"vibeflow.type.terminal",rulesets:[],contract:{},run(){return {};}});
+export const cli=defineNode({id:"entry.cli",node_type:"vibeflow.type.process",rulesets:[],contract:{input_semantics:{"string":["Selected entry input"]},requires:[{type:"string",cardinality:"exactly_one",display_name:"Text"}],output_semantics:{seed:["Selected seed"]},provides:[{key:"seed",type:"seed",display_name:"Seed"}]},run(inputs){console.log("entered CLI");return {seed:Number(inputs.string.value)};}});
+export const gui=defineNode({id:"entry.gui",node_type:"vibeflow.type.process",rulesets:[],contract:{input_semantics:{"number":["Selected entry input"]},requires:[{type:"number",cardinality:"exactly_one",display_name:"Number"}],output_semantics:{seed:["Selected seed"]},provides:[{key:"seed",type:"seed",display_name:"Seed"}]},run(inputs){console.log("entered GUI");return {seed:inputs.number.value};}});
+export const core=defineNode({id:"entry.core",node_type:"vibeflow.type.process",rulesets:[],contract:{params_schema:{factor:{type:"integer"}},params_defaults:{factor:2},input_semantics:{"seed":["Selected entry input"]},requires:[{type:"seed",cardinality:"exactly_one",display_name:"Seed"}],output_semantics:{answer:["Scaled seed"]},provides:[{key:"answer",type:"number",display_name:"Answer"}]},run(inputs,params){return {answer:inputs.seed.value*params.factor};}});
 '''
 
 
@@ -82,6 +88,292 @@ def test_named_entry_runs_only_its_selected_path(entry_project,tmp_path,name,ini
     assert output=={name+"_answer":expected}
     assert "entered "+name.upper() in result.stdout
     assert "entered "+("GUI" if name=="cli" else "CLI") not in result.stdout
+
+
+@pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)
+@async_case
+async def test_coordinated_hosts_report_the_entry_that_ran(entry_project, tmp_path):
+    language, root, config, _ = entry_project
+    data = json.loads(config.read_text(encoding="utf-8"))
+    pipeline = data["pipeline"]
+    pipeline["default_entry"] = "gui"
+    pipeline["inputs"] = pipeline["entries"]["gui"].pop("inputs")
+    pipeline["outputs"] = pipeline["entries"]["gui"].pop("outputs")
+    configured = write(config.with_name("with_default.jsonc"), data)
+    bundle_path = tmp_path / "bundle"
+    args = ["build", "--workspace", root / "vibeflow_config.jsonc", "--config", configured, "--out-dir", bundle_path]
+    if language == "javascript":
+        args += ["--target", "node", "--profile", "single-esm"]
+    built = json.loads(cli(tmp_path, *args).stdout)
+    reference = json.loads((bundle_path / "workflow-launches.json").read_text(encoding="utf-8"))["workflow"]
+    requests = [(reference, {"value": 3}), ({**reference, "entry": "cli"}, {"text": "7"})]
+    expected = [("gui", {"gui_answer": 6}), ("cli", {"cli_answer": 14})]
+
+    if language == "python":
+        bundle = load_bundle(bundle_path)
+        scope = Coordinator()
+        try:
+            bind_workflow(scope, bundle.workflow_descriptor, lambda **options: bundle.create_runtime(
+                run_dir=tmp_path / options["workflow_instance_id"], **options))
+            reports = [await scope.run(ref, inputs) for ref, inputs in requests]
+        finally:
+            await scope.aclose()
+        host = [sys.executable, "-B", "-m", "vibeflow.coordination", "run-python",
+                "--run-root", str(tmp_path / "runs"), "--preview-root", str(tmp_path / "preview")]
+        hosts = [host + ["--bundle", str(bundle_path)],
+                 host + ["--workspace", str(root / "vibeflow_config.jsonc"), "--config", str(configured)]]
+    else:
+        modules = ROOT / "src/vibeflow/targets/javascript/resources/coordination"
+        app = write(tmp_path / "app.mjs", f'''
+import {{Coordinator}} from {json.dumps((modules / "coordinator.mjs").as_uri())};
+import {{runWorkflow, workflowDescriptor}} from {json.dumps(Path(built["entry"]).as_uri())};
+const scope = new Coordinator();
+scope.bind(workflowDescriptor, runWorkflow);
+try {{
+  const reports = [];
+  for (const [reference, inputs] of {json.dumps(requests)})
+    reports.push(await scope.run(reference, inputs));
+  console.log(JSON.stringify(reports));
+}} finally {{ await scope.close(); }}
+''')
+        reports = json.loads(command("node", app, cwd=tmp_path).stdout.splitlines()[-1])
+        hosts = [["node", str(modules / "workflow_node.mjs"), built["entry"]]]
+    assert [(report["entry"], report["outputs"]) for report in reports] == expected, reports
+
+    for command_line in hosts:
+        launch = {"kind": "process", "command": command_line, "cwd": str(tmp_path)}
+        with WorkflowServer(launches=[{"workflow": ref, "launch": launch} for ref, _ in requests]) as server:
+            caller = await WorkflowClient.open(server.url)
+            try:
+                reports = []
+                for ref, inputs in requests:
+                    child = await caller.call(ref, inputs=inputs, launch=launch, timeout=10)
+                    reports.append(await caller.wait(child["id"], timeout=15))
+                assert [(report["entry"], report["outputs"]) for report in reports] == expected, reports
+            finally:
+                await caller.finish()
+
+
+@pytest.mark.parametrize("entry_project", ["python"], indirect=True)
+def test_source_checks_effective_params_in_the_selected_entry(entry_project, tmp_path):
+    _, root, config, _ = entry_project
+    value = json.loads(config.read_text(encoding="utf-8"))
+    value["rulesets"] = []
+    gui = next(call for call in value["pipeline"]["nodes"] if call["id"] == "gui")
+    gui["config"] = {"scale": "wrong"}
+    broken = write(config.with_name("wrong_gui_config.jsonc"), value)
+    options = ["--workspace", root / "vibeflow_config.jsonc", "--config", broken]
+    checked = cli(root, "validate", *options, "--json", success=False)
+    assert checked.returncode == 1
+    assert any(item["code"] == "NODE.CONFIG.INVALID" and item["details"]["call_path"] == ["gui"]
+               for item in findings(checked)), checked.stdout
+
+    cli_input = write(tmp_path / "cli.json", {"text": "7"})
+    selected = cli(root, "run", *options, "--entry", "cli", "--input", cli_input,
+        "--run-root", tmp_path / "runs")
+    assert "entered CLI" in selected.stdout and "entered GUI" not in selected.stdout
+    gui_input = write(tmp_path / "gui.json", {"value": 3})
+    refused = cli(root, "run", *options, "--entry", "gui", "--input", gui_input,
+        "--run-root", tmp_path / "runs", success=False)
+    assert refused.returncode == 1 and "NODE.CONFIG.INVALID" in refused.stdout and "Traceback" not in refused.stderr
+
+
+@pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)
+def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_project, tmp_path):
+    language, root, config, _ = entry_project
+    value = json.loads(config.read_text(encoding="utf-8"))
+    graph = value["pipeline"]
+    graph["inputs"] = graph["entries"]["gui"].pop("inputs")
+    graph["outputs"] = graph["entries"]["gui"].pop("outputs")
+    calls = {call["id"]: call for call in graph["nodes"]}
+    leaf = {key: item for key, item in calls["core"].items() if key != "join_policy"}
+    graph["nodes"].remove(calls["core"])
+    graph["edges"] = [edge for edge in graph["edges"] if "core" not in edge]
+    seed = {"type": "seed", "display_name": "Seed"}
+    write(config.parent / "nodeset_types/scale.jsonc", {
+        "type_key": "entry.scale", "display_name": "Scale a seed", "description": "Scale with the caller's factor",
+        "requires": [{**seed, "cardinality": "exactly_one"}],
+        "provides": [{"key": "answer", "type": "number", "display_name": "Answer"}],
+        "rulesets": [],
+        "pipeline": {
+            "nodes": [{**calls["cli_start"], "id": "start"}, leaf, calls["end"]],
+            "edges": [["start", "core"], ["core", "end"]],
+            "inputs": [{**seed, "key": "seed", "required": True}],
+            "outputs": [{**graph["outputs"][0], "as": "answer"}],
+        },
+    })
+    cases = [("cli", {"text": "7"}, 3, 21), ("gui", {"value": 4}, 5, 20)]
+    for name, _, factor, _ in cases:
+        call_id = name + "_scale"
+        graph["nodes"].append({"id": call_id, "definition_id": "entry.scale", "display_name": call_id,
+            "description": "Call the shared Nodeset", "node_configs": {"core": {"factor": factor}}})
+        graph["edges"].extend([[name, call_id], [call_id, "end"]])
+    value.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/scale.jsonc"}])
+    shared = write(config.with_name("shared.jsonc"), value)
+    workspace_path = root / "vibeflow_config.jsonc"
+    options = ["--workspace", workspace_path, "--config", shared]
+    architecture_path = tmp_path / "architecture.jsonc"
+    cli(root, "export-architecture", *options, "--output", architecture_path)
+    architecture = json.loads("\n".join(architecture_path.read_text(encoding="utf-8").splitlines()[2:]))
+    entries = architecture["workflow"]["entries"]
+    body = architecture["nodeset_types"]["entry.scale"]["body"]
+    assert "entries" not in body and "default_entry" not in body
+    for name, initial, _, _ in cases:
+        assert set(entries[name]["nodes"]) == {name + "_start", name, name + "_scale", "end"}
+        assert [port["key"] for port in entries[name]["inputs"]] == list(initial)
+        assert [port["as"] for port in entries[name]["outputs"]] == [name + "_answer"]
+    bundle = tmp_path / "bundle"
+    target = ["--target", "node", "--profile", "single-esm"] if language == "javascript" else []
+    built = json.loads(cli(root, "build", *options, *target, "--out-dir", bundle).stdout)
+    moved = bundle.rename(tmp_path / "relocated")
+    for name, initial, _, answer in cases:
+        request = write(tmp_path / f"{name}.json", {"entry": name, "initial": initial,
+            "options": {"entry": name}, "workspace": str(workspace_path)})
+        if language == "python":
+            for mode, path in (("source", shared), ("bundle", moved)):
+                result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+                    mode, path, request, tmp_path / "runs", cwd=tmp_path,
+                    env={"PYTHONPATH": None} if mode == "bundle" else None)
+                payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+                assert payload["outputs"] == {name + "_answer": answer}
+        else:
+            entry = moved / Path(built["entry"]).relative_to(bundle)
+            result = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", entry, request, cwd=tmp_path)
+            payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+            assert payload["output"] == {name + "_answer": answer}
+
+
+@pytest.mark.parametrize("entry_project", ["python"], indirect=True)
+def test_source_entry_planned_check_uses_only_referenced_definitions(entry_project, tmp_path):
+    _, root, config, _ = entry_project
+    value = json.loads(config.read_text(encoding="utf-8"))
+    boundary = value["pipeline"]["nodes"][0]
+    nodeset_dir = config.parent / "nodeset_types"
+    write(nodeset_dir / "live.jsonc", {"type_key": "entry.live", "display_name": "Live", "description": "A live subgraph",
+        "requires": [], "provides": [], "rulesets": [],
+        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}],
+            "edges": [["start", "end"]]}})
+    write(nodeset_dir / "draft.jsonc", {"type_key": "entry.draft", "display_name": "Draft", "description": "A draft subgraph",
+        "requires": [], "provides": [], "status": "planned"})
+    value.update(rulesets=[], nodeset_imports=[{"path": f"nodeset_types/{name}.jsonc"} for name in ("live", "draft")],
+        pipeline={"nodes": [{**boundary, "id": "live_start"}, {**boundary, "id": "draft_start"},
+            {**boundary, "id": "live", "definition_id": "entry.live"},
+            {**boundary, "id": "draft", "definition_id": "entry.draft"}, {**boundary, "id": "end"}],
+            "edges": [["live_start", "live"], ["draft_start", "draft"], ["live", "end"], ["draft", "end"]],
+            "entries": {name: {"start": name + "_start"} for name in ("live", "draft")}})
+    workflow = write(config.with_name("entry-plans.jsonc"), value)
+    runs = tmp_path / "runs"
+    options = ["--workspace", root / "vibeflow_config.jsonc", "--config", workflow]
+    for imports in (value["nodeset_imports"], list(reversed(value["nodeset_imports"]))):
+        write(workflow, {**value, "nodeset_imports": imports})
+        report = json.loads(cli(root, "validate", *options, "--json").stdout)
+        assert [item["id"] for item in report["info"]["planned"]] == ["nodeset.entry.draft"]
+    args = ["run", *options, "--run-root", runs]
+    cli(root, *args, "--entry", "live", "--run-id", "live")
+    live = json.loads((runs / "live/health_report.json").read_text(encoding="utf-8"))
+    assert live["info"]["entry"] == "live" and live["info"]["planned"] == []
+    refused = cli(root, *args, "--entry", "draft", "--run-id", "draft", success=False)
+    assert refused.returncode == 1
+    draft = json.loads((runs / "draft/health_report.json").read_text(encoding="utf-8"))
+    assert any(error["code"] == "GRAPH.PLANNED.NODE_IN_RUN" and "entry.draft" in error["message"]
+        for error in draft["errors"]), draft
+
+
+@pytest.mark.parametrize("entry_project", ["python"], indirect=True)
+def test_source_entry_reports_only_its_topology_warnings(entry_project, tmp_path):
+    _, root, config, _ = entry_project
+    write(config.parent.parent / "nodes/ambient.py", '''from vibeflow.targets.python.sdk import node
+
+@node(id="entry.ambient", node_type="vibeflow.type.global_state", rulesets=[], contract={})
+class Ambient:
+    def run_pure(self, inputs, params):
+        return {}
+
+@node(id="entry.normal", node_type="vibeflow.type.process", rulesets=[], contract={})
+class Normal:
+    def run_pure(self, inputs, params):
+        return {}
+''')
+    value = json.loads(config.read_text(encoding="utf-8"))
+    boundary = value["pipeline"]["nodes"][0]
+    value.update(rulesets=["vibeflow.workflow"], pipeline={
+        "nodes": [{**boundary, "id": name, "definition_id": definition} for name, definition in
+                  (("left_start", "entry.boundary"), ("right_start", "entry.boundary"),
+                   ("ambient", "entry.ambient"), ("normal", "entry.normal"), ("end", "entry.boundary"))],
+        "edges": [["left_start", "ambient"], ["right_start", "normal"], ["ambient", "end"], ["normal", "end"]],
+        "entries": {"left": {"start": "left_start"}, "right": {"start": "right_start"}},
+    })
+    workflow = write(config.with_name("entry-locks.jsonc"), value)
+    args = ["--workspace", root / "vibeflow_config.jsonc", "--config", workflow]
+    code = "GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED"
+    full = json.loads(cli(root, "validate", *args, "--json").stdout)
+    assert [row["object_id"] for row in full["warnings"] if row["code"] == code] == ["ambient"]
+    runs = tmp_path / "runs"
+    for entry, expected in (("right", []), ("left", ["ambient"])):
+        cli(root, "run", *args, "--entry", entry, "--run-root", runs, "--run-id", entry)
+        report = json.loads((runs / entry / "health_report.json").read_text(encoding="utf-8"))
+        assert report["info"]["entry"] == entry
+        assert [row["object_id"] for row in report["warnings"] if row["code"] == code] == expected
+
+
+@pytest.mark.parametrize("entry_project", ["javascript"], indirect=True)
+def test_javascript_reviews_a_draft_body_lock_and_checks_active_calls(entry_project, tmp_path):
+    _, root, config, _ = entry_project
+    value = json.loads(config.read_text(encoding="utf-8"))
+    boundary = value["pipeline"]["nodes"][0]
+    declaration = {"type_key": "entry.draft", "display_name": "Draft", "description": "Draft body",
+                   "requires": [], "provides": [], "rulesets": [], "status": "planned", "expand": False}
+    declaration["pipeline"] = {
+        "nodes": [{**boundary, "id": name} for name in ("start", "work", "end")],
+        "edges": [["start", "work"], ["work", "end"]],
+    }
+    lock = {"key": "entry.draft.lock"}
+    declaration["pipeline"]["nodes"][1]["execution_lock"] = lock
+    draft = write(config.parent / "nodeset_types/locked-draft.jsonc", declaration)
+    value.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/locked-draft.jsonc"}], pipeline={
+        "nodes": [{**boundary, "id": "start"}, {**boundary, "id": "draft", "definition_id": "entry.draft"},
+                  {**boundary, "id": "end"}],
+        "edges": [["start", "draft"], ["draft", "end"]],
+    })
+    workflow = write(config.with_name("draft-lock.jsonc"), value)
+    args = ["--workspace", root / "vibeflow_config.jsonc", "--config", workflow]
+    cli(root, "validate", *args, "--json")
+    output = tmp_path / "architecture.jsonc"
+    cli(root, "export-architecture", *args, "--output", output)
+    architecture = json.loads("\n".join(output.read_text(encoding="utf-8").splitlines()[2:]))
+    work = next(row for row in architecture["nodeset_types"]["entry.draft"]["body"]["nodes"] if row["id"] == "work")
+    assert work["effective_execution_lock"] == {**lock, "scope": "node", "inherited": False}
+    write(draft, {**declaration, "status": "implemented"})
+    result = cli(root, "validate", *args, "--json", success=False)
+    rejected = json.loads(result.stdout)
+    assert result.returncode == 1 and rejected["code"] == "TARGET.FEATURE.UNSUPPORTED"
+    assert rejected["details"]["nodes"] == ["draft.work"]
+
+
+@pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)
+@pytest.mark.parametrize("field, value", [("entries", {"direct": {"start": "start"}}), ("default_entry", "")])
+def test_named_entry_declarations_are_rejected_inside_nodesets(entry_project, tmp_path, field, value):
+    language, root, config, _ = entry_project
+    workflow = json.loads(config.read_text(encoding="utf-8"))
+    boundary = workflow["pipeline"]["nodes"][0]
+    write(config.parent / "nodeset_types/invalid_entry.jsonc", {"type_key": "entry.nested", "display_name": "Nested",
+        "description": "A child of the root workflow", "requires": [], "provides": [], "rulesets": [],
+        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}], "edges": [["start", "end"]], field: value}})
+    workflow.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/invalid_entry.jsonc"}], pipeline={
+        "nodes": [{**boundary, "id": "start"}, {**boundary, "id": "nested", "definition_id": "entry.nested"},
+            {**boundary, "id": "end"}], "edges": [["start", "nested"], ["nested", "end"]]})
+    nested = write(config.with_name("invalid-entry.jsonc"), workflow)
+    args = ["--workspace", root / "vibeflow_config.jsonc", "--config", nested]
+    target = ["--target", "node", "--profile", "single-esm"] if language == "javascript" else []
+    out_dir = tmp_path / "bundle"
+    for action, extra in (("validate", ["--json"]), ("build", ["--out-dir", out_dir, *target])):
+        result = cli(root, action, *args, *extra, success=False)
+        assert result.returncode == 1 and "Traceback" not in result.stderr
+        assert any(row["code"] == "CONFIG.ENTRY.INVALID" and f"pipeline.{field}" in row["message"]
+            and "root pipeline" in row["message"] for row in findings(result)), result.stdout
+    assert not out_dir.exists()
+    nested.unlink()
+    (config.parent / "nodeset_types/invalid_entry.jsonc").unlink()
 
 
 @pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)

@@ -69,14 +69,16 @@
         "description": "Runs add_pair."
       },
       {
-        "addend": 999,
-        "multiplier": 999,
-        "subtrahend": 999,
-        "divisor": 999,
         "id": "resource_calc",
         "definition_id": "sandbox.resource_arithmetic",
         "display_name": "Resource Calc",
-        "description": "Runs resource_calc."
+        "description": "Runs resource_calc.",
+        "config": {
+          "addend": 999,
+          "multiplier": 999,
+          "subtrahend": 999,
+          "divisor": 999
+        }
       },
       {
         "config": {

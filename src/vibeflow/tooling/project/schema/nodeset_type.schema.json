@@ -34,19 +34,6 @@
         "implemented"
       ]
     },
-    "flow_kind": {
-      "enum": [
-        "terminal",
-        "process",
-        "decision",
-        "io",
-        "predefined",
-        "data_store",
-        "document",
-        "preparation",
-        "global_state"
-      ]
-    },
     "planned_behavior": {
       "oneOf": [
         {
@@ -81,21 +68,7 @@
       "$ref": "#/$defs/provides"
     },
     "global_config": {
-      "type": "object",
-      "properties": {
-        "config": {
-          "type": "object"
-        },
-        "values": {
-          "type": "object"
-        },
-        "allow_config_override": {
-          "type": "boolean"
-        },
-        "override_child_config": {
-          "type": "boolean"
-        }
-      }
+      "$ref": "config.schema.json#/$defs/scopedConfig"
     },
     "nodeset_imports": {
       "type": "array",
@@ -122,7 +95,11 @@
       }
     },
     "pipeline": {
-      "$ref": "config.schema.json#/$defs/pipeline"
+      "$ref": "config.schema.json#/$defs/graph",
+      "properties": {
+        "entries": false,
+        "default_entry": false
+      }
     },
     "rulesets": {
       "type": "array",

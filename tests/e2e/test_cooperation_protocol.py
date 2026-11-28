@@ -1,11 +1,98 @@
 from tests.e2e.async_cases import async_case
+import asyncio
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import subprocess
-from threading import Thread
+from threading import Event, Thread
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 import pytest
 from vibeflow.coordination import CoordinationError, WorkflowClient, WorkflowServer
 from vibeflow.targets.python.sdk import CancellationSignal
+from .support import ROOT, command, write
+
+
+@contextmanager
+def _delay_first_send(upstream):
+    held, release = Event(), Event()
+
+    class Proxy(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/send" and json.loads(body)["payload"] == {"sequence": 1}:
+                held.set()
+                if not release.wait(4):
+                    self.send_error(504)
+                    return
+            request = Request(upstream + self.path, data=body, headers={"Content-Type": "application/json"})
+            try:
+                response = urlopen(request, timeout=4)
+            except HTTPError as error:
+                response = error
+            with response:
+                forwarded = response.read()
+                self.send_response(response.code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(forwarded)))
+                self.end_headers()
+                self.wfile.write(forwarded)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", held, release
+        finally:
+            release.set()
+            server.shutdown()
+            thread.join()
+
+
+@pytest.mark.parametrize("cancel_first_flush", [False, True])
+@async_case
+async def test_concurrent_flush_and_finish_keep_sends_in_order(cancel_first_flush):
+    with WorkflowServer() as server, _delay_first_send(server.url) as (proxy, held, release):
+        sender = await WorkflowClient.open(proxy)
+        receiver = await WorkflowClient.open(server.url)
+        flushing = finishing = None
+        try:
+            sender.send(receiver.id, "updates", {"sequence": 1})
+            flushing = asyncio.create_task(sender.flush())
+            assert await asyncio.to_thread(held.wait, 3)
+            if cancel_first_flush:
+                flushing.cancel()
+            sender.send(receiver.id, "updates", {"sequence": 2})
+            finishing = asyncio.create_task(sender.finish())
+            with pytest.raises(CoordinationError) as inbox:
+                await receiver.receive("updates", timeout=.15)
+            assert inbox.value.code == "VF_WAIT_TIMEOUT"
+            with pytest.raises(CoordinationError) as unfinished:
+                await receiver.wait(sender.id, timeout=0)
+            assert unfinished.value.code == "VF_WAIT_TIMEOUT"
+        finally:
+            release.set()
+            if flushing is not None:
+                result, = await asyncio.gather(flushing, return_exceptions=True)
+            if finishing is not None:
+                await finishing
+            else:
+                await sender.finish()
+            if flushing is not None:
+                if cancel_first_flush:
+                    assert isinstance(result, asyncio.CancelledError)
+                else:
+                    assert result is None
+        try:
+            messages = [await receiver.receive("updates", timeout=2) for _ in range(2)]
+            assert [message["payload"]["sequence"] for message in messages] == [1, 2]
+            assert (await receiver.wait(sender.id, timeout=0))["state"] == "succeeded"
+        finally:
+            await receiver.finish()
 
 @async_case
 async def test_early_messages_ids_and_repeatable_terminal_results():
@@ -41,6 +128,52 @@ async def test_cancel_receive_does_not_stop_peer_and_kill_confirms_exit():
         finally:
             await a.finish()
             await b.finish()
+
+
+@pytest.mark.parametrize("host", ["python", "node"])
+@async_case
+async def test_cancelling_a_live_http_receive_preserves_the_next_message(tmp_path, host):
+    with WorkflowServer() as server:
+        if host == "node":
+            module = ROOT / "src/vibeflow/targets/javascript/resources/coordination/workflow_client.mjs"
+            app = write(tmp_path / "receive.mjs", f'import {{WorkflowClient}} from {json.dumps(module.as_uri())};\n' + '''
+const url = process.argv[2];
+const sender = await WorkflowClient.open(url);
+const receiver = await WorkflowClient.open(url);
+try {
+  const controller = new AbortController();
+  const wait = receiver.receive("inbox", {signal: controller.signal, timeout: 3})
+    .then(() => "received", error => error.name);
+  await new Promise(resolve => setTimeout(resolve, 80));
+  controller.abort();
+  const cancelled = await wait;
+  sender.send(receiver.id, "inbox", {value: 11});
+  await sender.flush();
+  const next = await receiver.receive("inbox", {timeout: 2});
+  console.log(JSON.stringify({cancelled, value: next.payload.value}));
+} finally {
+  await sender.finish();
+  await receiver.finish();
+}
+''')
+            result = await asyncio.to_thread(command, "node", app, server.url, cwd=tmp_path, timeout=10)
+            assert json.loads(result.stdout) == {"cancelled": "AbortError", "value": 11}
+        else:
+            sender, receiver = await WorkflowClient.open(server.url), await WorkflowClient.open(server.url)
+            try:
+                waiting = asyncio.create_task(receiver.receive("inbox", timeout=3))
+                await asyncio.sleep(.08)
+                waiting.cancel()
+                # Send while the previous HTTP poll could still be on the wire.
+                sender.send(receiver.id, "inbox", {"value": 11})
+                await sender.flush()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiting
+                assert (await receiver.receive("inbox", timeout=2))["payload"] == {"value": 11}
+            finally:
+                await sender.finish()
+                await receiver.finish()
+
 
 @async_case
 async def test_node_and_python_use_the_same_wire_protocol(tmp_path):

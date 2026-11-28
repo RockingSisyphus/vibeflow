@@ -24,6 +24,7 @@ const puppeteer=createRequire(renderer)('puppeteer');
       await page.goto(pathToFileURL(entry).href+'#'+new URLSearchParams({snapshot:id,view:'flow'}));
       await page.waitForSelector('[data-call-path="first"]');
       assert.equal(await page.$eval('.record.active',e=>e.dataset.recordId),id);
+      assert.match(await page.$eval('[data-call-path="future"]',e=>e.textContent),/WAIT · 等待结束/);
       for(const path of ['future','first','second','empty','loop','override']){
         assert.match(await page.$eval('[data-call-path="'+path+'"]',e=>e.textContent),/计划 · 尚未实现/);
         assert.equal(await page.$eval('[data-call-path="'+path+'"]',e=>e.getAttribute('opacity')),'0.6');

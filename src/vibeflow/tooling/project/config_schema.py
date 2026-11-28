@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Mapping
+
+from vibeflow.core.descriptors.models import SourceLocator
+from vibeflow.targets.shared.project_target import PROJECT_TARGET_LABEL, PROJECT_TARGETS
 
 from vibeflow.tooling.project.schema_common import (
     _validate_rule_selection,
@@ -14,7 +18,6 @@ from vibeflow.tooling.project.schema_common import (
 )
 from vibeflow.tooling.project.schema_node import _validate_node, _validate_node_similarity_targets, _validate_planned_behavior
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.constants import FLOW_KINDS
 from vibeflow.core.flow import ENTRY_MODES
 
 STATUSES = {"planned", "implemented"}
@@ -29,25 +32,47 @@ class ConfigSchemaError(ValueError):
         super().__init__(self.findings[0].message)
 
 
+@dataclass(frozen=True)
+class ConfigInspection:
+    findings: tuple[HealthFinding, ...]
+    plugins: tuple[PluginSelection, ...] = ()
+
+
+@dataclass(frozen=True)
+class PluginSelection:
+    index: int
+    spec: Mapping[str, Any]
+    source: SourceLocator | None
+
+
 def collect_config_schema_findings(config: Mapping[str, Any]) -> tuple[HealthFinding, ...]:
+    return inspect_config(config).findings
+
+
+def inspect_config(config: Mapping[str, Any]) -> ConfigInspection:
     findings: list[HealthFinding] = []
+    declared = config.get("nodeset_types")
+    nodeset_types = {
+        item["type_key"].strip() for item in declared
+        if isinstance(item, Mapping) and _non_empty_string(item.get("type_key"))
+    } if isinstance(declared, list) else set()
     if "rulesets" in config:
         _validate_rule_selection(config["rulesets"], "rulesets", findings)
     if _is_nodeset_definition(config):
-        _validate_nodeset(config, "nodeset", findings)
+        _validate_nodeset(config, "nodeset", findings, nodeset_types=nodeset_types)
         if "nodeset_imports" in config:
             _validate_nodeset_imports(config["nodeset_imports"], findings)
-        return tuple(findings)
+        return ConfigInspection(tuple(findings))
     pipeline = config.get("pipeline", config)
     if not isinstance(pipeline, Mapping):
         findings.append(_error("CONFIG.SCHEMA.PIPELINE_OBJECT", "pipeline must be an object", "pipeline"))
-        return tuple(findings)
-    _validate_pipeline(pipeline, "pipeline", findings)
+        return ConfigInspection(tuple(findings))
+    _validate_pipeline(pipeline, "pipeline", findings, nodeset_types=nodeset_types, workflow_root=True)
     if "workflow_targets" in config:
         findings.append(_error("CONFIG.WORKFLOW_TARGET.REMOVED", "workflow_targets is removed; configure workflow and launch on Call nodes", "workflow_targets"))
     if "nodeset_types" in config:
         if config.get("__vibeflow_expanded_nodesets__") is True:
-            _validate_nodesets(config["nodeset_types"], findings)
+            _validate_nodesets(config["nodeset_types"], findings, nodeset_types=nodeset_types)
         else:
             findings.append(_error("CONFIG.NODESETS.INLINE_REMOVED", "inline nodeset_types are removed; import one nodeset JSONC file per type_key with nodeset_imports", "nodeset_types"))
     if "nodeset_imports" in config:
@@ -58,20 +83,20 @@ def collect_config_schema_findings(config: Mapping[str, Any]) -> tuple[HealthFin
         _validate_global_config(config["global_config"], "global_config", findings)
     if "base_lib" in config:
         _validate_base_lib_resources(config["base_lib"], findings)
-    if "plugins" in config:
-        _validate_plugins(config["plugins"], findings)
+    plugins = parse_plugin_selections(config.get("plugins", []), findings)
     if "host_extensions" in config:
         findings.append(_error("CONFIG.HOST_EXTENSION.RETIRED",
             "Host Extension is retired; express initialization, receive and close as workflow Nodes",
             "host_extensions"))
     if "policy" in config:
         findings.append(_error("CONFIG.POLICY.RETIRED", "policy is retired; configure Rule parameters in root_rules.jsonc or project_rules.jsonc", "policy"))
-    return tuple(findings)
+    return ConfigInspection(tuple(findings), plugins)
 
 
 
 
-def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
+def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *,
+                       nodeset_types: set[str], workflow_root: bool) -> None:
     from vibeflow.core.contracts import parse_pipeline_inputs
 
     if "inputs" in value:
@@ -79,13 +104,13 @@ def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[Hea
             parse_pipeline_inputs(value["inputs"], field=f"{prefix}.inputs")
         except ValueError as exc:
             findings.append(_error("CONFIG.SCHEMA.PIPELINE_INPUTS", str(exc), f"{prefix}.inputs"))
-    from vibeflow.core.workflows.entries import parse_entries
+    from vibeflow.core.workflows.entries import parse_graph_entries
     try:
-        parse_entries(value.get("entries", {}),
+        parse_graph_entries(value,
             node_ids={n.get("id") for n in value.get("nodes", []) if isinstance(n, Mapping)},
-            default=value.get("default_entry", ""), field=prefix + ".entries")
+            workflow_root=workflow_root, field=prefix)
     except (ValueError, TypeError) as error:
-        findings.append(_error("CONFIG.ENTRY.INVALID", str(error), prefix + ".entries"))
+        findings.append(_error("CONFIG.ENTRY.INVALID", str(error), getattr(error, "field", prefix + ".entries")))
     if "execution_lock" in value:
         _validate_execution_lock(
             value["execution_lock"],
@@ -107,7 +132,7 @@ def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[Hea
         findings.append(_error("CONFIG.SCHEMA.NODES_NON_EMPTY", f"{prefix}.nodes must be a non-empty list", f"{prefix}.nodes"))
     else:
         for index, node in enumerate(nodes):
-            _validate_node(node, f"{prefix}.nodes[{index}]", findings)
+            _validate_node(node, f"{prefix}.nodes[{index}]", findings, nodeset_types=nodeset_types)
         _validate_node_similarity_targets(nodes, f"{prefix}.nodes", findings)
 
     if "edges" in value:
@@ -125,57 +150,12 @@ def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[Hea
 
 
 def _validate_edge(value: Any, prefix: str, findings: list[HealthFinding]) -> None:
-    if isinstance(value, list):
-        _validate_edge_pair(value, prefix, findings)
-        return
-    if not isinstance(value, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.EDGE_OBJECT", f"{prefix} must be [from, to] or an object", prefix))
-        return
-    _validate_edge_endpoints(value, prefix, findings)
-    _validate_removed_edge_fields(value, prefix, findings)
-    if "when" in value and not isinstance(value["when"], str):
-        findings.append(_error("CONFIG.SCHEMA.EDGE_WHEN", f"{prefix}.when must be a string", f"{prefix}.when"))
-    for role in ("schedule", "transfer"):
-        if role in value and not isinstance(value[role], bool):
-            findings.append(
-                _error(
-                    f"CONFIG.SCHEMA.EDGE_{role.upper()}",
-                    f"{prefix}.{role} must be a boolean",
-                    f"{prefix}.{role}",
-                )
-            )
-    if value.get("schedule") is False and value.get("transfer") is False:
-        findings.append(
-            _error(
-                "CONFIG.SCHEMA.EDGE_ROLES",
-                f"{prefix} must schedule, transfer, or both",
-                prefix,
-            )
-        )
+    from vibeflow.core.config.edge import edge_shape_issues
+
+    findings.extend(_error(code, message, path) for code, path, message in edge_shape_issues(value, prefix))
 
 
-def _validate_edge_pair(value: list[Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if len(value) != 2 or not all(_non_empty_string(item) for item in value):
-        findings.append(_error("CONFIG.SCHEMA.EDGE_PAIR", f"{prefix} must be [from, to] with non-empty strings", prefix))
-
-
-def _validate_edge_endpoints(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if not (_non_empty_string(value.get("from")) or _non_empty_string(value.get("source"))):
-        findings.append(_error("CONFIG.SCHEMA.EDGE_FROM", f"{prefix}.from must be a non-empty string", f"{prefix}.from"))
-    if not (_non_empty_string(value.get("to")) or _non_empty_string(value.get("target"))):
-        findings.append(_error("CONFIG.SCHEMA.EDGE_TO", f"{prefix}.to must be a non-empty string", f"{prefix}.to"))
-
-
-def _validate_removed_edge_fields(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if "max_executions" in value:
-        findings.append(_error("CONFIG.LOOP_LIMITS.REMOVED", f"{prefix}.max_executions is removed; use pipeline.max_steps", f"{prefix}.max_executions"))
-    if "max" in value:
-        findings.append(_error("CONFIG.LOOP_LIMITS.REMOVED", f"{prefix}.max is removed; use pipeline.max_steps", f"{prefix}.max"))
-    if "loop" in value:
-        findings.append(_error("CONFIG.LOOPS.REMOVED", f"{prefix}.loop is removed; use vibeflow.loop.while nodes", f"{prefix}.loop"))
-
-
-def _validate_nodesets(value: Any, findings: list[HealthFinding]) -> None:
+def _validate_nodesets(value: Any, findings: list[HealthFinding], *, nodeset_types: set[str]) -> None:
     if not isinstance(value, list):
         findings.append(_error("CONFIG.SCHEMA.NODESETS_LIST", "nodeset_types must be a list", "nodeset_types"))
         return
@@ -184,10 +164,10 @@ def _validate_nodesets(value: Any, findings: list[HealthFinding]) -> None:
         if not isinstance(item, Mapping):
             findings.append(_error("CONFIG.SCHEMA.NODESET_OBJECT", f"{prefix} must be an object", prefix))
             continue
-        _validate_nodeset(item, prefix, findings)
+        _validate_nodeset(item, prefix, findings, nodeset_types=nodeset_types)
 
 
-def _validate_nodeset(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
+def _validate_nodeset(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, nodeset_types: set[str]) -> None:
     status = str(item.get("status", "implemented")).strip()
     if "rulesets" in item:
         _validate_rule_selection(item["rulesets"], f"{prefix}.rulesets", findings)
@@ -197,7 +177,7 @@ def _validate_nodeset(item: Mapping[str, Any], prefix: str, findings: list[Healt
     _validate_planned_behavior(item, prefix, findings, status=status)
     if "global_config" in item:
         _validate_global_config(item["global_config"], f"{prefix}.global_config", findings)
-    _validate_nodeset_pipeline(item, prefix, findings, status=status)
+    _validate_nodeset_pipeline(item, prefix, findings, status=status, nodeset_types=nodeset_types)
 
 
 def _validate_nodeset_identity(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str) -> None:
@@ -208,9 +188,9 @@ def _validate_nodeset_identity(item: Mapping[str, Any], prefix: str, findings: l
         findings.append(_error("CONFIG.SCHEMA.NODESET_MISSING_TYPE_KEY", f"{prefix}.type_key must be a non-empty string", f"{prefix}.type_key"))
     if status not in STATUSES:
         findings.append(_error("GRAPH.PLANNED.STATUS_INVALID", f"{prefix}.status must be planned or implemented", f"{prefix}.status"))
-    flow_kind = str(item.get("flow_kind", "predefined")).strip() or "predefined"
-    if flow_kind not in FLOW_KINDS:
-        findings.append(_error("NODE.FLOW_KIND.INVALID", f"{prefix}.flow_kind must be one of {sorted(FLOW_KINDS)}", f"{prefix}.flow_kind"))
+    if "flow_kind" in item:
+        findings.append(_error("CONFIG.SCHEMA.NODESET_FIELD_REMOVED",
+                               f"{prefix}.flow_kind is removed from Nodeset definitions", f"{prefix}.flow_kind"))
 
 
 def _validate_nodeset_metadata(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str) -> None:
@@ -232,14 +212,14 @@ def _validate_nodeset_contract(item: Mapping[str, Any], prefix: str, findings: l
                 _validate_provider_list(item[required_field], f"{prefix}.{required_field}", findings, "CONFIG.SCHEMA.NODESET_CONTRACT_LIST")
 
 
-def _validate_nodeset_pipeline(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str) -> None:
+def _validate_nodeset_pipeline(item: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str, nodeset_types: set[str]) -> None:
     pipeline = item.get("pipeline")
     if pipeline is None and status == "planned":
         return
     if not isinstance(pipeline, Mapping):
         findings.append(_error("CONFIG.SCHEMA.NODESET_PIPELINE", f"{prefix}.pipeline must be an object", f"{prefix}.pipeline"))
         return
-    _validate_pipeline(pipeline, f"{prefix}.pipeline", findings)
+    _validate_pipeline(pipeline, f"{prefix}.pipeline", findings, nodeset_types=nodeset_types, workflow_root=False)
 
 
 def _validate_nodeset_imports(value: Any, findings: list[HealthFinding]) -> None:
@@ -271,17 +251,12 @@ def _validate_nodeset_imports(value: Any, findings: list[HealthFinding]) -> None
 
 
 
-def collect_plugin_selection_findings(value: Any) -> list[HealthFinding]:
-    """Validate only selection fields before loading trusted entry modules."""
-    findings: list[HealthFinding] = []
-    _validate_plugins(value, findings)
-    return findings
-
-
-def _validate_plugins(value: Any, findings: list[HealthFinding]) -> None:
+def parse_plugin_selections(value: Any, findings: list[HealthFinding]) -> tuple[PluginSelection, ...]:
+    """Check selection declarations and bind their locators without importing plugins."""
     if not isinstance(value, list):
         findings.append(_error("CONFIG.SCHEMA.PLUGINS_LIST", "plugins must be a list", "plugins"))
-        return
+        return ()
+    selections = []
     allowed = {"id", "source", "scope", "language", "config", "enabled", "status", "style"}
     planned_fields = {"type", "targets", "display_name", "description", "version", "priority"}
     for index, item in enumerate(value):
@@ -308,10 +283,12 @@ def _validate_plugins(value: Any, findings: list[HealthFinding]) -> None:
         for field in ("id",):
             if field in item and not _non_empty_string(item[field]):
                 findings.append(_error("PLUGIN.SELECTION.SHAPE", f"{field} must be a non-empty string", prefix + "." + field))
-        if "scope" in item and item["scope"] not in {"root", "project"}:
+        if "scope" in item and item["scope"] not in ("root", "project"):
             findings.append(_error("PLUGIN.SELECTION.SCOPE", "scope must be root or project", prefix + ".scope"))
-        if "language" in item and item["language"] not in {"python", "javascript"}:
-            findings.append(_error("PLUGIN.SELECTION.LANGUAGE", "language must be python or javascript", prefix + ".language"))
+        if "language" in item:
+            language = item["language"]
+            if not isinstance(language, str) or language not in PROJECT_TARGETS:
+                findings.append(_error("PLUGIN.SELECTION.LANGUAGE", f"language must be {PROJECT_TARGET_LABEL}", prefix + ".language"))
         if "config" in item and not isinstance(item["config"], Mapping):
             findings.append(_error("CONFIG.SCHEMA.PLUGIN_CONFIG", "plugin config must be an object", prefix + ".config"))
         if status == "planned":
@@ -328,17 +305,19 @@ def _validate_plugins(value: Any, findings: list[HealthFinding]) -> None:
                 _validate_string_list(item["targets"], prefix + ".targets", findings, "CONFIG.SCHEMA.PLUGIN_TARGETS")
         source = item.get("source")
         if source is None and (status == "planned" or item.get("enabled") is False):
+            selections.append(PluginSelection(index, item, None))
             continue
         if not isinstance(source, Mapping):
             findings.append(_error("PLUGIN.SELECTION.SOURCE", "implemented plugins require an explicit source", prefix + ".source"))
             continue
         if set(source) - {"kind", "ref", "export"} or source.get("kind") not in ("file", "module", "package") or not _non_empty_string(source.get("ref")):
             findings.append(_error("PLUGIN.SELECTION.SOURCE", "source requires kind (file/module/package), ref and optional export", prefix + ".source"))
+            continue
         if "export" in source and not _non_empty_string(source["export"]):
             findings.append(_error("PLUGIN.SELECTION.SOURCE", "export must be a non-empty string", prefix + ".source.export"))
-
-
-
+            continue
+        selections.append(PluginSelection(index, item, SourceLocator(**source)))
+    return tuple(selections)
 
 
 def _validate_base_lib_resources(value: Any, findings: list[HealthFinding]) -> None:
@@ -373,15 +352,12 @@ def _validate_base_lib_resources(value: Any, findings: list[HealthFinding]) -> N
 
 
 def _validate_global_config(value: Any, prefix: str, findings: list[HealthFinding]) -> None:
-    if not isinstance(value, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.GLOBAL_CONFIG", f"{prefix} must be an object", prefix))
-        return
-    for field in ("allow_config_override", "override_child_config"):
-        if field in value and not isinstance(value[field], bool):
-            findings.append(_error("CONFIG.SCHEMA.CONFIG_OVERRIDE_FLAG", f"{prefix}.{field} must be a boolean", f"{prefix}.{field}"))
-    for field in ("config", "values"):
-        if field in value and not isinstance(value[field], Mapping):
-            findings.append(_error("CONFIG.SCHEMA.GLOBAL_CONFIG_VALUES", f"{prefix}.{field} must be an object", f"{prefix}.{field}"))
+    from vibeflow.core.config.scope import ConfigBindingError, parse_config_scope
+
+    try:
+        parse_config_scope(value, field=prefix)
+    except ConfigBindingError as error:
+        findings.append(_error("CONFIG.SCHEMA.GLOBAL_CONFIG", str(error), prefix))
 
 
 def _validate_resource_metadata_strings(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:

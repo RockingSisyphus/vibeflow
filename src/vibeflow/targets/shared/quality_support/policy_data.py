@@ -23,6 +23,32 @@ COMMON_POLICY_DATA: dict[str, dict[str, Any]] = {
     },
 }
 
+IMPLEMENTATION_POLICY_FIELDS = {
+    "node_source": {
+        "max_lines": "max_source_lines",
+        "max_bytes": "max_source_bytes",
+        "warn_lines": "warn_source_lines",
+        "warn_bytes": "warn_source_bytes",
+    },
+    "complexity": {name: name for name in COMMON_POLICY_DATA["complexity"]},
+    "maintainability": {name: name for name in COMMON_POLICY_DATA["maintainability"]},
+}
+
+_INTEGER_LIMITS = {
+    "max_source_lines", "max_source_bytes", *IMPLEMENTATION_POLICY_FIELDS["maintainability"].values(),
+}
+
+
+def implementation_limit_options(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Project the common policy onto implementation limits for either Target."""
+    limits = {}
+    for section, fields in IMPLEMENTATION_POLICY_FIELDS.items():
+        values = data.get(section, {})
+        for key, name in fields.items():
+            value = values.get(key, COMMON_POLICY_DATA[section][key])
+            limits[name] = int(value) if name in _INTEGER_LIMITS else value
+    return limits
+
 
 def merge_policy_data(base: dict[str, Any], override: Mapping[str, Any]) -> None:
     """Merge validated numeric defaults used as Rule parameters."""
@@ -38,4 +64,4 @@ def merge_policy_data(base: dict[str, Any], override: Mapping[str, Any]) -> None
     visit(base, override)
 
 
-__all__ = ["COMMON_POLICY_DATA", "merge_policy_data"]
+__all__ = ["COMMON_POLICY_DATA", "IMPLEMENTATION_POLICY_FIELDS", "implementation_limit_options", "merge_policy_data"]

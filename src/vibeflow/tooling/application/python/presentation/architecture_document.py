@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from vibeflow.core.rules.models import plain
 from vibeflow.core.rules.selection import selection_data
 
 import inspect
@@ -9,19 +10,16 @@ from typing import Mapping
 from vibeflow.core.compiler import CompiledGraph
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, LoopSpec, NodeCallSpec, STATUS_PLANNED
-from vibeflow.core.constants import FLOW_KIND_GLOBAL_STATE
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.tooling.presentation.node_presentation import registry_descriptor, resolve_presentation
 from vibeflow.tooling.application.python.presentation.helpers import compile_for_render
 from vibeflow.tooling.application.python.presentation.review_model import (
-    edge_roles,
-    edge_transfers,
     invocation_for_node,
     loop_field_schema,
     node_flow_kind,
     node_review_effect_scope,
     node_review_metadata,
-    reachable_nodeset_types,
     rendered_resources_payload,
     resources_payload,
     source_reference,
@@ -55,6 +53,7 @@ def build_architecture_facts(prepared) -> dict[str, object]:
         node_types=registry.prepared_resources.catalogs.node_types.to_dict() if getattr(registry, "prepared_resources", None) else {},
         resources=_resources_document(graph, resources, roots=roots),
         global_config=resources_payload(resources).get("global_config", {}),
+        operations=prepared.operations, edge_facts=prepared.edge_facts_for,
         extras={"resource_use": resources.resource_use.to_dict() if getattr(resources, "resource_use", None) else None}))
     if getattr(registry, "prepared_resources", None) is not None and prepared.source_config_available:
         from vibeflow.tooling.architecture.resources import resource_architecture
@@ -134,7 +133,7 @@ def _node_definition_document(
             "info": {
                 "display_name": metadata["display_name"],
                 "description": metadata["description"],
-                "flow_kind": node.flow_kind,
+                "flow_kind": plain(node.flow_kind),
                 "effect_scope": "unconstrained" if has_implemented_occurrence else "unavailable",
             },
             "contract": None,
@@ -151,8 +150,8 @@ def _node_definition_document(
         "info": {**_node_info_document(descriptor), "effect_scope": registry.effect_scope(node_id) if has_implemented_occurrence else "unavailable"},
         "contract": _node_contract_document(descriptor.contract),
         "rulesets": selection_data(registry.rulesets(node_id)),
-        "declared_presentation":dict(getattr(descriptor, "declaration", descriptor).presentation),
-        "declared_rulesets":selection_data(getattr(descriptor, "declaration", descriptor).rulesets),
+        "declared_presentation":dict(descriptor.presentation),
+        "declared_rulesets":selection_data(descriptor.rulesets),
         "presentation": resolve_presentation(descriptor).to_dict(),
         "config": _node_config_document(registry, node_id),
     }
@@ -165,16 +164,16 @@ def _loop_node_definition_document(node_id: str, *, roots: Mapping[str, str]) ->
         "source": {
             **_python_source(LoopSpec, roots=roots),
             "runtime": {
-                "module": "vibeflow.targets.python.runtime.loop_mixin",
-                "class": "RuntimeLoopMixin",
-                "entrypoints": ["_run_loop_node", "_run_loop_block_node", "_run_while_loop"],
+                "module": "vibeflow.targets.python.runtime.composites",
+                "class": "RuntimeCompositeMixin",
+                "entrypoints": ["_run_composite", "_run_composite_async"],
             },
         },
         "info": {
             "display_name": "While Loop",
             "description": "Repeats one nodeset body with optional termination, carried state, collected values, and exposed outputs; an unbounded loop is valid when max_iterations is null.",
             "version": "",
-            "flow_kind": "predefined",
+            "flow_kind": None,
             "effect_scope": "unconstrained",
             "author": None,
             "tags": ["loop", "nodeset", "control_flow"],
@@ -216,7 +215,7 @@ def _node_info_document(info: object) -> dict[str, object]:
         "display_name": str(getattr(info, "display_name", "") or ""),
         "description": str(getattr(info, "description", "") or ""),
         "version": str(getattr(info, "version", "") or ""),
-        "flow_kind": str(getattr(info, "flow_kind", "") or ""),
+        "flow_kind": plain(getattr(info, "flow_kind", None)),
         "author": getattr(info, "author", None),
         "tags": list(getattr(info, "tags", ()) or ()),
         "external": bool(getattr(info, "external", False)),

@@ -33,17 +33,21 @@ def workflow_plan_from_execution_plan(
             if call.child_block:
                 collect(frame.subplan,call.child_block)
     collect(execution_plan, original.entry_block)
+    graph = execution_plan.graph
     blocks = []
     for block in original.blocks:
         calls = []
         for call in block.nodes:
             frame = frames_by_path[(*block.path,call.id)]
             calls.append(replace(call, implementation=sources.get(call.definition_id,call.implementation),
-                params=freeze_json_object(frame.params,path=f"node[{call.id}].params")))
-        blocks.append(replace(block,nodes=tuple(calls)))
-    graph = execution_plan.graph
-    return replace(original,workflow_id=_workflow_id(graph,workflow_id),blocks=tuple(blocks),
-        inputs=_root_inputs(graph,pipeline_inputs),outputs=_root_outputs(graph,pipeline_outputs),entry_mode=graph.entry_mode)
+                params=freeze_json_object(frame.invocation_params(),path=f"node[{call.id}].params")))
+        binding = replace(block, nodes=tuple(calls))
+        if block.id == original.entry_block:
+            binding = replace(binding,
+                inputs=block.inputs if pipeline_inputs is None else _root_inputs(graph, pipeline_inputs),
+                outputs=block.outputs if pipeline_outputs is None else _root_outputs(graph, pipeline_outputs))
+        blocks.append(binding)
+    return replace(original, workflow_id=_workflow_id(graph, workflow_id), blocks=tuple(blocks))
 
 
 __all__ = ["workflow_plan_from_execution_plan"]

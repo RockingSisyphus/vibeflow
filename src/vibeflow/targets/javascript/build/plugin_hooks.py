@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields, is_dataclass
 from contextlib import ExitStack
+from enum import Enum
 from pathlib import PurePath
 import sys
 from types import MappingProxyType
@@ -19,7 +20,8 @@ from vibeflow.targets.javascript.frontend.bindings import (
 from vibeflow.targets.javascript.frontend.plugin_descriptors import (
     JavascriptPluginBindingPlan,
 )
-from vibeflow.core.flow import GraphConfig
+from vibeflow.core.compiler import CompiledGraph
+from vibeflow.core.flow import GraphConfig, ResolvedEdge
 from vibeflow.targets.javascript.build.graph_wire import graph_wire
 
 
@@ -213,8 +215,14 @@ def _mapping_items(value: object, *, subject: str) -> tuple[dict[str, object], .
 def json_projection(value: object) -> object:
     """Convert Core/Block dataclasses into a frozen-worker JSON projection."""
 
+    if isinstance(value, Enum):
+        return json_projection(value.value)
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
+    if isinstance(value, ResolvedEdge):
+        return value.to_dict()
+    if isinstance(value, CompiledGraph):
+        return {key: json_projection(item) for key, item in value.to_dict().items()}
     if isinstance(value, GraphConfig):
         return graph_wire(value, json_projection)
     if isinstance(value, PurePath):

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Mapping
 
+from vibeflow.targets.shared.project_target import PROJECT_TARGET_LABEL, PROJECT_TARGETS, ProjectTarget
 from vibeflow.tooling.project.architecture_types import WorkspaceConfigError
 from vibeflow.tooling.project.config_loader import (
     ConfigLoadError,
@@ -18,8 +19,6 @@ from vibeflow.tooling.project.project_config_options import (
 )
 from vibeflow.tooling.project.workspace_model import (
     PROJECT_CONFIG_NAME,
-    PROJECT_TARGETS,
-    ProjectTarget,
     WorkspaceConfig,
     WorkspaceRoot,
     WORKSPACE_CONFIG_NAME,
@@ -261,14 +260,14 @@ def _project_target(
     if "project_target" not in data:
         raise WorkspaceConfigError(
             "WORKSPACE.PROJECT_TARGET.MISSING",
-            "project config requires project_target: 'python' or 'javascript'",
+            f"project config requires project_target: {PROJECT_TARGET_LABEL}",
             {"path": str(path), "field": "project_target"},
         )
     value = data.get("project_target")
     if not isinstance(value, str) or value not in PROJECT_TARGETS:
         raise WorkspaceConfigError(
             "WORKSPACE.PROJECT_TARGET.INVALID",
-            "project config project_target must be exactly 'python' or 'javascript'",
+            f"project config project_target must be exactly {PROJECT_TARGET_LABEL}",
             {
                 "path": str(path),
                 "field": "project_target",
@@ -288,7 +287,7 @@ def _validate_project_target_fields(
     if target == "python":
         if "javascript" in data:
             conflicts.append("javascript")
-    else:
+    elif target == "javascript":
         conflicts.extend(
             field
             for field in ("runtime",)

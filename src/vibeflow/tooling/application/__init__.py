@@ -6,11 +6,11 @@ from importlib import import_module
 
 
 _EXPORTS = {
-    "CheckedRunError": ("vibeflow.tooling.application.python.runner", "CheckedRunError"),
-    "CheckedRunResult": ("vibeflow.tooling.application.python.runner", "CheckedRunResult"),
+    "CheckedRunError": ("vibeflow.tooling.application.python.execution", "CheckedRunError"),
+    "CheckedRunResult": ("vibeflow.tooling.application.python.execution", "CheckedRunResult"),
     "run_checked": ("vibeflow.tooling.application.python.runner", "run_checked"),
     "run_workspace_checked": (
-        "vibeflow.tooling.application.python.workspace_service",
+        "vibeflow.tooling.application.python.source_run",
         "run_workspace_checked",
     ),
 }

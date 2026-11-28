@@ -2,6 +2,9 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow import STATUS_PLANNED
+
 OPERATIONS = frozenset({"invoke_sync", "call", "wait", "send", "receive", "kill"})
 
 
@@ -13,7 +16,7 @@ def normalize_operations(value):
         if not isinstance(item, Mapping) or set(item) - {"operation", "wait"}:
             raise ValueError("workflow operation accepts operation and optional call wait")
         operation = item.get("operation")
-        if operation not in OPERATIONS:
+        if not isinstance(operation, str) or operation not in OPERATIONS:
             raise ValueError(f"unknown workflow operation: {operation!r}")
         action = {"operation": operation}
         if operation == "call":
@@ -28,20 +31,16 @@ def normalize_operations(value):
     return tuple(MappingProxyType(item) for item in result)
 
 
+def require_workflow_operations(flow_kind, operations):
+    if flow_kind is FlowKind.WORKFLOW and not operations:
+        raise ValueError("Workflow NodeType requires at least one entry in workflow_operations")
+
+
 def node_operations(node, descriptor):
-    if descriptor is not None:
-        return tuple(dict(item) for item in descriptor.workflow_operations)
-    return tuple(dict(item) for item in node.workflow_operations)
-
-
-def operations_by_path(graph, descriptor, *, global_config=None):
-    from vibeflow.core.graph_calls import graph_call_subjects
-    return {(*subject.call_path, node.id): node_operations(node, descriptor(node.definition_id))
-            for subject in graph_call_subjects(graph, global_config=global_config,
-                include_planned=True, include_planned_calls=True)
-            for node in subject.graph.nodes}
-
-
-def operation_facts(graph, descriptor, *, global_config=None):
-    return {path: {"actions": list(actions)} for path, actions in
-            operations_by_path(graph, descriptor, global_config=global_config).items()}
+    if node is not None and node.status == STATUS_PLANNED and node.workflow_operations:
+        declaration = node
+    else:
+        declaration = descriptor if descriptor is not None else node
+    operations = (declaration.get("workflow_operations", ()) if isinstance(declaration, Mapping)
+                  else getattr(declaration, "workflow_operations", ()))
+    return tuple(dict(item) for item in operations)

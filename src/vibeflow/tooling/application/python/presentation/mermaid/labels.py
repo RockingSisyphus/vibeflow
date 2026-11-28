@@ -5,11 +5,8 @@ import textwrap
 from typing import Any, Mapping
 
 from vibeflow.tooling.application.python.presentation.review_model import nodeset_for_node
-from vibeflow.tooling.application.python.presentation.review_model import display_source_path, edge_roles, edge_transfers, mapping_items, rendered_resources_payload
+from vibeflow.tooling.application.python.presentation.review_model import display_source_path, mapping_items, rendered_resources_payload
 from vibeflow.core.flow import GraphConfig, NodeCallSpec, NodesetTypeSpec
-from vibeflow.tooling.presentation.mermaid.style import (
-    mermaid_shape_for_flow_kind,
-)
 
 _SECTION_SEPARATOR_WIDTH = 10
 
@@ -64,9 +61,9 @@ def _section_label(name: str) -> str:
     border = "-" * _SECTION_SEPARATOR_WIDTH
     return f"{border} {name} {border}"
 
-def _node_shape(node_id: str, label: str, flow_kind: object, *, shape: str = "") -> str:
+def _node_shape(node_id: str, label: str, *, shape: str) -> str:
     escaped = _escape_label(label)
-    actual_shape = mermaid_shape(shape) if shape else mermaid_shape_for_flow_kind(flow_kind)
+    actual_shape = mermaid_shape(shape)
     return f'{node_id}@{{ shape: {actual_shape}, label: "{escaped}" }}'
 
 
@@ -158,41 +155,6 @@ def _resource_label(resource: Mapping[str, object], *, kind: str, show_semantics
 
 def _resource_value(resource: Mapping[str, object], info_map: Mapping[str, object], field: str) -> str:
     return str(resource.get(field, "")).strip() or str(info_map.get(field, "")).strip()
-
-def _edge_contract_text(graph: GraphConfig, edge: object, *, max_items: int = 2) -> str:
-    items = [_provider_edge_text(item["provider"]) for item in edge_transfers(graph, edge)]
-    if not items:
-        return ""
-    visible = items[:max_items]
-    if len(items) > max_items:
-        visible.append(f"+{len(items) - max_items} more")
-    return ", ".join(visible)
-
-def _provider_edge_text(provider: object) -> str:
-    if isinstance(provider, Mapping):
-        key = str(provider.get("key", "")).strip()
-        data_type = str(provider.get("type", "")).strip()
-        display_name = str(provider.get("display_name", "")).strip()
-    else:
-        key = str(getattr(provider, "key", "")).strip()
-        data_type = str(getattr(provider, "type", "")).strip()
-        display_name = str(getattr(provider, "display_name", "")).strip()
-    identity = f"{key} -> {data_type}" if key and data_type and key != data_type else (data_type or key)
-    if display_name and identity:
-        return f"{display_name} (id: {identity})"
-    if display_name:
-        return display_name
-    if key and data_type and key != data_type:
-        return f"{key} -> {data_type}"
-    return data_type or key
-
-def _edge_style(compiled: object, edge: object) -> str:
-    roles = edge_roles(compiled, edge)
-    if "data_bypass" in roles:
-        return "stroke-dasharray:6 4,stroke-width:2px"
-    if "mainline" in roles:
-        return "stroke-width:4px"
-    return ""
 
 def _join_label_lines(lines: tuple[str, ...] | list[str]) -> str:
     out: list[str] = []

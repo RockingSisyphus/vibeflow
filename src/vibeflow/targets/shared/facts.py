@@ -3,6 +3,8 @@
 Targets supply source/declaration keys. No AST, Registry or worker enters this
 module; unknown mutable additions deliberately do not qualify for reuse.
 """
+from vibeflow.core.constants import FlowKind
+
 from dataclasses import dataclass, fields, is_dataclass, replace
 import json
 from uuid import uuid4
@@ -15,6 +17,8 @@ def fact_key(value, *, opaque_types=()):
     from collections.abc import Mapping
     memo = {}
     def encode(item):
+        if isinstance(item, FlowKind):
+            return {"$flow_kind": item.value}
         if item is None or type(item) in {str,bool,int,float}:
             return item
         if isinstance(item, opaque_types):
@@ -40,7 +44,7 @@ def stable_facts(value, active=None, memo=None, *, opaque_types=()):
     from collections.abc import Mapping
     if value is None or type(value) in {str,bool,int,float}:
         return True
-    if isinstance(value,opaque_types):
+    if isinstance(value, (FlowKind, *opaque_types)):
         return True
     active = set() if active is None else active
     memo = {} if memo is None else memo

@@ -10,6 +10,7 @@ from vibeflow.core.descriptors.contributions import PluginContributions, Resourc
 from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.targets.javascript.build.plugin_session import JavascriptPluginSession
 from vibeflow.targets.javascript.resources.identity import business_source_states
+from vibeflow.targets.javascript.frontend.source_files import DECLARATION_SUFFIXES, MODULE_SUFFIXES
 
 
 @dataclass(frozen=True)
@@ -129,7 +130,7 @@ process.stdout.write(entry);
     for descriptor,_ in resources:
         for implementation in getattr(descriptor,"implementations",()):
             for member in getattr(implementation,"implementation_files",()):
-                if member.ref.endswith((".d.ts",".d.mts",".d.cts")):
+                if member.ref.endswith(DECLARATION_SUFFIXES):
                     states[member.ref]="not_loaded"
     try:
         return JavascriptPluginDefinition(result["id"], resources, result.get("config_schema", {}),
@@ -147,8 +148,8 @@ def discover_resources(directory, *, project_config, package_root, node_command=
     found, states = [], {}
     candidates = [(path, kind) for group, kind in (("nodes", "node"), ("base_lib", "base_lib"))
                   for path in sorted((Path(directory) / group).rglob("*"))
-                  if path.is_file() and path.suffix in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"}
-                  and not path.name.endswith((".d.ts", ".d.mts", ".d.cts"))]
+                  if path.is_file() and path.suffix in MODULE_SUFFIXES
+                  and not path.name.endswith(DECLARATION_SUFFIXES)]
     if not candidates:
         return ResourceDiscovery()
     with JavascriptPluginSession(node_command=node_command) as session:

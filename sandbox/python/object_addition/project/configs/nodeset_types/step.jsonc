@@ -73,7 +73,9 @@
         "definition_id": "addition.add",
         "display_name": "add",
         "description": "add",
-        "delta": 3
+        "config": {
+          "delta": 3
+        }
       },
       {
         "id": "report",

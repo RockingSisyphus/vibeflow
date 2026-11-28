@@ -71,9 +71,11 @@
       {
         "display_name": "Accumulate",
         "description": "Adds outer plus inner plus one into the running total and advances the inner counter.",
-        "inner_limit": 99,
         "id": "accumulate",
-        "definition_id": "semantic.inner_accumulate"
+        "definition_id": "semantic.inner_accumulate",
+        "config": {
+          "inner_limit": 99
+        }
       },
       {
         "display_name": "Inner Body End",

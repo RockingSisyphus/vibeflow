@@ -150,7 +150,7 @@ class PluginSelection:
 
 @dataclass(frozen=True)
 class ResolvedPluginSelection:
-    """A selected plugin with an implementation only when it is active."""
+    """A selected plugin with a source binding when a platform is requested."""
 
     selection: PluginSelection
     descriptor: PluginDescriptor | None
@@ -297,42 +297,16 @@ def review_plugin_selections(
                 f"unknown implemented plugin '{selection.id}'",
                 selection.id,
             )
-        if descriptor is not None:
-            _validate_selection_contract(selection, descriptor)
-        config = (
-            dict(thaw_json(descriptor.config_defaults))
-            if descriptor is not None
-            else {}
-        )
-        config.update(thaw_json(selection.config))
-        if descriptor is not None:
-            _validate_plugin_config(
-                config,
-                descriptor.config_schema,
-                plugin_id=selection.id,
-            )
+        effective = _resolve_unbound_selection(selection, descriptor)
         records.append(
             PluginReviewRecord(
-                id=selection.id,
-                plugin_type=(
-                    selection.plugin_type
-                    or (descriptor.plugin_type if descriptor is not None else "")
-                ),
-                status=selection.status,
-                targets=(
-                    selection.targets
-                    or (descriptor.targets if descriptor is not None else ())
-                ),
-                dependencies=(
-                    selection.dependencies
-                    or (descriptor.dependencies if descriptor is not None else ())
-                ),
-                config=config,
-                priority=(
-                    selection.priority
-                    if selection.priority is not None
-                    else (descriptor.priority if descriptor is not None else 100)
-                ),
+                id=effective.id,
+                plugin_type=effective.plugin_type,
+                status=effective.status,
+                targets=effective.targets,
+                dependencies=effective.dependencies,
+                config=effective.config,
+                priority=effective.priority,
                 display_name=(
                     selection.display_name
                     or (descriptor.display_name if descriptor is not None else "")
@@ -356,14 +330,14 @@ def resolve_plugin_selections(
     selections: tuple[PluginSelection, ...],
     *,
     catalog: PluginCatalog,
-    target: str,
+    target: str | None,
 ) -> PluginResolution:
-    """Resolve implemented plugins without loading any implementation source."""
+    """Resolve plugin closure and config, optionally binding platform sources."""
 
     if not isinstance(catalog, PluginCatalog):
         raise TypeError("catalog must be a PluginCatalog")
-    normalized_target = str(target or "").strip().lower()
-    if normalized_target not in IMPLEMENTATION_TARGETS:
+    normalized_target = None if target is None else str(target).strip().lower()
+    if normalized_target is not None and normalized_target not in IMPLEMENTATION_TARGETS:
         raise PluginSelectionError(
             "PLUGIN.SELECTION.TARGET",
             f"unsupported plugin target '{normalized_target}'",
@@ -387,9 +361,7 @@ def resolve_plugin_selections(
         if selection.status != STATUS_PLANNED:
             continue
         descriptor = catalog.get(selection.id)
-        if descriptor is not None:
-            _validate_selection_contract(selection, descriptor)
-        resolved = _resolve_planned(selection, descriptor)
+        resolved = _resolve_unbound_selection(selection, descriptor)
         planned.append(resolved)
         planned_by_id[selection.id] = resolved
 
@@ -428,7 +400,7 @@ def resolve_plugin_selections(
             )
         selection = by_id.get(plugin_id) or PluginSelection(id=plugin_id)
         _validate_selection_contract(selection, descriptor)
-        if normalized_target not in descriptor.targets:
+        if normalized_target is not None and normalized_target not in descriptor.targets:
             raise PluginSelectionError(
                 "PLUGIN.SELECTION.TARGET",
                 f"plugin '{plugin_id}' does not support target '{normalized_target}'",
@@ -438,17 +410,8 @@ def resolve_plugin_selections(
         for dependency_id in descriptor.dependencies:
             visit(dependency_id)
         visiting.pop()
-        implementation = _implementation_for_target(
-            descriptor,
-            target=normalized_target,
-        )
-        config = dict(thaw_json(descriptor.config_defaults))
-        config.update(thaw_json(selection.config))
-        _validate_plugin_config(
-            config,
-            descriptor.config_schema,
-            plugin_id=plugin_id,
-        )
+        implementation = (_implementation_for_target(descriptor, target=normalized_target)
+                          if normalized_target is not None else None)
         resolved = ResolvedPluginSelection(
             selection=selection,
             descriptor=descriptor,
@@ -456,12 +419,8 @@ def resolve_plugin_selections(
             plugin_type=descriptor.plugin_type,
             targets=descriptor.targets,
             dependencies=descriptor.dependencies,
-            config=config,
-            priority=(
-                selection.priority
-                if selection.priority is not None
-                else descriptor.priority
-            ),
+            config=_effective_config(selection, descriptor),
+            priority=_effective_priority(selection, descriptor),
         )
         active_by_id[plugin_id] = resolved
         active.append(resolved)
@@ -473,7 +432,7 @@ def resolve_plugin_selections(
     )
     for selection in sorted(
         implemented_roots,
-        key=lambda item: (_effective_priority(item, catalog), item.id),
+        key=lambda item: (_effective_priority(item, catalog.get(item.id)), item.id),
     ):
         visit(selection.id)
 
@@ -493,22 +452,13 @@ def resolve_plugin_selections(
     )
 
 
-def _resolve_planned(
+def _resolve_unbound_selection(
     selection: PluginSelection,
     descriptor: PluginDescriptor | None,
 ) -> ResolvedPluginSelection:
-    defaults = (
-        dict(thaw_json(descriptor.config_defaults))
-        if descriptor is not None
-        else {}
-    )
-    defaults.update(thaw_json(selection.config))
+    """Resolve the effective facts used by review and Planned selections."""
     if descriptor is not None:
-        _validate_plugin_config(
-            defaults,
-            descriptor.config_schema,
-            plugin_id=selection.id,
-        )
+        _validate_selection_contract(selection, descriptor)
     return ResolvedPluginSelection(
         selection=selection,
         descriptor=descriptor,
@@ -525,13 +475,17 @@ def _resolve_planned(
             selection.dependencies
             or (descriptor.dependencies if descriptor is not None else ())
         ),
-        config=defaults,
-        priority=(
-            selection.priority
-            if selection.priority is not None
-            else (descriptor.priority if descriptor is not None else 100)
-        ),
+        config=_effective_config(selection, descriptor),
+        priority=_effective_priority(selection, descriptor),
     )
+
+
+def _effective_config(selection: PluginSelection, descriptor: PluginDescriptor | None) -> dict[str, Any]:
+    config = dict(thaw_json(descriptor.config_defaults)) if descriptor is not None else {}
+    config.update(thaw_json(selection.config))
+    if descriptor is not None:
+        _validate_plugin_config(config, descriptor.config_schema, plugin_id=selection.id)
+    return config
 
 
 def _validate_selection_contract(
@@ -671,11 +625,10 @@ def _validate_plugin_config(
 
 def _effective_priority(
     selection: PluginSelection,
-    catalog: PluginCatalog,
+    descriptor: PluginDescriptor | None,
 ) -> int:
     if selection.priority is not None:
         return selection.priority
-    descriptor = catalog.get(selection.id)
     return descriptor.priority if descriptor is not None else 100
 
 

@@ -5,9 +5,9 @@ from .client import WorkflowClient
 from .protocol import error_record
 
 
-async def run_host(run, *, workflow=None, stop=None, url=None, identifier=None):
-    client = (await WorkflowClient.open(url,identifier=identifier,workflow=workflow,stop=stop)
-              if url is not None else await WorkflowClient.from_environment(workflow=workflow,stop=stop))
+async def run_host(run, *, workflow=None, stop=None, url=None, identifier=None, entry=None):
+    client = (await WorkflowClient.open(url,identifier=identifier,workflow=workflow,stop=stop,entry=entry)
+              if url is not None else await WorkflowClient.from_environment(workflow=workflow,stop=stop,entry=entry))
     try:
         outputs=run(client)
         if inspect.isawaitable(outputs):outputs=await outputs

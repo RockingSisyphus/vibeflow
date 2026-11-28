@@ -1,8 +1,10 @@
 """Load prepared Python workflows without source checks or graph compilation."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
+from functools import partial
 import json
 from pathlib import Path
 from threading import RLock
@@ -10,14 +12,18 @@ from threading import RLock
 from vibeflow.block_compiler import workflow_plan_from_dict, WORKFLOW_ABI_VERSION, map_plan_sources
 from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.core.descriptors.models import SourceLocator
+from vibeflow.core.descriptors.node_types import resolve_node_type
 from vibeflow.core.findings import HealthFinding, HealthReport
 from vibeflow.core.workflows.entries import choose_entry
 from vibeflow.targets.python.project.registry import NodeRegistry, load_node_implementation
-from vibeflow.targets.python.project.plugins import PluginRegistry, create_lifecycle_plugin
-from vibeflow.targets.python.runtime.preparation import PreparedPythonWorkflow, bind_python_workflow
+from vibeflow.targets.python.project.plugins import LifecycleBinding, instantiate_lifecycle
+from vibeflow.targets.python.runtime.block_observation import graph_trace_failures
+from vibeflow.targets.python.runtime.preparation import PreparedPythonWorkflow, bind_python_workflow, select_python_entry
+from vibeflow.targets.python.runtime.run_resources import RuntimeResources
 from vibeflow.targets.python.sdk.loading import load_plugin, source_paths
 from vibeflow.targets.python.sdk.source_namespace import source_namespace
-from vibeflow.tooling.application.python.bundle_snapshot import PYTHON_AOT_FORMAT, decode_snapshot
+from vibeflow.tooling.application.python.bundle_manifest import PYTHON_AOT_FORMAT
+from vibeflow.tooling.application.python.bundle_snapshot import decode_native_graph
 from vibeflow.tooling.application.python.delegate_contract import apply_delegate_cli_findings
 
 
@@ -33,16 +39,15 @@ class PythonBundle:
         relocate = lambda value: str(self.path / value[len('@bundle/'):]) if isinstance(value,str) and value.startswith('@bundle/') else value
         self.workflow = map_plan_sources(workflow_plan_from_dict(self.data['workflow']),
             lambda source:replace(source,ref=relocate(source.ref)))
-        types = self.data['snapshot_types']
+        self._node_types = {key: decode_resource(value) for key, value in self.data['node_types'].items()}
         self.prepared = PreparedPythonWorkflow(self.workflow,
-            decode_snapshot(self.data['graphs'], types=types, relocate=relocate),
-            decode_snapshot(self.data['compiled'], types=types, relocate=relocate),
-            decode_snapshot(self.data['globals'], types=types), decode_snapshot(self.data['overrides'], types=types))
+            decode_native_graph(self.data['native_config'], relocate=relocate, node_types=self._node_types),
+            self.data['globals'])
+        self._root_block_trace_available = not graph_trace_failures(self.workflow)[self.workflow.entry_block]
         self.roots = tuple(self.path / value for value in self.data['source_roots'])
         # Fixed, relocated declarations belong to the bundle, not each Runtime.
         self._node_records = tuple(self._prepare_node(record) for record in self.data['nodes'])
-        self._plugin_records = tuple((self._descriptor(record['descriptor']),
-            self._plugin_source(record['plugin']), record) for record in self.data['plugins'])
+        self._lifecycle_bindings = tuple(self._lifecycle_binding(record) for record in self.data['plugins'])
         self._plugin_bindings = {}
         self._bindings_lock = RLock()
         self._source_namespaces = {}
@@ -58,7 +63,8 @@ class PythonBundle:
         binding = dict(record['binding'])
         binding.update(path=self.path / binding['path'], load_root=self.path / binding['load_root'],
             members=tuple(binding['export'].split('.')))
-        return self._descriptor(record['descriptor']), binding, self._path(record['source']), record['source_line']
+        descriptor = resolve_node_type(self._descriptor(record['descriptor']), self._node_types)
+        return descriptor, binding, self._path(record['source']), record['source_line']
 
     def _plugin_source(self, record):
         source = dict(record['source'])
@@ -90,111 +96,86 @@ class PythonBundle:
             registry.register(descriptor,loader=resolve,source=source,source_line=line)
         return registry
 
-    def _plugins(self, _owned=None):
-        result = PluginRegistry()
-        created = [] if _owned is None else _owned
-        try:
-            for descriptor, source, record in self._plugin_records:
-                factory = self._bindings(source).get(('plugin',descriptor.id))
-                if factory is None:
-                    locator = descriptor.implementations[0].source
-                    module = source_namespace(source[0], namespaces=self._source_namespaces, source_roots=self.roots).load(self.path / record['factory_path'])
-                    factory = module
-                    for part in locator.export.split('.'):
-                        factory = getattr(factory,part)
-                from vibeflow.core.descriptors.json_values import freeze_mapping
-                context = freeze_mapping({'config':record['config'],
-                    'workflow_id':str(self.path / self.data['config_path']),
-                    'config_path':str(self.path / self.data['config_path'])}, field_name='plugin.context')
-                create_lifecycle_plugin(result,descriptor,factory,context,owned_instances=created,
-                    source=descriptor.implementations[0].source.ref,
-                    class_name=descriptor.implementations[0].source.export or '',
-                    config_keys=tuple(record['config']),rulesets=descriptor.rulesets)
-        except BaseException as error:
-            from vibeflow.targets.python.project.plugins import dispose_instances
-            if _owned is None:
-                dispose_instances(created, primary=error)
-            raise
-        return result
+    def _lifecycle_binding(self, record):
+        descriptor = self._descriptor(record['descriptor'])
+        source = self._plugin_source(record['plugin'])
+        return LifecycleBinding(descriptor, partial(self._resolve_runtime_factory, descriptor, source, record),
+                                record['config'])
 
-    def _blocks(self, plan, block_id):
-        from vibeflow.targets.python.runtime.block_compiler import bind_compiled_block
-        return tuple(bind_compiled_block(plan, kind=item['kind'], name=item['name'],
-            entry=plan.order[0] if item['kind'] == 'graph' else item['entry'],
-            exits=tuple(n for n in item['exits'] if n in plan.frames),
-            nodes=tuple(n for n in item['nodes'] if n in plan.frames), path=tuple(item['path']))
-            for item in self.data['blocks'].get(block_id, ()) if item['kind'] == 'graph' or item['entry'] in plan.frames)
+    def _resolve_runtime_factory(self, descriptor, source, record):
+        factory = self._bindings(source).get(('plugin', descriptor.id))
+        if factory is not None:
+            return factory
+        locator = descriptor.implementations[0].source
+        module = source_namespace(source[0], namespaces=self._source_namespaces, source_roots=self.roots)
+        factory = module.load(self.path / record['factory_path'])
+        for part in locator.export.split('.'):
+            factory = getattr(factory, part)
+        return factory
 
     def create_runtime(self, *, runtime_options=None, workflow_session=None, run_dir=None,
                        node_config_overrides=None, global_config=None, delegate_cli=False, entry=None, workflow_instance_id=None):
         from vibeflow.targets.python.runtime.engine import PipelineRuntime
+        from vibeflow.tooling.application.python.execution import _checked_runtime_binding
+        from vibeflow.tooling.application.python.project.lifecycle import checked_runtime_plugins
+
         effective = self.effective_options(runtime_options)
+        run_dir = Path(run_dir) if run_dir is not None else Path("runs") / "vibeflow"
         registry = self._registry()
-        prepared = self.prepared
+        prepared = select_python_entry(self.prepared, entry)
         if node_config_overrides or global_config is not None:
             prepared = self._bind_config(prepared, registry, node_config_overrides, global_config)
-        def bind(instances, plugins=None):
-            return bind_python_workflow(prepared, registry=registry, runtime_options=effective,
-                plugin_registry=plugins, instantiate=instances, block_loader=self._blocks,
-                entry=entry,
-                source_hash_for_path=lambda path:self.metadata['files'][path.relative_to(self.path).as_posix()])
-        with source_paths(self.roots):
-            plan = bind(False)
-            runtime = PipelineRuntime(plan.graph, registry=registry,
-                run_dir=run_dir, runtime_options=effective, workflow_session=workflow_session,
-                workflow_instance_id=workflow_instance_id,
-                delegate_cli=delegate_cli, _execution_plan=plan)
-        from vibeflow.tooling.application.python.execution import (_checked_runtime_binding)
-        runtime._runtime_plugin_descriptors = tuple(item[0] for item in self._plugin_records)
-        runtime._runtime_plan_factory = lambda plugins: _checked_runtime_binding(
-            lambda: bind(True, plugins), health=self.health, run_dir=runtime._run_dir)
-        from vibeflow.tooling.application.python.project.lifecycle import checked_runtime_plugins
-        runtime._runtime_plugin_factory = lambda: checked_runtime_plugins(
-            self._plugins, config_path=self.path / self.data['config_path'],
-            effective_policy=self.data['health']['effective_policy'], run_dir=runtime._run_dir)
-        from vibeflow.targets.python.project.plugins import create_plugins_async
-        runtime._runtime_plugin_factory_async = lambda: create_plugins_async(lambda owned: checked_runtime_plugins(
-            lambda: self._plugins(_owned=owned), config_path=self.path / self.data['config_path'],
-            effective_policy=self.data['health']['effective_policy'], run_dir=runtime._run_dir))
-        runtime._bundle_source_roots = self.roots
-        return runtime
+        plan = bind_python_workflow(
+            prepared, root_block_trace_available=self._root_block_trace_available,
+            source_hash_for_path=lambda path: self.metadata['files'][path.relative_to(self.path).as_posix()],
+        )
+        config_path = self.path / self.data['config_path']
+
+        def create_plugins(owned):
+            return checked_runtime_plugins(
+                lambda: instantiate_lifecycle(self._lifecycle_bindings, workflow_id=str(config_path),
+                                              config_path=config_path, owned=owned),
+                config_path=config_path, effective_policy=self.data['health']['effective_policy'], run_dir=run_dir,
+            )
+
+        resources = RuntimeResources(
+            self.roots, tuple(item.descriptor for item in self._lifecycle_bindings), create_plugins,
+            lambda action: _checked_runtime_binding(action, health=self.health, run_dir=run_dir),
+        )
+        return PipelineRuntime(
+            plan.graph, registry=registry, run_dir=run_dir, runtime_options=effective,
+            workflow_session=workflow_session, workflow_instance_id=workflow_instance_id,
+            delegate_cli=delegate_cli, _execution_plan=plan, _resources=resources,
+        )
 
     def _bind_config(self, prepared, registry, overrides, global_config):
-        from vibeflow.core.graph_calls import graph_call_subjects
-        from vibeflow.core.config.concurrency import business_config, dispatch_limit
-        from vibeflow.core.config.scope import ConfigScope, normalize_config_scope, scoped_node_params
+        from vibeflow.core.config.binding import bind_graph_config
+        from vibeflow.core.config.scope import ConfigBindingError, ConfigScope, normalize_node_config_overrides
+        from vibeflow.targets.python.project.registry import NodeRegistryError
         from vibeflow.block_compiler.compiler import _block_id
         from vibeflow.block_compiler.model import freeze_json_object
-        root = prepared.graphs[prepared.workflow.entry_block]
-        blocks = {block.id:block for block in prepared.workflow.blocks}
-        globals_by_block = dict(prepared.globals)
-        overrides_by_block = dict(prepared.overrides)
-        for subject in graph_call_subjects(root, global_config=global_config if global_config is not None else ConfigScope(values=prepared.globals[prepared.workflow.entry_block]), node_config_overrides=overrides):
-            key = _block_id(subject.call_path)
-            if subject.declaration_only or key not in blocks:
-                continue
-            block = blocks[key]
-            scope = normalize_config_scope(subject.global_config)
-            globals_by_block[key] = scope.values
-            overrides_by_block[key] = subject.overrides
-            specs = {node.id:node for node in subject.graph.nodes}
+        root_id = prepared.workflow.entry_block
+        root = prepared.graph
+        scope = global_config if global_config is not None else ConfigScope(values=prepared.globals[root_id])
+        available = set(registry.available())
+        try:
+            overrides = normalize_node_config_overrides(overrides or {})
+            config = bind_graph_config(root, lambda key: registry.descriptor(key) if key in available else None,
+                global_config=scope, node_config_overrides=overrides, path_graph=self.prepared.graph)
+        except ConfigBindingError as error:
+            raise NodeRegistryError(str(error)) from error
+        if config.findings:
+            raise NodeRegistryError(config.findings[0].message, findings=config.findings)
+        globals_by_block = {_block_id(path): values for path, values in config.scopes.items()}
+        blocks = []
+        for block in prepared.workflow.blocks:
             calls = []
             for call in block.nodes:
-                spec = specs[call.id]
-                if (call.is_loop or call.is_nodeset) and call.status != 'planned':
-                    config = {**spec.params, **subject.overrides.get(call.id, {})}
-                    calls.append(replace(call, max_concurrency=dispatch_limit(config)))
-                    continue
-                if call.status == 'planned':
-                    params = {**spec.params, **subject.overrides.get(call.id, {})}
-                else:
-                    config = registry.get_config_spec(call.definition_id)
-                    params = scoped_node_params(spec.params,scope,declared_keys=set(config.schema))
-                    params = registry.merge_config(call.definition_id,{**params,**subject.overrides.get(call.id,{})})
-                calls.append(replace(call, params=freeze_json_object(business_config(params)),
-                    max_concurrency=dispatch_limit(params)))
-            blocks[key] = replace(block,nodes=tuple(calls))
-        return replace(prepared,workflow=replace(prepared.workflow,blocks=tuple(blocks.values())),globals=globals_by_block,overrides=overrides_by_block)
+                bound = config.calls[(*block.path, call.id)]
+                calls.append(replace(call, params=freeze_json_object(bound.params), max_concurrency=bound.max_concurrency,
+                    workflow_operations=freeze_json_object(bound.operation_facts())))
+            blocks.append(replace(block, nodes=tuple(calls)))
+        return replace(prepared, workflow=replace(prepared.workflow, blocks=tuple(blocks)), globals=globals_by_block)
 
     def effective_options(self, overrides=None):
         from vibeflow.targets.python.runtime.options import merge_runtime_options
@@ -213,63 +194,59 @@ class PythonBundle:
         findings = tuple(HealthFinding(**item) for item in deepcopy(stored))
         return apply_delegate_cli_findings(health, findings)
 
-    def run(self, initial=None, *, runtime_options=None, workflow_session=None, run_root=None, run_id=None,
-            delegate_cli=False, node_config_overrides=None, global_config=None, _prepared_run_dir=None, entry=None, signal=None, workflow_instance_id=None):
-        from vibeflow.tooling.application.python.run_directory import prepare_run_dir as _prepare_run_dir
-        from vibeflow.tooling.application.python.execution import (CheckedRunResult, _new_run_id, _write_json, _summarize_run_result, _ensure_trace_files)
+    @contextmanager
+    def _checked_invocation(self, initial, *, run_root, run_id, prepared_run_dir, runtime_options, entry, delegate_cli,
+                            **runtime_arguments):
         from vibeflow.targets.python.runtime.observation import observe_run
-        actual_id = _new_run_id() if run_id is None else run_id
-        directory = _prepared_run_dir or _prepare_run_dir(run_root, actual_id)
-        effective = self.effective_options(runtime_options)
-        with observe_run(directory, effective):
-            health = self._run_health(entry=entry, delegate_cli=delegate_cli)
-            _write_json(directory / 'health_report.json', health.to_dict())
-            _write_json(directory / 'effective_policy.json', health.effective_policy)
-            if health.status in {'FAIL','ERROR'}:
-                from vibeflow.tooling.application.python.execution import (CheckedRunError)
-                raise CheckedRunError('bundle run refused: invalid delegated CLI contract', CheckedRunResult(actual_id,directory,health))
-            from vibeflow.targets.python.runtime.summaries import summarize_mapping
-            _write_json(directory / 'input_summary.json', summarize_mapping(dict(initial or {})))
-            runtime = self.create_runtime(runtime_options=effective, workflow_session=workflow_session,
-                workflow_instance_id=workflow_instance_id,
-                run_dir=directory, delegate_cli=delegate_cli,
-                node_config_overrides=node_config_overrides, global_config=global_config, entry=entry)
-            unsubscribe = signal.subscribe(runtime.request_stop) if signal is not None else lambda: None
-            try:
-                context = runtime.run(initial)
-            finally:
-                unsubscribe()
-                _ensure_trace_files(directory)
-            _write_json(directory / 'output_summary.json', _summarize_run_result(context))
-            from .execution import checked_result
-            return checked_result(actual_id,directory,health,context,runtime.graph)
+        from vibeflow.targets.python.runtime.summaries import summarize_mapping
+        from vibeflow.tooling.application.python.run_directory import prepare_run_dir
+        from .execution import CheckedRunError, CheckedRunResult, _ensure_trace_files, _new_run_id, _write_json
 
-    async def run_async(self, initial=None, *, runtime_options=None, workflow_session=None, run_root=None, run_id=None, delegate_cli=False, node_config_overrides=None, global_config=None, _prepared_run_dir=None, entry=None, signal=None, workflow_instance_id=None):
-        from vibeflow.tooling.application.python.run_directory import prepare_run_dir as _prepare_run_dir
-        from vibeflow.tooling.application.python.execution import CheckedRunResult, _new_run_id, _write_json, _summarize_run_result, _ensure_trace_files
-        from vibeflow.targets.python.runtime.observation import observe_run
         actual_id = _new_run_id() if run_id is None else run_id
-        directory = _prepared_run_dir or _prepare_run_dir(run_root, actual_id)
+        directory = prepared_run_dir or prepare_run_dir(run_root, actual_id)
         effective = self.effective_options(runtime_options)
         with observe_run(directory, effective):
             health = self._run_health(entry=entry, delegate_cli=delegate_cli)
             _write_json(directory / 'health_report.json', health.to_dict())
             _write_json(directory / 'effective_policy.json', health.effective_policy)
             if health.status in {'FAIL', 'ERROR'}:
-                from vibeflow.tooling.application.python.execution import CheckedRunError
-                raise CheckedRunError('bundle run refused: invalid delegated CLI contract', CheckedRunResult(actual_id, directory, health))
-            from vibeflow.targets.python.runtime.summaries import summarize_mapping
+                raise CheckedRunError('bundle run refused: invalid delegated CLI contract',
+                                      CheckedRunResult(actual_id, directory, health))
             _write_json(directory / 'input_summary.json', summarize_mapping(dict(initial or {})))
-            runtime = self.create_runtime(runtime_options=effective, workflow_session=workflow_session, workflow_instance_id=workflow_instance_id, run_dir=directory, delegate_cli=delegate_cli, node_config_overrides=node_config_overrides, global_config=global_config, entry=entry)
-            unsubscribe = signal.subscribe(runtime.request_stop) if signal is not None else lambda: None
+            runtime = self.create_runtime(runtime_options=effective, run_dir=directory, entry=entry,
+                                          delegate_cli=delegate_cli, **runtime_arguments)
             try:
-                context = await runtime.run_async(initial)
+                yield runtime, actual_id, directory, health
             finally:
-                unsubscribe()
                 _ensure_trace_files(directory)
-            _write_json(directory / 'output_summary.json', _summarize_run_result(context))
-            from .execution import checked_result
-            return checked_result(actual_id, directory, health, context, runtime.graph)
+
+    def run(self, initial=None, *, runtime_options=None, workflow_session=None, run_root=None, run_id=None,
+            delegate_cli=False, node_config_overrides=None, global_config=None, _prepared_run_dir=None, entry=None,
+            signal=None, workflow_instance_id=None):
+        from .execution import checked_result
+
+        with self._checked_invocation(
+            initial, runtime_options=runtime_options, workflow_session=workflow_session, run_root=run_root,
+            run_id=run_id, delegate_cli=delegate_cli, node_config_overrides=node_config_overrides,
+            global_config=global_config, prepared_run_dir=_prepared_run_dir, entry=entry,
+            workflow_instance_id=workflow_instance_id,
+        ) as (runtime, actual_id, directory, health):
+            context = runtime.run(initial, signal=signal)
+            return checked_result(actual_id, directory, health, context, runtime.output_specs)
+
+    async def run_async(self, initial=None, *, runtime_options=None, workflow_session=None, run_root=None, run_id=None,
+                        delegate_cli=False, node_config_overrides=None, global_config=None, _prepared_run_dir=None, entry=None,
+                        signal=None, workflow_instance_id=None):
+        from .execution import checked_result
+
+        with self._checked_invocation(
+            initial, runtime_options=runtime_options, workflow_session=workflow_session, run_root=run_root,
+            run_id=run_id, delegate_cli=delegate_cli, node_config_overrides=node_config_overrides,
+            global_config=global_config, prepared_run_dir=_prepared_run_dir, entry=entry,
+            workflow_instance_id=workflow_instance_id,
+        ) as (runtime, actual_id, directory, health):
+            context = await runtime.run_async(initial, signal=signal)
+            return checked_result(actual_id, directory, health, context, runtime.output_specs)
 
     @property
     def health(self):

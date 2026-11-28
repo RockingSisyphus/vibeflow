@@ -1,8 +1,6 @@
 """Runtime inbox facts: initial input eligibility, transfers and bypass payloads."""
-from typing import Mapping
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.flow import STATUS_PLANNED
-from vibeflow.core.constants import FLOW_KIND_TERMINAL
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _provider_source_details
 
 def append_runtime_requirement_findings(
@@ -11,8 +9,8 @@ def append_runtime_requirement_findings(
     nodes_by_name,
     state,
     *,
+    initial,
     owner: str,
-    runtime_flow_kinds: Mapping[str, str] | None = None,
 ) -> None:
     """Report required envelopes that the runtime can never place in a node inbox.
 
@@ -22,26 +20,17 @@ def append_runtime_requirement_findings(
     an initial-input node.
     """
 
-    schedule_edges = tuple(compiled.resolved_schedule_edges)
-    transfer_edges = tuple(compiled.resolved_transfer_edges)
+    schedule_edges = tuple(compiled.schedule_edges)
+    transfer_edges = tuple(compiled.transfer_edges)
     schedule_incoming = _edges_by_target(schedule_edges, nodes_by_name)
     transfer_incoming = _edges_by_target(transfer_edges, nodes_by_name)
     input_types = {item.type for item in graph.inputs}
     candidate_providers = _candidate_providers_by_type(nodes_by_name)
-    flow_kinds = _runtime_flow_kinds(
-        getattr(compiled, "flow_kinds", {}),
-        runtime_flow_kinds,
-    )
 
     for node in graph.nodes:
         if node.status == STATUS_PLANNED:
             continue
-        accepts_initial = _runtime_accepts_initial_input(
-            node.id,
-            nodes_by_name,
-            schedule_incoming,
-            flow_kinds,
-        )
+        accepts_initial = node.id in initial
         incoming = transfer_incoming.get(node.id, ())
         source_details = _provider_source_details(
             [nodes_by_name[edge.source] for edge in incoming if edge.source in nodes_by_name]
@@ -87,7 +76,9 @@ def append_runtime_requirement_findings(
 
 
 def append_data_bypass_payload_findings(compiled, nodes_by_name, state, *, owner: str) -> None:
-    for edge in getattr(compiled, "data_bypass_edges", ()):
+    for edge in compiled.transfer_edges:
+        if edge.schedule:
+            continue
         source = nodes_by_name.get(edge.source)
         target = nodes_by_name.get(edge.target)
         if source is None or target is None:
@@ -136,30 +127,6 @@ def _edges_by_target(edges, nodes_by_name) -> dict[str, list[object]]:
     return incoming
 
 
-def _runtime_accepts_initial_input(node_name: str, nodes_by_name, schedule_incoming, flow_kinds) -> bool:
-    node = nodes_by_name[node_name]
-    if not node.requires:
-        return False
-    incoming = schedule_incoming.get(node_name, ())
-    if not incoming:
-        return True
-    return any(
-        _is_empty_runtime_start(edge.source, nodes_by_name, schedule_incoming, flow_kinds)
-        for edge in incoming
-    )
-
-
-def _is_empty_runtime_start(node_name: str, nodes_by_name, schedule_incoming, flow_kinds) -> bool:
-    source = nodes_by_name.get(node_name)
-    return bool(
-        source is not None
-        and flow_kinds.get(node_name) == FLOW_KIND_TERMINAL
-        and not schedule_incoming.get(node_name)
-        and not source.requires
-        and not source.provides
-    )
-
-
 def _candidate_providers_by_type(nodes_by_name) -> dict[str, list[dict[str, str]]]:
     candidates: dict[str, list[dict[str, str]]] = {}
     for node in nodes_by_name.values():
@@ -168,27 +135,9 @@ def _candidate_providers_by_type(nodes_by_name) -> dict[str, list[dict[str, str]
     return {key: sorted(values, key=lambda item: (item["node"], item["key"])) for key, values in candidates.items()}
 
 
-def _runtime_flow_kinds(
-    compiled_flow_kinds,
-    supplied_flow_kinds: Mapping[str, str] | None,
-) -> dict[str, str]:
-    kinds = {str(name): str(value) for name, value in dict(compiled_flow_kinds or {}).items() if value}
-    for name, flow_kind in dict(supplied_flow_kinds or {}).items():
-        if flow_kind and str(name) not in kinds:
-            kinds[str(name)] = str(flow_kind)
-    return kinds
-
-
 def _edge_details(edge) -> dict[str, object]:
     return {
         "from": str(getattr(edge, "source", "")),
         "to": str(getattr(edge, "target", "")),
         "when": str(getattr(edge, "when", "")),
     }
-
-
-def initial_input_nodes(graph, compiled, runtime_flow_kinds=None) -> set[str]:
-    nodes = {node.id: node for node in graph.nodes}
-    incoming = _edges_by_target(compiled.resolved_schedule_edges, nodes)
-    kinds = _runtime_flow_kinds(compiled.flow_kinds, runtime_flow_kinds)
-    return {name for name in nodes if _runtime_accepts_initial_input(name, nodes, incoming, kinds)}

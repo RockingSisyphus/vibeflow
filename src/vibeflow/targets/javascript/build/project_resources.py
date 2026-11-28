@@ -14,9 +14,8 @@ from vibeflow.targets.javascript.frontend.schema import (
     PortableSchemaError,
     validate_portable_json_schema,
 )
-from vibeflow.core.descriptors import BaseLibCatalog, BaseLibDescriptor, DescriptorCatalogs, ImplementationDescriptor, NodeDescriptor
+from vibeflow.core.descriptors import DescriptorCatalogs, ImplementationDescriptor
 from vibeflow.core.descriptors.source_bundle import implementation_sources, source_resources
-from vibeflow.core.flow import GraphConfig
 
 
 def bind_base_libs(identifiers, *, catalog, target, project_root):
@@ -35,21 +34,6 @@ def bind_base_libs(identifiers, *, catalog, target, project_root):
 
 
 
-
-
-def used_schema_types(
-    graph: GraphConfig,
-    nodes: Mapping[str, NodeDescriptor],
-) -> set[str]:
-    used = {item.type for item in graph.inputs}
-    used.update(item.type for item in graph.outputs)
-    for descriptor in nodes.values():
-        used.update(item.type for item in descriptor.contract.requires)
-        used.update(item.type for item in descriptor.contract.provides)
-    for entry in graph.entries.values():
-        used.update(item.type for item in entry.inputs or ())
-        used.update(item.type for item in entry.outputs or ())
-    return used
 
 
 def schemas_for_types(
@@ -101,7 +85,6 @@ def source_import_facts(*, resource_use, catalogs: DescriptorCatalogs, project_r
         kind: str,
         resource_id: str,
         default_export: str,
-        flow_kind: str = "",
     ) -> None:
         if implementation.language not in {"javascript", "typescript"}:
             return
@@ -119,7 +102,7 @@ def source_import_facts(*, resource_use, catalogs: DescriptorCatalogs, project_r
                 allowed_roots=catalogs.source_roots)
             owner = {"path":str(source), "kind":kind, "id":resource_id,
                      "export":(locator.export or default_export) if role == "entry" else "",
-                     "role":role, "flowKind":flow_kind, "completion":getattr(implementation,"completion","immediate")}
+                     "role":role, "completion":getattr(implementation,"completion","immediate")}
             group = {"node":"nodes", "base_lib":"base_libs", "plugin":"plugins", "rule":"rules"}.get(kind)
             origin = catalogs.origins.get((group,resource_id))
             package_id = origin.owner.plugin_id if origin else resource_id if kind == "plugin_declaration" else ""
@@ -150,7 +133,6 @@ def source_import_facts(*, resource_use, catalogs: DescriptorCatalogs, project_r
                 kind="node",
                 resource_id=descriptor.id,
                 default_export="run",
-                flow_kind=descriptor.flow_kind,
             )
     for descriptor in selected_base_libs:
         allowed_external.update(descriptor.external_packages)
@@ -254,5 +236,4 @@ __all__ = [
     "driver_import_policy",
     "schemas_for_types",
     "source_import_facts",
-    "used_schema_types",
 ]

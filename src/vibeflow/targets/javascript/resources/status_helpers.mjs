@@ -108,12 +108,12 @@ function __vfObservedOptions(options, observer) {
           __vfKernelLog: event => observer.kernel(event), __vfStatusStopping: () => observer.stopping()};
 }
 
-function __vfObserveSync(invoke, inputs, options) {
+function* observedWorkflow(invoke, inputs, options) {
   if (options !== undefined && (!options || typeof options !== "object" || Array.isArray(options))) return invoke(inputs, options);
   const observer = __vfObservation(options);
   try {
     observer.start();
-    const outputs = observer.run(() => invoke(inputs, __vfObservedOptions(options, observer)));
+    const outputs = yield observer.run(() => invoke(inputs, __vfObservedOptions(options, observer)));
     observer.finish(null);
     return outputs;
   } catch (error) {
@@ -122,16 +122,10 @@ function __vfObserveSync(invoke, inputs, options) {
   }
 }
 
-async function __vfObserveAsync(invoke, inputs, options) {
-  if (options !== undefined && (!options || typeof options !== "object" || Array.isArray(options))) return invoke(inputs, options);
-  const observer = __vfObservation(options);
-  try {
-    observer.start();
-    const outputs = await observer.run(() => invoke(inputs, __vfObservedOptions(options, observer)));
-    observer.finish(null);
-    return outputs;
-  } catch (error) {
-    try { observer.finish(error); } catch { /* Preserve the execution failure. */ }
-    throw error;
-  }
+function __vfObserveSync(invoke, inputs, options) {
+  return runLifecycleSync(observedWorkflow(invoke, inputs, options));
+}
+
+function __vfObserveAsync(invoke, inputs, options) {
+  return runLifecycleAsync(observedWorkflow(invoke, inputs, options));
 }

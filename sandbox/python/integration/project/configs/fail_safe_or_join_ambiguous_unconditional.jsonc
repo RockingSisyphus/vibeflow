@@ -10,16 +10,20 @@
       {
         "display_name": "Unconditional Value",
         "description": "Always provides value.in before the conditional provider has been selected.",
-        "value": 3,
         "id": "left_value",
-        "definition_id": "semantic.left_value"
+        "definition_id": "semantic.left_value",
+        "config": {
+          "value": 3
+        }
       },
       {
         "display_name": "Conditional Value",
         "description": "Also provides value.in but only through a conditional incoming edge.",
-        "value": 9,
         "id": "alt_value",
-        "definition_id": "semantic.conditional_value"
+        "definition_id": "semantic.conditional_value",
+        "config": {
+          "value": 9
+        }
       },
       {
         "display_name": "Ambiguous Join",

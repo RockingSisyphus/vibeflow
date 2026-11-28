@@ -13,7 +13,7 @@ def project(root,language,toolchain):
     register(app,language)
     if language=="python":
         write(app / "nodes/task.py",'''from vibeflow.targets.python.sdk import node
-@node(id="example.task",node_type="vibeflow.node",rulesets=[],contract={})
+@node(id="example.task",node_type="vibeflow.type.process",rulesets=[],contract={})
 class Task:
     def run_pure(self, inputs, params):
         return {}
@@ -22,7 +22,7 @@ class Task:
         write(app / "package.json",{"type":"module","private":True})
         (app / "node_modules").symlink_to(toolchain / "node_modules",target_is_directory=True)
         write(app / "nodes/task.ts",'''import {defineNode} from "@vibeflow/plugin";
-export const task=defineNode({id:"example.task",node_type:"vibeflow.node",rulesets:[],contract:{},run(){return {};}});
+export const task=defineNode({id:"example.task",node_type:"vibeflow.type.process",rulesets:[],contract:{},run(){return {};}});
 ''')
     config=write(app / "workflow.jsonc",{"rulesets":[],"pipeline":{"nodes":[{
         "id":"task","definition_id":"example.task","display_name":"Task","description":"Check real user source"}]}})
@@ -134,7 +134,7 @@ def test_registered_node_limits_are_real_source_diagnostics(tmp_path,toolchain,l
         selection=[{"rule_id":"vibeflow.maintainability","params":{"policy":policy}}]
         if language=="python":
             source=write(app / "nodes/task.py",'''from vibeflow.targets.python.sdk import node
-@node(id="example.task",node_type="vibeflow.node",rulesets='''+repr(selection)+''',contract='''+repr(contract)+''')
+@node(id="example.task",node_type="vibeflow.type.process",rulesets='''+repr(selection)+''',contract='''+repr(contract)+''')
 class Task:
     def run_pure(self, inputs, params):
         return self.first(params['a'])
@@ -154,7 +154,7 @@ function first(value) {
   return second(0);
 }
 function second(value) { return {}; }
-export const task=defineNode({id:"example.task",node_type:"vibeflow.node",rulesets:'''+json.dumps(selection)+''',contract:'''+json.dumps(contract)+''',run});
+export const task=defineNode({id:"example.task",node_type:"vibeflow.type.process",rulesets:'''+json.dumps(selection)+''',contract:'''+json.dumps(contract)+''',run});
 ''')
         if language=="javascript" and binding!="shorthand":
             text=source.read_text(encoding="utf-8")
@@ -273,14 +273,14 @@ def test_python_node_relations_reject_direct_calls_but_allow_ordinary_helpers(tm
         "id":"caller","definition_id":"example.caller","display_name":"Caller","description":"Use workflow relations"}]}})
     for denied in (False,True,False):
         source=write(app / "nodes/tasks.py",'''from vibeflow.targets.python.sdk import node
-@node(id="example.other",node_type="vibeflow.node",rulesets=[],contract={})
+@node(id="example.other",node_type="vibeflow.type.process",rulesets=[],contract={})
 class Other:
     def run_pure(self, inputs, params):
         return {}
 class Ordinary:
     def run_pure(self, inputs, params):
         return {}
-@node(id="example.caller",node_type="vibeflow.node",rulesets=["vibeflow.process"],contract={})
+@node(id="example.caller",node_type="vibeflow.type.process",rulesets=["vibeflow.process"],contract={})
 class Caller:
     def run_pure(self, inputs, params):
         return '''+('Other' if denied else 'Ordinary')+'''().run_pure(inputs,params)

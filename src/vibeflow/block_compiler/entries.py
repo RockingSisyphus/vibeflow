@@ -4,20 +4,25 @@ from dataclasses import replace
 from vibeflow.core.workflows.entries import choose_entry
 
 
+def project_block_entry(root, selected):
+    active = set(selected.nodes)
+    nodes = tuple(node for node in root.nodes if node.id in active)
+    routes = tuple(route for route in root.routes if route.source in active and route.target in active)
+    inputs, outputs = selected.contract(root)
+    return replace(root, nodes=nodes, routes=routes, order=selected.nodes,
+        entries=(selected.start,), exits=tuple(n for n in root.exits if n in active),
+        inputs=inputs, outputs=outputs,
+        contains_global_state=any(n.contains_global_state for n in nodes))
+
+
 def select_workflow_entry(plan, entry=None):
     declarations = {item.name: item for item in plan.named_entries}
     name = choose_entry(declarations, plan.default_entry, entry)
     if name is None:
         return plan
     selected = declarations[name]
-    active = set(selected.nodes)
-    root = plan.block(plan.entry_block)
-    nodes = tuple(node for node in root.nodes if node.id in active)
-    routes = tuple(route for route in root.routes if route.source in active and route.target in active)
-    projected = replace(root, nodes=nodes, routes=routes, order=selected.nodes,
-        entries=(selected.start,), exits=tuple(n for n in root.exits if n in active),
-        inputs=selected.inputs, outputs=selected.outputs,
-        contains_global_state=any(n.contains_global_state for n in nodes))
+    root = plan.root_block
+    projected = project_block_entry(root, selected)
     included = {root.id: projected}
 
     def collect(block):
@@ -29,5 +34,4 @@ def select_workflow_entry(plan, entry=None):
 
     collect(projected)
     return replace(plan, blocks=tuple(included[b.id] for b in plan.blocks if b.id in included),
-        inputs=selected.inputs, outputs=selected.outputs, selected_entry=name,
-        contains_global_state=projected.contains_global_state)
+        named_entries=(), default_entry="", selected_entry=name)

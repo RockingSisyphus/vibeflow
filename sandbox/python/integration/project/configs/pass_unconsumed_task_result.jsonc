@@ -21,14 +21,18 @@
         "definition_id": "sandbox.constant",
         "display_name": "seed",
         "description": "Ordinary graph result visibility example",
-        "value": 4
+        "config": {
+          "value": 4
+        }
       },
       {
         "id": "add",
         "definition_id": "sandbox.add",
         "display_name": "add",
         "description": "Ordinary graph result visibility example",
-        "delta": 5
+        "config": {
+          "delta": 5
+        }
       },
       {
         "id": "end",

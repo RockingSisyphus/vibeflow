@@ -154,7 +154,9 @@ class RunResult:
         yield from _iter_flat(self._data, prefix="")
 
 
-def parse_data_providers(value: Any, *, field: str) -> tuple[DataProvider, ...]:
+def parse_data_providers(value: Any, *, field: str, declaration: bool = False) -> tuple[DataProvider, ...]:
+    if declaration and not isinstance(value, list):
+        raise ValueError(f"{field} must be a list of provider objects")
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
@@ -164,7 +166,9 @@ def parse_data_providers(value: Any, *, field: str) -> tuple[DataProvider, ...]:
     return providers
 
 
-def parse_data_requirements(value: Any, *, field: str) -> tuple[DataRequirement, ...]:
+def parse_data_requirements(value: Any, *, field: str, declaration: bool = False) -> tuple[DataRequirement, ...]:
+    if declaration and not isinstance(value, list):
+        raise ValueError(f"{field} must be a list of requirement objects")
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):

@@ -5,7 +5,6 @@ from __future__ import annotations
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.flow import GraphConfig
 from vibeflow.core.nodeset_dependencies import (
-    NODESET_WIDTH_WARNING,
     analyze_nodeset_dependencies,
     nodeset_dependency_cycles,
     nodeset_depth_violations,
@@ -13,7 +12,7 @@ from vibeflow.core.nodeset_dependencies import (
 
 
 def _nodeset_quality_facts(
-    graph: GraphConfig, *, max_depth: int = 4, warn_width: int = NODESET_WIDTH_WARNING
+    graph: GraphConfig, *, max_depth: int, warn_width: int
 ) -> tuple[HealthFinding, ...]:
     """Measure width, recursion and nesting without choosing a command gate."""
 
@@ -64,11 +63,3 @@ def _nodeset_quality_facts(
             )
         )
     return tuple(findings)
-
-
-
-def nodeset_quality_findings(graph: GraphConfig, *, max_depth: int = 4, warn_width: int = NODESET_WIDTH_WARNING) -> tuple[HealthFinding, ...]:
-    return _nodeset_quality_facts(graph, max_depth=max_depth, warn_width=warn_width)
-
-
-__all__ = ["nodeset_quality_findings"]

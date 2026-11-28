@@ -45,7 +45,7 @@ def source_quality_policy(purity_policy=None):
 
 def project_rule_facts(plan,source_context,cache, *, handlers):
     from inspect import unwrap
-    from vibeflow.targets.python.rules.source_quality import source_quality_handlers
+    from vibeflow.targets.shared.rule_support.source_quality import source_quality_handlers
     native = tuple(source_quality_handlers().values())
     def needs_facts(invocation):
         handler = handlers.get(invocation.rule.handler or invocation.rule.id, handlers.get(invocation.rule.id))

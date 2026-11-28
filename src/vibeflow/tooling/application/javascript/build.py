@@ -10,37 +10,14 @@ from typing import Any, Callable, Mapping
 from vibeflow.targets.javascript.build.builder import BuildRequest, BuildResult, build_aot
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
 from vibeflow.targets.javascript.build.quality_source import javascript_quality_policy
-from vibeflow.targets.javascript.build.project_graph import (
-    PreparationState as _PreparationState,
-    prepare_graph as _prepare_graph,
-)
-from vibeflow.targets.javascript.quality.rules import JavascriptRuleReport, source_node_calls, run_javascript_rules, run_javascript_workflow_rules
-from vibeflow.targets.javascript.build.project_paths import (
-    javascript_options as _javascript_options,
-    safe_project_path as _safe_project_path,
-)
-from vibeflow.targets.javascript.build.project_resources import bind_base_libs as _bind_base_libs, source_import_facts, schemas_for_types as _schemas_for_types, used_schema_types as _used_schema_types
-from vibeflow.core import (
-    CompiledGraph,
-    CoreCompileRequest,
-    ImplementationFacts,
-    TargetFeatureSet,
-    compile_core,
-)
-from vibeflow.tooling.project.config_loader import load_workspace_config_document
-
-
+from vibeflow.targets.javascript.build.project_graph import bind_platform_calls, prepare_call_graph
+from vibeflow.targets.javascript.quality.rules import JavascriptRuleReport
+from vibeflow.targets.javascript.build.project_resources import bind_base_libs
+from vibeflow.core import CompiledGraph
 from vibeflow.core.descriptors import DescriptorCatalogs
-from vibeflow.targets.javascript.frontend.facts import (
-    JavascriptImplementationFactsError,
-    implementation_facts_from_catalog,
-    apply_call_effect_scopes,
-    validate_javascript_descriptor_catalogs,
-)
-from vibeflow.tooling.project.resources import prepare_workflow_catalogs
+from vibeflow.core.descriptors.resource_use import required_base_libs
 from vibeflow.core.flow import GraphConfig
-from vibeflow.tooling.project.graph_config import parse_graph_config
-from vibeflow.block_compiler import WorkflowPlan, compile_graph_plan
+from vibeflow.block_compiler import WorkflowPlan
 from vibeflow.targets.javascript.frontend.bindings import (
     JavascriptBindingPlan,
     JavascriptPluginBinding,
@@ -49,19 +26,14 @@ from vibeflow.targets.javascript.frontend.bindings import (
 from vibeflow.targets.javascript.frontend.plugin_descriptors import (
     JavascriptPluginBindingPlan,
     JavascriptPluginError,
-    parse_javascript_plugin_selection,
     resolve_javascript_plugins,
 )
 from vibeflow.targets.javascript.build.plugin_hooks import (
     JavascriptBuildPluginReport,
     JavascriptBuildPluginRunner,
 )
-from vibeflow.core.config.scope import (
-    ConfigScope,
-    normalize_config_scope,
-    normalize_node_config_overrides,
-)
-from vibeflow.tooling.project.workspace_loader import load_workspace_config
+from vibeflow.core.config.scope import ConfigScope
+from .source_checks import check_source_rules, check_workflow_rules, prepare_source_project, raise_on_errors
 from vibeflow.tooling.project.workspace_model import (
     WorkspaceConfig,
     WorkspaceRoot,
@@ -156,218 +128,66 @@ def prepare_project_build(
             "VF_AOT_TARGET",
             "target must be 'browser' or 'node'",
         )
-    workspace_path = Path(request.workspace).expanduser().resolve()
-    config_path = Path(request.config).expanduser().resolve()
-    workspace = load_workspace_config(workspace_path)
-    root = workspace.root_for_path(config_path)
-    if root is None:
-        raise ProjectBuildError(
-            "VF_AOT_CONFIG_ROOT",
-            f"config is not under a workspace root: {config_path}",
-        )
-    if root.project_target != "javascript":
-        raise ProjectBuildError(
-            "VF_AOT_PROJECT_TARGET",
-            "JavaScript AOT build requires project_target 'javascript'; "
-            f"root {root.id!r} declares {root.project_target!r}",
-        )
-    if not config_path.is_file():
-        raise ProjectBuildError(
-            "VF_AOT_CONFIG",
-            f"workflow config does not exist: {config_path}",
-        )
-
-    from vibeflow.tooling.project.preparation import ProjectPreparation
-    preparation = ProjectPreparation(workspace, root=root, workflow=config_path, node_command=request.node_command)
-    from vibeflow.tooling.project.config_schema import ConfigSchemaError
-    try:
-        prepared_resources = preparation.workflow_resources(config_path)
-    except ConfigSchemaError as exc:
-        raise ProjectBuildError(exc.code, str(exc), diagnostics=exc.diagnostics) from exc
-    catalogs = prepared_resources.catalogs
-    governance = preparation.review()
-    prepared_resources = preparation.workflow_resources(config_path)
-    governance_errors = tuple(item for item in governance.findings if item.severity == "error")
-    if governance_errors:
-        raise ProjectBuildError(governance_errors[0].rule_id, governance_errors[0].message,
-                                diagnostics=tuple(item.to_dict() for item in governance.findings))
-
-    try:
-        validate_javascript_descriptor_catalogs(catalogs)
-    except JavascriptImplementationFactsError as exc:
-        raise ProjectBuildError(exc.code, exc.message) from exc
-    node_catalog = catalogs.nodes
-    base_lib_catalog = catalogs.base_libs
-    implementation_facts = implementation_facts_from_catalog(
-        node_catalog,
-        target=request.target,
-    )
-    target_features = TargetFeatureSet(target=request.target)
-    javascript = _javascript_options(root)
-    package_root = _safe_project_path(
-        root.path,
-        javascript["package_root"],
-        subject="javascript.package_root",
-        require_directory=True,
-    )
-
-    document = prepared_resources.document
-    graph = prepared_resources.graph
+    project = prepare_source_project(request.workspace, request.config,
+        node_command=request.node_command, target_code="VF_AOT_PROJECT_TARGET")
+    workspace, root, catalogs = project.workspace, project.root, project.catalogs
+    config_path, package_root = project.config_path, project.package_root
+    javascript = project.options
+    resources = project.resources
+    document, graph = resources.document, resources.graph
     graph = _apply_before_compile_hooks(
         graph,
         catalogs=catalogs,
         hooks=before_compile_hooks,
     )
-    updated_review = preparation.review_graph(config_path, graph)
-    updated_errors = tuple(item for item in updated_review.findings if item.severity == "error")
-    if updated_errors:
-        raise ProjectBuildError(updated_errors[0].rule_id, updated_errors[0].message,
-                                diagnostics=tuple(item.to_dict() for item in updated_review.findings))
-    prepared_resources = preparation.workflow_resources(config_path)
+    raise_on_errors(project.preparation.review_graph(config_path, graph).findings)
+    prepared_resources = project.resources
     plugin_plan = _javascript_plugin_plan(
-        resource_use=prepared_resources.resource_use,
-        catalogs=catalogs,
+        project,
         target=request.target,
         entry_mode=graph.entry_mode,
-        project_root=root.path,
     )
-
-
-    rule_import_policy, _ = source_import_facts(resource_use=prepared_resources.resource_use, resource_inventory=prepared_resources.resource_inventory, catalogs=catalogs, project_root=root.path, allowed_external=set(javascript["external_packages"]), node_ids=frozenset(source_node_calls(graph)),  plugin_ids=frozenset(item.id for item in _active_plugin_bindings(plugin_plan)))
-    rule_report = run_javascript_rules(graph, catalogs, project_root=root.path, package_root=package_root, phase="static", target=request.target, import_policy=rule_import_policy, node_command=request.node_command,
-                                     quality_policy=javascript_quality_policy())
-    rule_errors = tuple(item for item in rule_report.findings if item.severity == "error")
-    if rule_errors:
-        first = rule_errors[0]
-        raise ProjectBuildError(first.rule_id, first.message, diagnostics=tuple(item.to_dict() for item in rule_report.findings))
-    rule_report = run_javascript_workflow_rules(graph, catalogs, compiled_by_path={}, node_report=rule_report, project_root=root.path, package_root=package_root, phase="import", target=request.target, node_command=request.node_command,
-        quality_policy=javascript_quality_policy())
-    rule_errors = tuple(item for item in rule_report.findings if item.severity == "error")
-    if rule_errors:
-        first = rule_errors[0]
-        raise ProjectBuildError(first.rule_id, first.message, diagnostics=tuple(item.to_dict() for item in rule_report.findings))
-    implementation_facts = implementation_facts_from_catalog(node_catalog, target=request.target, effect_policies=rule_report.policies)
+    quality_policy = javascript_quality_policy()
+    active_plugin_ids = frozenset(item.id for item in _active_plugin_bindings(plugin_plan))
+    rule_report = check_source_rules(project, graph, plugin_ids=active_plugin_ids,
+        quality_policy=quality_policy, target=request.target)
     plugin_report = JavascriptBuildPluginReport()
-    build_plugins = plugin_plan.compiler_plugins
-    if build_plugins:
+
+    def observe_root(authored, compile_root):
+        nonlocal plugin_report
         try:
             with JavascriptBuildPluginRunner(
-                plugin_plan,
-                package_root=package_root,
-                target=request.target,
-                workflow_id=request.workflow_id or config_path.stem,
-                node_command=request.node_command,
-                catalogs=catalogs,
+                plugin_plan, package_root=package_root, target=request.target,
+                workflow_id=request.workflow_id or config_path.stem, node_command=request.node_command, catalogs=catalogs,
             ) as plugin_runner:
-                plugin_runner.before_compile(graph)
-                compilation = _compile_core_compilation(
-                    graph,
-                    implementation_facts=implementation_facts,
-                    target_features=target_features,
-                    known_nodeset_types=set(graph.nodeset_types),
-                    owner="pipeline",
-                )
-                graph = compilation.workflow.graph
-                compiled = apply_call_effect_scopes(compilation.compiled_graph, graph, rule_report.call_effect_scopes)
-                plugin_runner.after_compile(graph, compiled)
+                plugin_runner.before_compile(authored)
+                effective, compiled = compile_root()
+                plugin_runner.after_compile(effective, compiled)
                 plugin_report = plugin_runner.report()
+                return effective, compiled
         except JavascriptPluginError as exc:
             raise ProjectBuildError(exc.code, str(exc), details=exc.details) from exc
-    else:
-        compilation = _compile_core_compilation(
-            graph,
-            implementation_facts=implementation_facts,
-            target_features=target_features,
-            known_nodeset_types=set(graph.nodeset_types),
-            owner="pipeline",
-        )
-        graph = compilation.workflow.graph
-        compiled = apply_call_effect_scopes(compilation.compiled_graph, graph, rule_report.call_effect_scopes)
-    compilation = replace(compilation, compiled_graph=compiled)
-    try:
-        top_overrides = normalize_node_config_overrides(
-            request.node_config_overrides or {}
-        )
-    except Exception as exc:
-        raise ProjectBuildError(
-            "VF_AOT_PARAMS",
-            str(exc),
-        ) from exc
-    raw_global = (
-        document.data.get("global_config", {})
-        if request.global_config is None
-        else request.global_config
-    )
-    global_scope = normalize_config_scope(raw_global)
-    state = _PreparationState(
-        target=request.target,
-        project_root=root.path,
-        catalog=node_catalog,
-        base_libs=base_lib_catalog,
-        compile_graph=lambda child_graph, known_nodeset_types, owner: _compile_core_graph(
-            child_graph,
-            implementation_facts=implementation_facts,
-            target_features=target_features,
-            known_nodeset_types=known_nodeset_types,
-            owner=owner,
-        ),
-        compiled_by_path={},
-        params_by_path={},
-        source_by_definition={},
-        implementations={},
-        used_nodes={},
-        used_types=set(),
-        call_effect_scopes=rule_report.call_effect_scopes,
-    )
-    _prepare_graph(
-        graph,
-        compiled,
-        state=state,
-        path=(),
-        overrides=top_overrides,
-        global_scope=global_scope,
-        active_nodesets=(),
-    )
 
-    from vibeflow.core.rules.planning import graph_rule_subjects
-    declarations = {subject.definition.type_key: subject.graph
-        for subject in graph_rule_subjects(graph) if subject.declaration_only}
-    compiled_declarations = {key: state.compile_graph(child, set(child.nodeset_types), "nodeset:" + key)
-        for key, child in declarations.items()}
-    rule_report = run_javascript_workflow_rules(graph, catalogs, compiled_by_path={(): compiled, **state.compiled_by_path}, node_report=rule_report, project_root=root.path, package_root=package_root, target=request.target, node_command=request.node_command,
-        compiled_nodeset_types=compiled_declarations, quality_policy=javascript_quality_policy(),
-        global_config=raw_global, effective_params=state.params_by_path)
-    workflow_errors = tuple(item for item in rule_report.findings if item.severity == "error")
-    if workflow_errors:
-        first = workflow_errors[0]
-        raise ProjectBuildError(first.rule_id, first.message, diagnostics=tuple(item.to_dict() for item in rule_report.findings))
-    from vibeflow.core.descriptors.resource_use import required_base_libs
-    library_ids = required_base_libs(catalogs, node_ids=state.used_nodes,
-        plugin_ids=frozenset(item.id for item in _active_plugin_bindings(plugin_plan)))
-    base_lib_order, base_lib_implementations = _bind_base_libs(
+    raw_global = document.data.get("global_config", {}) if request.global_config is None else request.global_config
+    calls = prepare_call_graph(
+        graph, catalogs, target=request.target, global_config=raw_global, node_config_overrides=request.node_config_overrides,
+        effect_policies=rule_report.policies, call_effect_scopes=rule_report.call_effect_scopes,
+        observe_root=observe_root if plugin_plan.compiler_plugins else None,
+    )
+    graph, compiled = calls.graph, calls.compiled
+    used_nodes = calls.used_nodes
+    source_by_definition, implementations = bind_platform_calls(calls, target=request.target,
+        project_root=root.path, source_roots=catalogs.nodes.source_roots)
+    rule_report = check_workflow_rules(project, graph, rule_report,
+        compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions,
+        quality_policy=quality_policy, target=request.target)
+
+    library_ids = required_base_libs(catalogs, node_ids=used_nodes, plugin_ids=active_plugin_ids)
+    base_lib_order, base_lib_implementations = bind_base_libs(
         tuple(identifier for identifier in library_ids if prepared_resources.resource_use.allows("base_lib", identifier)),
-        catalog=base_lib_catalog,
-        target=request.target,
-        project_root=root.path,
+        catalog=catalogs.base_libs, target=request.target, project_root=root.path,
     )
-    schema_types = set(state.used_types)
-    schema_types.update(_used_schema_types(graph, state.used_nodes))
-    schemas = _schemas_for_types(schema_types, catalogs=catalogs)
-    plan = compile_graph_plan(
-        graph,
-        compiled,
-        workflow_id=request.workflow_id or None,
-        source_by_definition=state.source_by_definition,
-        compiled_by_path=state.compiled_by_path,
-        params_by_path=state.params_by_path,
-        implementation_facts=implementation_facts,
-        target_features=target_features,
-    )
-
-    from vibeflow.block_compiler.operations import apply_workflow_operations
-    plan = apply_workflow_operations(plan, graph, catalogs.nodes.get)
-
-
+    plan = calls.to_plan(workflow_id=request.workflow_id or None, source_by_definition=source_by_definition)
 
     project_external = tuple(javascript["external_packages"])
     allowed_external = set(project_external)
@@ -376,18 +196,17 @@ def prepare_project_build(
 
     for binding in _active_plugin_bindings(plugin_plan):
         allowed_external.update(binding.external_packages)
-    import_policy, _ = source_import_facts(resource_use=prepared_resources.resource_use, resource_inventory=prepared_resources.resource_inventory, catalogs=catalogs, project_root=root.path,
-        allowed_external=allowed_external, node_ids=frozenset(state.used_nodes),
-
-        plugin_ids=frozenset(item.id for item in _active_plugin_bindings(plugin_plan)))
+    import_policy, _ = project.imports(node_ids=used_nodes, plugin_ids=active_plugin_ids,
+        allowed_external=allowed_external)
     javascript_bindings = build_javascript_binding_plan(
         plan,
-        implementations=state.implementations,
+        implementations=implementations,
+        global_scopes=calls.configs.scopes,
         base_libs_by_definition={
             key: tuple(descriptor.base_libs)
-            for key, descriptor in state.used_nodes.items()
+            for key, descriptor in used_nodes.items()
         },
-        schemas=schemas,
+        schemas=calls.schemas,
         base_libs={
             descriptor.id: {
                 "implementation": dict(
@@ -418,7 +237,7 @@ def prepare_project_build(
         import_policy=import_policy,
         resource_use=prepared_resources.resource_use,
         external_packages=project_external,
-        used_node_ids=tuple(sorted(state.used_nodes)),
+        used_node_ids=tuple(sorted(used_nodes)),
         used_base_libs=tuple(item.id for item in base_lib_order),
 
 
@@ -444,47 +263,8 @@ def prepare_project_build(
         ),
         warnings=tuple(warnings),
         javascript_bindings=javascript_bindings,
-        presentation_inputs={"compiled_by_path": dict(state.compiled_by_path), "global_config":raw_global,
-                        "effective_params":dict(state.params_by_path),
-                        "declarations": compiled_declarations},
-    )
-
-
-def _compile_core_graph(
-    graph: GraphConfig,
-    *,
-    implementation_facts: ImplementationFacts,
-    target_features: TargetFeatureSet,
-    known_nodeset_types: set[str],
-    owner: str,
-) -> CompiledGraph:
-    """Call the public Core compile boundary and return its graph view."""
-
-    return _compile_core_compilation(
-        graph,
-        implementation_facts=implementation_facts,
-        target_features=target_features,
-        known_nodeset_types=known_nodeset_types,
-        owner=owner,
-    ).compiled_graph
-
-
-def _compile_core_compilation(
-    graph: GraphConfig,
-    *,
-    implementation_facts: ImplementationFacts,
-    target_features: TargetFeatureSet,
-    known_nodeset_types: set[str],
-    owner: str,
-):
-    return compile_core(
-        CoreCompileRequest(
-            graph=graph,
-            implementation_facts=implementation_facts,
-            target_features=target_features,
-            known_nodeset_types=frozenset(known_nodeset_types),
-            owner=owner,
-        )
+        presentation_inputs={"compiled_definitions": calls.compiled_definitions,
+                             "global_config": raw_global, "operations": calls.configs.operations},
     )
 
 
@@ -494,7 +274,6 @@ def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
     from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview, preview_operation
     from vibeflow.tooling.application.javascript.presentation.preview import publish_build_preview
     record = incidental_preview(publish_build_preview, prepared=prepared, preview_root=request.preview_root)
-    from vibeflow.tooling.project.workflow_launches import graph_launches
     with preview_operation(record):
         result = build_aot(
             BuildRequest(
@@ -522,9 +301,6 @@ def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
                     ],
                 },
                 audit_sources=prepared.plugin_audit_sources,
-                workflow_launches=tuple(graph_launches(prepared.graph, prepared.catalogs, root=prepared.root,
-                    global_config=prepared.presentation_inputs["global_config"],
-                    effective_params=prepared.presentation_inputs["effective_params"])),
                 workflow_reference={"root":prepared.root.id,"path":prepared.config_path.relative_to(prepared.root.path).as_posix()},
             )
         )
@@ -558,25 +334,18 @@ def _apply_before_compile_hooks(
 
 
 def _javascript_plugin_plan(
+    project,
     *,
-    resource_use,
-    catalogs: DescriptorCatalogs,
     target: str,
     entry_mode: str,
-    project_root: Path,
 ) -> JavascriptPluginBindingPlan:
-    raw = [item for item in catalogs.lifecycle_selections
-           if item.get("status") == "planned" or resource_use.allows("plugin", item["id"])]
     try:
-        selections = tuple(
-            parse_javascript_plugin_selection(item) for item in raw
-        )
         plan = resolve_javascript_plugins(
-            selections,
-            catalog=catalogs.plugins,
+            project.plugin_selections(),
+            catalog=project.catalogs.plugins,
             target=target,
             entry_mode=entry_mode,
-            project_root=project_root,
+            project_root=project.root.path,
         )
         return _with_plugin_source_hashes(plan)
     except JavascriptPluginError as exc:

@@ -325,7 +325,7 @@
       },
       "additionalProperties": false
     },
-    "pipeline": {
+    "graph": {
       "type": "object",
       "required": [
         "nodes"
@@ -362,7 +362,12 @@
         },
         "execution_lock": {
           "$ref": "#/$defs/executionLock"
-        },
+        }
+      }
+    },
+    "pipeline": {
+      "$ref": "#/$defs/graph",
+      "properties": {
         "entries": {
           "type": "object",
           "additionalProperties": {
@@ -421,19 +426,10 @@
               "implemented"
             ]
           },
-          "flow_kind": {
-            "enum": [
-              "terminal",
-              "process",
-              "decision",
-              "io",
-              "workflow-io",
-              "predefined",
-              "data_store",
-              "document",
-              "preparation",
-              "global_state"
-            ]
+          "flow_kind": false,
+          "node_type": {"type": "string", "minLength": 1},
+          "workflow_operations": {
+            "$ref": "#/$defs/workflowOperations"
           },
           "planned_behavior": {
             "$ref": "#/$defs/plannedBehavior"
@@ -477,23 +473,14 @@
             }
           },
           "config": {
-            "type": "object",
-            "properties": {
-              "max_concurrency": {
-                "type": "integer",
-                "minimum": 1,
-                "default": 8,
-                "description": "Capacity of this dispatch invocation; refill after each actual call exit."
-              }
-            }
+            "$ref": "#/$defs/nodeConfig"
           },
           "node_configs": {
-            "type": "object"
+            "type": "object",
+            "propertyNames": {"pattern": ".*\\S.*"},
+            "additionalProperties": {"$ref": "#/$defs/nodeConfig"}
           },
           "allow_config_override": {
-            "type": "boolean"
-          },
-          "override_child_config": {
             "type": "boolean"
           },
           "execution_lock": {
@@ -528,6 +515,7 @@
             "uniqueItems": true
           }
         },
+        "additionalProperties": false,
         "anyOf": [
           {
             "required": [
@@ -537,7 +525,7 @@
           {
             "required": [
               "status",
-              "flow_kind"
+              "node_type"
             ],
             "properties": {
               "status": {
@@ -547,6 +535,9 @@
           }
         ],
         "allOf": [
+          {
+            "$ref": "#/$defs/workflowOperationRequirement"
+          },
           {
             "if": {
               "properties": {
@@ -623,6 +614,31 @@
             }
           }
         ]
+      }
+    },
+    "workflowOperations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation"],
+        "properties": {
+          "operation": {
+            "enum": ["invoke_sync", "call", "wait", "send", "receive", "kill"]
+          },
+          "wait": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "workflowOperationRequirement": {
+      "dependentSchemas": {
+        "node_type": {"required": ["status"], "properties": {"status": {"const": "planned"}}},
+        "workflow_operations": {
+          "required": ["status"],
+          "properties": {
+            "status": {"const": "planned"}
+          }
+        }
       }
     },
     "hexColor": {
@@ -821,22 +837,27 @@
       },
       "additionalProperties": false
     },
+    "nodeConfig": {
+      "type": "object",
+      "properties": {
+        "max_concurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Dispatch capacity, refilled after each actual call exits."
+        }
+      }
+    },
     "scopedConfig": {
       "type": "object",
       "properties": {
         "config": {
           "type": "object"
         },
-        "values": {
-          "type": "object"
-        },
         "allow_config_override": {
           "type": "boolean"
-        },
-        "override_child_config": {
-          "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "plannedBehavior": {
       "oneOf": [
@@ -903,6 +924,7 @@
                 "type": "boolean"
               }
             },
+            "additionalProperties": false,
             "not": {
               "required": [
                 "schedule",
@@ -920,227 +942,6 @@
           }
         ]
       }
-    },
-    "taskTarget": {
-      "type": "object",
-      "required": [],
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "definition_id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "status": {
-          "enum": [
-            "planned",
-            "implemented"
-          ]
-        },
-        "flow_kind": {
-          "enum": [
-            "terminal",
-            "process",
-            "decision",
-            "io",
-            "workflow-io",
-            "predefined",
-            "data_store",
-            "document",
-            "preparation",
-            "global_state"
-          ]
-        },
-        "planned_behavior": {
-          "$ref": "#/$defs/plannedBehavior"
-        },
-        "display_name": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*"
-        },
-        "description": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*"
-        },
-        "style": {
-          "$ref": "#/$defs/nodeStyle"
-        },
-        "similar_to": {
-          "$ref": "#/$defs/nodeSimilarity"
-        },
-        "join_policy": {
-          "enum": [
-            "safe_any",
-            "any_active",
-            "all"
-          ]
-        },
-        "loop": {
-          "$ref": "#/$defs/loopSpec"
-        },
-        "requires": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/dataRequirement"
-          }
-        },
-        "provides": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/dataProvider"
-          }
-        },
-        "config": {
-          "type": "object",
-          "properties": {
-            "max_concurrency": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 8,
-              "description": "Capacity of this dispatch invocation; refill after each actual call exit."
-            }
-          }
-        },
-        "node_configs": {
-          "type": "object"
-        },
-        "allow_config_override": {
-          "type": "boolean"
-        },
-        "override_child_config": {
-          "type": "boolean"
-        },
-        "execution_lock": {
-          "$ref": "#/$defs/executionLock"
-        },
-        "rulesets": {
-          "type": "array",
-          "items": {
-            "oneOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "object",
-                "required": [
-                  "rule_id"
-                ],
-                "properties": {
-                  "rule_id": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "params": {
-                    "type": "object"
-                  }
-                },
-                "additionalProperties": false
-              }
-            ]
-          },
-          "uniqueItems": true
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "definition_id"
-          ]
-        },
-        {
-          "required": [
-            "status",
-            "flow_kind"
-          ],
-          "properties": {
-            "status": {
-              "const": "planned"
-            }
-          }
-        }
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "status": {
-                "const": "planned"
-              }
-            },
-            "required": [
-              "status"
-            ]
-          },
-          "then": {
-            "required": [
-              "requires",
-              "provides"
-            ]
-          },
-          "else": {
-            "not": {
-              "required": [
-                "planned_behavior"
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "definition_id": {
-                "enum": [
-                  "vibeflow.loop.while"
-                ]
-              }
-            },
-            "required": [
-              "definition_id"
-            ]
-          },
-          "then": {
-            "required": [
-              "requires",
-              "provides"
-            ]
-          },
-          "else": {
-            "if": {
-              "not": {
-                "properties": {
-                  "status": {
-                    "const": "planned"
-                  }
-                },
-                "required": [
-                  "status"
-                ]
-              }
-            },
-            "then": {
-              "not": {
-                "anyOf": [
-                  {
-                    "required": [
-                      "requires"
-                    ]
-                  },
-                  {
-                    "required": [
-                      "provides"
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        }
-      ]
     }
   }
 }

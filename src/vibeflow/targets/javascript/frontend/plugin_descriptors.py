@@ -33,7 +33,7 @@ PLUGIN_ERROR_CODES = {
         "VF_AOT_PLUGIN_PLANNED_DEPENDENCY"
     ),
 }
-PLUGIN_ABI_VERSION = "vibeflow.plugin.v5"
+PLUGIN_ABI_VERSION = "vibeflow.plugin.v6"
 
 
 class JavascriptPluginError(ValueError):
@@ -242,6 +242,26 @@ def build_javascript_plugin_binding_plan(
     )
 
 
+def javascript_plugin_completion(descriptor, *, entry_mode):
+    """Completion describes the plugin lifecycle on every supported platform."""
+    completions = {item.completion for item in descriptor.implementations
+                   if item.language in {"javascript", "typescript"}}
+    if not completions:
+        raise JavascriptPluginError("VF_AOT_CONTRACT_INVALID",
+            f"plugin '{descriptor.id}' has no JavaScript/TypeScript implementation", descriptor.id)
+    if len(completions) != 1:
+        raise JavascriptPluginError("VF_AOT_CONTRACT_INVALID",
+            f"plugin '{descriptor.id}' has platform-dependent completion", descriptor.id)
+    completion = next(iter(completions))
+    if descriptor.plugin_type == "compiler" and completion != "immediate":
+        raise JavascriptPluginError("VF_AOT_PLUGIN_FACTORY",
+            f"compiler plugin '{descriptor.id}' factory must be immediate", descriptor.id)
+    if entry_mode == "sync" and completion == "suspend":
+        raise JavascriptPluginError("VF_ENTRY_MODE_PLUGIN_SUSPEND_IN_SYNC",
+            f"sync workflow cannot use suspending plugin '{descriptor.id}'", descriptor.id)
+    return completion
+
+
 def _binding_from_resolved(
     resolved: ResolvedPluginSelection,
     *,
@@ -270,20 +290,7 @@ def _binding_from_resolved(
             f"plugin '{resolved.id}' has no JavaScript implementation for '{target}'",
             resolved.id,
         )
-    if resolved.plugin_type == "compiler" and (
-        implementation.completion != "immediate"
-    ):
-        raise JavascriptPluginError(
-            "VF_AOT_PLUGIN_FACTORY",
-            f"{resolved.plugin_type} plugin '{resolved.id}' factory must be immediate",
-            resolved.id,
-        )
-    if entry_mode == "sync" and implementation.completion == "suspend":
-        raise JavascriptPluginError(
-            "VF_ENTRY_MODE_PLUGIN_SUSPEND_IN_SYNC",
-            f"sync workflow cannot use suspending plugin '{resolved.id}'",
-            resolved.id,
-        )
+    completion = javascript_plugin_completion(resolved.descriptor, entry_mode=entry_mode)
     source = implementation.source
     if not source.export:
         raise JavascriptPluginError(
@@ -304,7 +311,7 @@ def _binding_from_resolved(
         target=target,
         implementation=source_ref,
         config=resolved.config,
-        completion=implementation.completion,
+        completion=completion,
         priority=resolved.priority,
         dependencies=resolved.dependencies,
         external_packages=(

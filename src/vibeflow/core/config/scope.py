@@ -5,21 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from vibeflow.core.flow import NodeCallSpec
-
-
 ALLOW_CONFIG_OVERRIDE_FIELD = "allow_config_override"
-OVERRIDE_CHILD_CONFIG_FIELD = "override_child_config"
 CONFIG_VALUES_FIELD = "config"
-VALUES_FIELD = "values"
-SCOPED_CONFIG_RESERVED_FIELDS = frozenset(
-    {
-        ALLOW_CONFIG_OVERRIDE_FIELD,
-        OVERRIDE_CHILD_CONFIG_FIELD,
-        CONFIG_VALUES_FIELD,
-        VALUES_FIELD,
-    }
-)
+GLOBAL_CONFIG_PARAMETER = "_global"
+_SCOPED_CONFIG_FIELDS = {CONFIG_VALUES_FIELD, ALLOW_CONFIG_OVERRIDE_FIELD, "values", "override_child_config"}
 
 
 @dataclass(frozen=True)
@@ -36,20 +25,32 @@ class ConfigBindingError(ValueError):
         return self.detail
 
 
-def effective_node_params(
-    spec: NodeCallSpec,
-    overrides: Mapping[str, Mapping[str, object]],
-) -> dict[str, object]:
-    return {**dict(spec.params), **dict(overrides.get(spec.id, {}))}
-
-
 def attach_global_config(
     params: Mapping[str, object],
     global_config: Mapping[str, Any] | None,
 ) -> dict[str, object]:
     if global_config is None:
         return dict(params)
-    return {**dict(params), "_global": dict(global_config)}
+    return {**params, GLOBAL_CONFIG_PARAMETER: global_config}
+
+
+def parse_config_scope(raw: Mapping[str, Any], *, field: str = "global_config") -> ConfigScope:
+    """Read the configuration-file form, with one location for business values."""
+    if not isinstance(raw, Mapping):
+        raise ConfigBindingError(f"{field} must be an object")
+    if "override_child_config" in raw:
+        raise ConfigBindingError(f"{field}.override_child_config is removed; use {field}.allow_config_override")
+    if "values" in raw:
+        raise ConfigBindingError(f"{field}.values is removed; use {field}.config")
+    if extras := set(raw) - {CONFIG_VALUES_FIELD, ALLOW_CONFIG_OVERRIDE_FIELD}:
+        raise ConfigBindingError(f"{field} contains {sorted(extras)}; place values under {field}.config")
+    values = raw.get(CONFIG_VALUES_FIELD, {})
+    if not isinstance(values, Mapping):
+        raise ConfigBindingError(f"{field}.config must be an object")
+    allow = raw.get(ALLOW_CONFIG_OVERRIDE_FIELD, False)
+    if not isinstance(allow, bool):
+        raise ConfigBindingError(f"{field}.allow_config_override must be a boolean")
+    return ConfigScope(dict(values), allow)
 
 
 def normalize_config_scope(
@@ -59,14 +60,11 @@ def normalize_config_scope(
         return ConfigScope()
     if isinstance(raw, ConfigScope):
         return raw
-    allow = _bool_field(
-        raw.get(
-            ALLOW_CONFIG_OVERRIDE_FIELD,
-            raw.get(OVERRIDE_CHILD_CONFIG_FIELD, False),
-        )
-    )
-    values = _scope_values(raw)
-    return ConfigScope(values=values, allow_config_override=allow)
+    if not isinstance(raw, Mapping):
+        raise ConfigBindingError("global_config must be a mapping or ConfigScope")
+    if _SCOPED_CONFIG_FIELDS.intersection(raw):
+        return parse_config_scope(raw)
+    return ConfigScope(values=dict(raw))
 
 
 def node_invocation_scope(
@@ -79,6 +77,11 @@ def node_invocation_scope(
         values={str(key): value for key, value in business_config(values).items()},
         allow_config_override=bool(allow_config_override),
     )
+
+
+def child_invocation_scope(node, scope, override) -> ConfigScope:
+    return node_invocation_scope({**node.params, **scope.values, **override},
+        allow_config_override=node.allow_config_override)
 
 
 def merge_config_scopes(base: ConfigScope, override: ConfigScope) -> ConfigScope:
@@ -115,58 +118,30 @@ def config_override_conflicts(
     return conflicts
 
 
-def nested_node_config_overrides(
-    spec: NodeCallSpec,
-    parent_overrides: Mapping[str, Mapping[str, object]],
-) -> dict[str, dict[str, object]]:
-    nested = _copy_overrides(spec.node_config_overrides)
-    for path, value in parent_overrides.items():
-        prefix = f"{spec.id}."
-        if path.startswith(prefix):
-            stripped = path.removeprefix(prefix)
-            nested[stripped] = {**nested.get(stripped, {}), **dict(value)}
-    return nested
-
-
 def normalize_node_config_overrides(
     value: Mapping[str, Mapping[str, object]],
 ) -> dict[str, dict[str, object]]:
     from .concurrency import dispatch_limit
     from .node import NodeConfigError
+    if not isinstance(value, Mapping):
+        raise ConfigBindingError("node_configs must be an object")
     out: dict[str, dict[str, object]] = {}
     for key, item in value.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ConfigBindingError("node_configs keys must be non-empty strings")
+        path = key.strip()
+        if path in out:
+            raise ConfigBindingError(f"duplicate node config override for '{path}'")
         if not isinstance(item, Mapping):
             raise ConfigBindingError(
-                f"node config override for '{key}' must be an object"
+                f"node config override for '{path}' must be an object"
             )
         try:
             dispatch_limit(item)
         except NodeConfigError as error:
-            raise ConfigBindingError(f"node config override for '{key}': {error}") from error
-        out[str(key)] = dict(item)
+            raise ConfigBindingError(f"node config override for '{path}': {error}") from error
+        out[path] = dict(item)
     return out
-
-
-def _copy_overrides(
-    value: Mapping[str, Mapping[str, object]],
-) -> dict[str, dict[str, object]]:
-    return {str(key): dict(item) for key, item in value.items()}
-
-
-def _scope_values(raw: Mapping[str, Any]) -> dict[str, object]:
-    selected: dict[str, object] = {}
-    nested = raw.get(CONFIG_VALUES_FIELD, raw.get(VALUES_FIELD, None))
-    if isinstance(nested, Mapping):
-        selected.update({str(key): value for key, value in nested.items()})
-    for key, value in raw.items():
-        text_key = str(key)
-        if text_key not in SCOPED_CONFIG_RESERVED_FIELDS:
-            selected.setdefault(text_key, value)
-    return selected
-
-
-def _bool_field(value: object) -> bool:
-    return bool(value) if isinstance(value, bool) else False
 
 
 def _same_value(left: object, right: object) -> bool:
@@ -181,16 +156,13 @@ __all__ = [
     "CONFIG_VALUES_FIELD",
     "ConfigBindingError",
     "ConfigScope",
-    "OVERRIDE_CHILD_CONFIG_FIELD",
-    "SCOPED_CONFIG_RESERVED_FIELDS",
-    "VALUES_FIELD",
+    "GLOBAL_CONFIG_PARAMETER",
     "attach_global_config",
     "config_override_conflicts",
-    "effective_node_params",
     "merge_config_scopes",
-    "nested_node_config_overrides",
     "node_invocation_scope",
     "normalize_config_scope",
     "normalize_node_config_overrides",
+    "parse_config_scope",
     "scoped_node_params",
 ]

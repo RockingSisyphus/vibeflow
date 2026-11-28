@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 import math
 from typing import Callable, Mapping
+
+
+class BlockTracePolicy(Enum):
+    OFF = "plan"
+    REQUIRED = "block"
+    WHEN_AVAILABLE = "compiled"
 
 
 @dataclass(frozen=True)
@@ -25,9 +32,12 @@ class RuntimeOptions:
             raise ValueError("runtime status_file must be a nonempty path string")
         if self.trace not in {"full", "boundary", "off"}:
             raise ValueError("runtime trace must be one of: full, boundary, off")
-        if self.execution not in {"plan", "block", "compiled"}:
+        if self.execution not in {policy.value for policy in BlockTracePolicy}:
             raise ValueError("runtime execution must be one of: plan, block, compiled")
 
+    @property
+    def block_trace(self) -> BlockTracePolicy:
+        return BlockTracePolicy(self.execution)
 
 
 RuntimeHook = tuple[str, Callable[..., object]]

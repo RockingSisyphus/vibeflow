@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from vibeflow.targets.javascript.frontend.codegen_common import Expression, StaticData, js, private_params
+from vibeflow.targets.javascript.frontend.codegen_common import Expression, StaticData, js
+from vibeflow.core.workflows.entries import default_entry_name
 from vibeflow.targets.javascript.frontend.emission_protocol import EmissionWorkflow
 
 
@@ -54,7 +55,7 @@ class StaticWorkflowEmitter:
             )
         if self.named_workflows:
             pairs = ",".join(f"[{js(name)},__vfEntryInvoke_{index}]" for index, name in enumerate(entries))
-            default = self.default_entry or (next(iter(entries)) if len(entries) == 1 else None)
+            default = default_entry_name(entries, self.default_entry)
             declarations.extend([
                 f"const __vfEntryInvocations = new Map([{pairs}]);",
                 f"""function __vfInvokeWorkflow(inputs, options = {{}}) {{
@@ -97,14 +98,12 @@ class StaticWorkflowEmitter:
     def _register(self, workflow, payload, *, root=False):
         nodes = {node.id: node for node in workflow.nodes}
         indices = {name: index for index, name in enumerate(nodes)}
-        incoming = {name: [] for name in nodes}
         outgoing = {name: [] for name in nodes}
         edges = {}
         for route in workflow.routes:
             if route.schedule:
                 pair = (route.source, route.target)
                 edges.setdefault(pair, len(edges))
-                incoming[route.target].append(route)
             outgoing[route.source].append(route)
         descriptors, params, children = [], [], {}
         for index, (node, raw) in enumerate(zip(nodes.values(), payload["nodes"], strict=True)):
@@ -114,18 +113,18 @@ class StaticWorkflowEmitter:
                 children[str(index)] = self._register(node.subplan, raw["subplan"])
 
         variants = [
-            self._entry(selected, nodes, indices, incoming, edges, named=root and bool(self.named_workflows))
+            self._entry(selected, indices, edges, named=root and bool(self.named_workflows))
             for selected in (self.named_workflows.values() if root and self.named_workflows else (workflow,))
         ]
         block = (None if root else self._metadata(workflow), descriptors, variants)
-        # Descriptions contain static bindings. Workflow IDs, parameter objects and
+        # Descriptions contain static bindings. Workflow IDs, parameter templates and
         # child call references live in the separate call table.
         key = repr(block)
         if key not in self.block_indices:
             self.block_indices[key] = len(self.blocks)
             self.blocks.append(block)
         call = len(self.calls)
-        self.calls.append((self.block_indices[key], workflow.workflow_id, private_params(params), children))
+        self.calls.append((self.block_indices[key], workflow.workflow_id, self.data.share(params), children))
         return call
 
     def _node(self, node, raw, routes, nodes, indices, edges, mode):
@@ -153,6 +152,8 @@ class StaticWorkflowEmitter:
         elif node.is_nodeset:
             operation = (Expression(f"executeStaticNodeset{suffix}"), self._nodeset_outputs(node))
         else:
+            if node.completion == "suspend":
+                description["completion"] = node.completion
             binding = self.binding_expressions.get(str(raw.get("implementation_id")), "undefined")
             operation = (Expression(f"executeStaticNode{suffix}"), Expression(binding))
         return (description, operation, outgoing, node.is_terminal and not target_count,
@@ -167,42 +168,13 @@ class StaticWorkflowEmitter:
             mappings.append({"provider": provider.key, "alias": matches[0].alias})
         return self.data.share(mappings)
 
-    def _entry(self, selected, nodes, indices, incoming, edges, *, named):
-        active = {node.id for node in selected.nodes}
-        routes = {name: [route for route in sources if route.source in active] for name, sources in incoming.items()}
-        empty_starts = {
-            node.id for node in selected.nodes
-            if node.is_terminal and not node.requires and not node.provides
-            and (node.id in selected.entries if named else not routes[node.id])
-        }
+    def _entry(self, selected, indices, edges, *, named):
         checks = {}
         for node in selected.nodes:
-            sources = routes[node.id]
-            seed = None
-            if node.requires and (not sources or any(route.source in empty_starts for route in sources)):
-                seed = self.data.share([item.type for item in node.requires])
-            policy, required = _join_edges(node, sources, nodes)
+            readiness = selected.readiness[node.id]
+            seed = self.data.share([item.type for item in node.requires]) if readiness.seed_from_inputs else None
             checks[str(indices[node.id])] = (
-                seed, policy, [edges[(route.source, route.target)] for route in required],
+                seed, readiness.policy, [edges[pair] for pair in readiness.tokens],
                 self.data.share([item.type for item in node.requires if item.cardinality == "exactly_one"]),
             )
         return ([indices[name] for name in selected.entries], checks if named else list(checks.values()))
-
-
-def _join_edges(node, incoming, nodes):
-    if not incoming:
-        return None, ()
-    if node.join_policy in {"all", "any_active"}:
-        return node.join_policy, incoming
-    if node.join_policy == "safe_any":
-        conditional = [route for route in incoming if route.condition is not None]
-        if len(conditional) == len(incoming):
-            return "any_active", conditional
-        required = {item.type for item in node.requires}
-        control = [
-            route for route in conditional
-            if not any(item.type in required for item in nodes[route.source].provides)
-        ]
-        if control:
-            return "any_active", control
-    return None, ()

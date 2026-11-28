@@ -8,8 +8,8 @@ from .protocol import CoordinationError
 
 
 class ProcessLauncher:
-    def __init__(self, url, failed):
-        self.url, self.failed = url, failed
+    def __init__(self, url, exited):
+        self.url, self.exited = url, exited
 
     def __call__(self, item, launch, declarations):
         bases = {str(row.get('base','.')) for row in declarations}
@@ -20,9 +20,8 @@ class ProcessLauncher:
         process = subprocess.Popen(launch['command'],cwd=Path(bases.pop())/launch['cwd'],env=environment,
                                    start_new_session=os.name=='posix',close_fds=True,
                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
-        # Reaping is independent from workflow lifetime: a launcher may hand off.
+        # Report the exact process exit. A different registered PID may own
+        # the workflow after a launcher has handed off.
         def reap():
-            code = process.wait()
-            if code:
-                self.failed(item, code)
+            self.exited(item, process.pid, process.wait())
         Thread(target=reap,daemon=True,name='vibeflow-launcher-reaper').start()

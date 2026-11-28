@@ -31,18 +31,22 @@
     ],
     "nodes": [
       {
-        "delta": 1,
         "id": "add",
         "definition_id": "sandbox.add",
         "display_name": "Add",
-        "description": "Runs add."
+        "description": "Runs add.",
+        "config": {
+          "delta": 1
+        }
       },
       {
-        "delta": 2,
         "id": "tmp",
         "definition_id": "sandbox.add",
         "display_name": "Tmp",
-        "description": "Runs tmp."
+        "description": "Runs tmp.",
+        "config": {
+          "delta": 2
+        }
       }
     ],
     "outputs": [

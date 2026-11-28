@@ -49,11 +49,13 @@
         "description": "Runs add_pair."
       },
       {
-        "factor": 2,
         "id": "scale",
         "definition_id": "semantic.scale",
         "display_name": "Scale",
-        "description": "Runs scale."
+        "description": "Runs scale.",
+        "config": {
+          "factor": 2
+        }
       },
       {
         "id": "end",

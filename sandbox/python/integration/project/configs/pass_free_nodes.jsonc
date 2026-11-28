@@ -8,18 +8,22 @@
         "description": "Runs start."
       },
       {
-        "value": 4,
         "id": "left",
         "definition_id": "sandbox.branch_left",
         "display_name": "Left",
-        "description": "Runs left."
+        "description": "Runs left.",
+        "config": {
+          "value": 4
+        }
       },
       {
-        "value": 6,
         "id": "right",
         "definition_id": "sandbox.branch_right",
         "display_name": "Right",
-        "description": "Runs right."
+        "description": "Runs right.",
+        "config": {
+          "value": 6
+        }
       },
       {
         "id": "sum",

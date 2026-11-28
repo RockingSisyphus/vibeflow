@@ -64,10 +64,9 @@ window.VFModel = (()=>{
     const name=({invoke_sync:"同步调用",call:action.wait?"启动并等待":"启动",kill:"停止",send:"发送",receive:"接收",wait:"等待结束"})[action.operation]||action.operation;
     return action.operation.toUpperCase()+" · "+name;
   }
-  const roleNames={mainline:"流程主线",schedule:"触发调度",transfer:"允许数据传递",data_bypass:"仅传递数据"};
   function nodeInfo(facts,architecture={}) {
     const nodeDefinition=architecture.node_definitions?.[facts.definition_id]||null;
-    const nodeType=architecture.node_types?.[nodeDefinition?.node_type]||null;
+    const nodeType=architecture.node_types?.[facts.node_type||nodeDefinition?.node_type]||null;
     const definition=facts.invokes?architecture.nodeset_types?.[facts.invokes.target]||null:null;
     const resource=architecture.implementation_graph?.resources?.["node:"+facts.definition_id]||null;
     const definitionInfo=nodeDefinition?.info||nodeDefinition||{},contract=facts.contract||nodeDefinition?.contract||resource?.contract||{};
@@ -81,23 +80,23 @@ window.VFModel = (()=>{
   }
   function edgeInfo(facts,nodes=[],architecture={},topology={}) {
     const source=nodes.find(n=>n.id===facts.from),target=nodes.find(n=>n.id===facts.to);
-    const roles=facts.roles||[],scheduled=roles.includes("schedule")||roles.includes("mainline"),transfer=roles.includes("transfer")||roles.includes("data_bypass");
-    const dispatch=scheduled&&source?.flow_kind!=="decision"&&(topology.outgoing?.get(facts.from)?.size||0)>1;
+    const scheduled=facts.schedule===true,transfer=facts.transfer===true,hasRoles=typeof facts.schedule==="boolean";
+    const dispatch=scheduled&&!facts.decision_branch&&(topology.outgoing?.get(facts.from)?.size||0)>1;
     const join=scheduled&&target?.join_policy==="all"&&(topology.incoming?.get(facts.to)?.size||0)>1;
     const kind=facts.relation?"relation":!scheduled&&transfer?"data":dispatch||join?"parallel":"flow";
     const labels=[dispatch?"并发分发":"",join?(topology.allEntries?"按入口等待有效分支汇合":"等待全部分支汇合"):""].filter(Boolean);
-    const transfers=transfer?(facts.transfers||((source?.provides||[]).flatMap(provider=>(target?.requires||[])
-      .filter(requirement=>provider.type===requirement.type).map(requirement=>({provider,requirement}))))):[];
+    const transfers=transfer?facts.transfers:[];
+    const roleLabels=scheduled?["流程主线",...(transfer?["允许数据传递"]:[])]:transfer?["仅传递数据"]:[];
     const lines=[...(kind==="data"?["仅传递数据"]:labels),...(facts.when?["条件："+facts.when]:[]),...(facts.relation?[facts.relation]:[])];
     for(const {provider,requirement} of transfers.slice(0,2))lines.push((provider.display_name||provider.key||provider.type)+" → "+(requirement.display_name||requirement.as||requirement.type)+" ["+provider.type+"]");
     if(transfers.length>2)lines.push("另有 "+(transfers.length-2)+" 项数据契约");
     return {facts,source,target,sourceInfo:source?nodeInfo(source,architecture):null,targetInfo:target?nodeInfo(target,architecture):null,
-      roles,roleLabels:roles.map(r=>roleNames[r]||r),scheduled,transfer,dispatch,join,kind,transfers,lines,
+      hasRoles,roleLabels,scheduled,transfer,dispatch,join,kind,transfers,lines,
       label:kind==="data"?"仅传递数据":kind==="parallel"?labels.join(" · "):kind==="relation"?"资源 / workflow 关系":"正常流程"};
   }
   function graphEdges(body,architecture={}) {
     const nodes=Array.isArray(body.nodes)?body.nodes:Object.values(body.nodes||{}),topology={outgoing:new Map(),incoming:new Map(),allEntries:Object.keys(body.entries||{}).length&&!body.selected_entry};
-    for(const edge of body.edges||[])if(edge.roles?.some(r=>r==="schedule"||r==="mainline")){
+    for(const edge of body.edges||[])if(edge.schedule===true){
       if(!topology.outgoing.has(edge.from))topology.outgoing.set(edge.from,new Set());topology.outgoing.get(edge.from).add(edge.to);
       if(!topology.incoming.has(edge.to))topology.incoming.set(edge.to,new Set());topology.incoming.get(edge.to).add(edge.from);
     }

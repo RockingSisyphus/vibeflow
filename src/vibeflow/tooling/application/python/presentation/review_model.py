@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
 
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.compiler import CompiledGraph
 from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, LoopSpec, NodeCallSpec, NodesetTypeSpec, STATUS_PLANNED
 
@@ -11,7 +12,6 @@ if TYPE_CHECKING:
     from vibeflow.targets.python.project.registry import NodeRegistry
 
 
-EDGE_ROLE_ORDER = ("mainline", "data_bypass", "schedule", "transfer")
 
 
 def loop_field_schema() -> dict[str, object]:
@@ -89,10 +89,8 @@ def nodeset_for_node(graph: GraphConfig, node: NodeCallSpec) -> NodesetTypeSpec 
     return invocation.nodeset if invocation is not None else None
 
 
-def node_flow_kind(node: NodeCallSpec, compiled: CompiledGraph) -> str:
-    if node.status == STATUS_PLANNED:
-        return node.flow_kind
-    return compiled.flow_kinds.get(node.id, "")
+def node_flow_kind(node: NodeCallSpec, compiled: CompiledGraph) -> FlowKind | None:
+    return compiled.flow_kinds.get(node.id)
 
 
 def node_review_effect_scope(graph: GraphConfig, node: NodeCallSpec, registry: NodeRegistry | None, *, compiled: CompiledGraph | None = None) -> str:
@@ -122,35 +120,6 @@ def node_review_metadata(graph: GraphConfig, node: NodeCallSpec, registry: NodeR
         "description": node.metadata.description,
         "description_source": "call",
     }
-
-
-def edge_roles(compiled: CompiledGraph, edge: object) -> tuple[str, ...]:
-    role_edges = {
-        "mainline": compiled.mainline_edges,
-        "data_bypass": compiled.data_bypass_edges,
-        "schedule": compiled.schedule_edges,
-        "transfer": compiled.transfer_edges,
-    }
-    return tuple(role for role in EDGE_ROLE_ORDER if edge in role_edges[role])
-
-
-def edge_transfers(graph: GraphConfig, edge: object) -> tuple[dict[str, object], ...]:
-    source_id = str(getattr(edge, "source", ""))
-    target_id = str(getattr(edge, "target", ""))
-    nodes = {node.id: node for node in graph.nodes}
-    source = nodes.get(source_id)
-    target = nodes.get(target_id)
-    if source is None or target is None:
-        return ()
-    requirements = {requirement.type: requirement for requirement in target.requires}
-    return tuple(
-        {
-            "provider": provider.to_dict(),
-            "requirement": requirements[provider.type].to_dict(),
-        }
-        for provider in source.provides
-        if provider.type in requirements
-    )
 
 
 def resources_payload(resources: object | None) -> Mapping[str, object]:
@@ -225,25 +194,6 @@ def graph_root_ids(graph: GraphConfig | None) -> frozenset[str]:
 
     collect(graph)
     return frozenset(root_ids)
-
-
-def reachable_nodeset_types(graph: GraphConfig) -> frozenset[str]:
-    reachable: set[str] = set()
-    pending = [item.target for node in graph.nodes if (item := invocation_for_node(graph, node)) is not None]
-    while pending:
-        type_key = pending.pop()
-        if type_key in reachable:
-            continue
-        reachable.add(type_key)
-        nodeset = graph.nodeset_types.get(type_key)
-        if nodeset is None:
-            continue
-        pending.extend(
-            item.target
-            for node in nodeset.graph.nodes
-            if (item := invocation_for_node(nodeset.graph, node)) is not None
-        )
-    return frozenset(reachable)
 
 
 def display_source_path(source_path: str, root_path: str) -> str:

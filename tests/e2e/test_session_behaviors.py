@@ -18,12 +18,12 @@ from vibeflow.tooling.application.python.bundle import load_bundle
 NODE_SOURCE = '''import asyncio
 from vibeflow.targets.python.sdk import node
 
-@node(id="session.boundary", node_type="vibeflow.node", flow_kind="terminal", rulesets=[], contract={})
+@node(id="session.boundary", node_type="vibeflow.type.terminal", rulesets=[], contract={})
 class Boundary:
     def run_pure(self, inputs, params):
         return {}
 
-@node(id="session.worker", node_type="vibeflow.node", rulesets=[], contract={
+@node(id="session.worker", node_type="vibeflow.type.process", rulesets=[], contract={
     "provides":[{"key":"result","type":"session.result","display_name":"Result"}],
     "output_semantics":{"result":["Worker result"]}})
 class Worker:
@@ -31,7 +31,7 @@ class Worker:
         print("worker executed", flush=True)
         return {"result":"finished"}
 
-@node(id="session.caller", node_type="vibeflow.node", flow_kind="workflow-io", rulesets=[],
+@node(id="session.caller", node_type="vibeflow.type.workflow", rulesets=[],
     workflow_operations=[{"operation":"call"},{"operation":"kill"}], contract={
     "provides":[{"key":"result","type":"session.result","display_name":"Result"}],
     "output_semantics":{"result":["Worker terminal state"]},
@@ -42,7 +42,7 @@ class Caller:
         stopped = await context.workflow.kill({"id":child["id"],"workflow":params["workflow"]})
         return {"result":stopped["state"]}
 
-@node(id="session.cancelled_caller", node_type="vibeflow.node", flow_kind="workflow-io", rulesets=[],
+@node(id="session.cancelled_caller", node_type="vibeflow.type.workflow", rulesets=[],
     workflow_operations=[{"operation":"call"},{"operation":"receive"}], contract={
     "provides":[{"key":"result","type":"session.result","display_name":"Result"}],
     "output_semantics":{"result":["Parent result"]},

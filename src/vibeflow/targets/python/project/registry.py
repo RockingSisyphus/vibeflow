@@ -8,12 +8,15 @@ from typing import Any, Callable, Mapping
 
 from vibeflow.core.config.node import NodeConfigError, NodeConfigSpec, normalize_node_config_spec
 from vibeflow.core.config.concurrency import merge_call_config
+from vibeflow.core.config.binding import check_node_config_keys
+from vibeflow.core.descriptors.node_types import ResolvedNodeDescriptor
 from vibeflow.core.descriptors.models import NodeDescriptor
 
 
 @dataclass
 class NodeRegistryError(ValueError):
     detail: str
+    findings: tuple = ()
 
     def __str__(self) -> str:
         return f"Node registry error: {self.detail}"
@@ -74,13 +77,14 @@ class NodeRegistry:
         return dict(self._rule_defaults)
 
     def register(self, descriptor: NodeDescriptor, implementation: type | None = None, *, loader: Callable[[], type] | None = None, source: str = "", source_line: int | None = None, overwrite: bool = False) -> NodeDescriptor:
-        if not isinstance(descriptor, NodeDescriptor):
-            raise NodeRegistryError("registration requires a NodeDescriptor; class metadata and registry factories are not declarations")
+        if not isinstance(descriptor, ResolvedNodeDescriptor):
+            raise NodeRegistryError("registration requires a NodeDescriptor with its NodeType resolved")
         key = descriptor.id
         if key in self._descriptors and not overwrite:
             raise NodeRegistryError(f"key already registered: {key}")
         if implementation is not None and loader is not None:
             raise NodeRegistryError("provide an implementation or a delayed loader, not both")
+        check_node_config_keys(descriptor.contract.params_schema)
         config_spec = normalize_node_config_spec(descriptor.contract.params_schema, descriptor.contract.params_defaults)
         self._descriptors[key] = descriptor
         self._effect_policies.pop(key,None)
@@ -117,7 +121,8 @@ class NodeRegistry:
         return sorted(self._descriptors)
 
     def rulesets(self, key: str) -> tuple[str, ...]:
-        return self.descriptor(key).rulesets
+        from vibeflow.core.rules.selection import resolve_node_selection
+        return resolve_node_selection(self.descriptor(key)).references
 
     def source_info(self, key: str) -> NodeRegistrationInfo:
         return self._registration_info[self.descriptor(key).id]

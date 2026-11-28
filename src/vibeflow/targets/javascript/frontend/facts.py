@@ -61,26 +61,35 @@ def validate_javascript_descriptor_catalogs(
 def implementation_facts_from_catalog(
     catalog: NodeCatalog,
     *,
-    target: str,
+    target: str | None = None,
     effect_policies: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> ImplementationFacts:
     """Project static Node descriptors into the facts consumed by Core.
 
-    Availability is validated later for each used Node, so every descriptor
-    contributes its target-neutral flow kind. When exactly one JS/TS
-    implementation matches the target, its execution facts are included too.
+    All JavaScript implementations of a node share its completion contract.
+    A platform selects a source location. Availability is checked at call
+    binding, after Core has resolved the target-neutral graph.
     """
 
     facts: list[ImplementationFact] = []
     for descriptor in catalog.descriptors():
-        candidates = tuple(
+        implementations = tuple(
             implementation
             for implementation in descriptor.implementations
             if implementation.language in {"javascript", "typescript"}
-            and target in implementation.targets
         )
+        if target is None and not implementations:
+            continue
+        completions = {item.completion for item in implementations}
+        if len(completions) > 1:
+            raise JavascriptImplementationFactsError(
+                "VF_AOT_CONTRACT_INVALID",
+                f"node '{descriptor.id}' has platform implementations "
+                f"with different completion contracts: {sorted(completions)}",
+            )
+        completion = next(iter(completions), "immediate")
+        candidates = tuple(item for item in implementations if target in item.targets)
         selected = candidates[0] if len(candidates) == 1 else None
-        completion = selected.completion if selected is not None else "immediate"
         source = selected.source if selected is not None else None
         facts.append(
             ImplementationFact(
@@ -91,62 +100,12 @@ def implementation_facts_from_catalog(
                 requires=descriptor.contract.requires,
                 provides=descriptor.contract.provides,
                 completion=completion,
-                schedule="inline",
                 executor=(
                     "event_loop" if completion == "suspend" else "current"
                 ),
                 source_kind=source.kind if source is not None else "",
                 source_ref=source.ref if source is not None else "",
                 source_export=(source.export or "") if source is not None else "",
-            )
-        )
-    return ImplementationFacts(tuple(facts), strict=True)
-
-
-def target_neutral_implementation_facts_from_catalog(
-    catalog: NodeCatalog,
-    *, effect_policies: Mapping[str, Mapping[str, Any]] | None = None,
-) -> ImplementationFacts:
-    """Project JS/TS descriptors into Core facts without choosing a platform.
-
-    Browser and Node implementations may use different source files, but they
-    must agree on execution completion.  Completion changes workflow scheduling
-    semantics, so treating it as a platform-specific detail would make a
-    target-neutral architecture review ambiguous.
-    """
-
-    facts: list[ImplementationFact] = []
-    for descriptor in catalog.descriptors():
-        candidates = tuple(
-            implementation
-            for implementation in descriptor.implementations
-            if implementation.language in {"javascript", "typescript"}
-        )
-        if not candidates:
-            continue
-        completions = {item.completion for item in candidates}
-        if len(completions) != 1:
-            raise JavascriptImplementationFactsError(
-                "VF_AOT_CONTRACT_INVALID",
-                (
-                    f"node '{descriptor.id}' has platform implementations "
-                    f"with different completion contracts: {sorted(completions)}"
-                ),
-            )
-        completion = next(iter(completions))
-        facts.append(
-            ImplementationFact(
-                definition_id=descriptor.id,
-                flow_kind=descriptor.flow_kind,
-                effect_scope=_effect_scope((effect_policies or {}).get(descriptor.id)),
-
-                requires=descriptor.contract.requires,
-                provides=descriptor.contract.provides,
-                completion=completion,
-                schedule="inline",
-                executor=(
-                    "event_loop" if completion == "suspend" else "current"
-                ),
             )
         )
     return ImplementationFacts(tuple(facts), strict=True)
@@ -172,14 +131,12 @@ def _effect_scope(policy: Mapping[str, Any] | None) -> str:
 __all__ = [
     "JavascriptImplementationFactsError",
     "implementation_facts_from_catalog",
-    "target_neutral_implementation_facts_from_catalog",
     "validate_javascript_descriptor_catalogs",
 ]
 
 
 def apply_call_effect_scopes(compiled, graph, scopes, path=()):
     """Project the evaluated call policy into compiler/runtime metadata."""
-    from dataclasses import replace
-    return replace(compiled, effect_scopes={**compiled.effect_scopes, **{
+    return compiled.with_effect_scopes({**compiled.effect_scopes, **{
         node.id: scopes[(node.definition_id, *path, node.id)] for node in graph.nodes
         if (node.definition_id, *path, node.id) in scopes}})

@@ -1,10 +1,11 @@
 """Configured graph behavior through real source and deployed applications."""
 import json
+from pathlib import Path
+import sys
 
 import pytest
 
 from .support import ROOT, cli, command, example, findings, write
-import sys
 
 
 def cases(name):
@@ -47,6 +48,130 @@ ROWS = [(family,row) for family,name in (("math","python_math.json"),("execution
 DEPLOYED_ROWS = [(family,row,deployment) for family,row in ROWS for deployment in ("source","bundle")
     if deployment == "source" or not row.get("runtime_options",{}).get("allow_planned_stub")]
 
+
+def test_async_block_execution_identifies_the_incompatible_call(tmp_path):
+    source = example(tmp_path / "source", "python/integration")
+    config_dir = source / "project/configs"
+    graph = json.loads((config_dir / "pass_planned_python_stub_arithmetic.jsonc").read_text(encoding="utf-8"))
+    graph["pipeline"]["entry_mode"] = "async"
+    config = write(config_dir / "planned_async.jsonc", graph)
+    request = write(tmp_path / "request.json", {
+        "workspace": str(source / "vibeflow_config.jsonc"), "mode": "async",
+        "initial": {"calc.a": 2, "calc.b": 5},
+        "runtime_options": {"allow_planned_stub": True, "execution": "block"},
+    })
+    result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+                     "source", config, request, tmp_path / "runs", cwd=tmp_path, success=False)
+    failure = json.loads(next(line[8:] for line in result.stdout.splitlines() if line.startswith("FAILURE ")))
+    assert result.returncode != 0 and "pipeline: planned_scale:planned_stub" in failure["message"]
+
+
+def test_async_nested_loops_publish_results_and_iteration_paths(tmp_path):
+    source = example(tmp_path / "source", "python/workflow_math")
+    workspace_path = source / "vibeflow_config.jsonc"
+    config = source / "project/configs/outer_condition.jsonc"
+    graph = json.loads(config.read_text(encoding="utf-8"))
+    graph["pipeline"]["entry_mode"] = "async"
+    write(config, graph)
+    bundle = tmp_path / "bundle"
+    cli(source, "build", "--workspace", workspace_path, "--config", config, "--out-dir", bundle)
+    moved = bundle.rename(tmp_path / "relocated")
+    request = write(tmp_path / "request.json", {
+        "workspace": str(workspace_path), "mode": "async", "runtime_options": {"trace": "full"},
+    })
+    for deployment, path in (("source", config), ("bundle", moved)):
+        result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py", deployment,
+                         path, request, tmp_path / "runs", cwd=tmp_path,
+                         env={"PYTHONPATH": None} if deployment == "bundle" else None)
+        payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+        assert payload["outputs"] == {
+            "total.final": 6, "outer.final": 2, "outer.done": True, "outer.iterations": 2,
+            "inner.iterations.history": [3, 3],
+        }
+        trace = Path(payload["run_dir"]) / "runtime_trace.jsonl"
+        events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+        paths = [event["path"] for event in events if event["kind"] == "loop_iteration"]
+        expected_paths = []
+        for outer in range(2):
+            prefix = ["outer_loop", f"iter_{outer}"]
+            expected_paths.append(prefix)
+            expected_paths.extend([*prefix, "inner_loop", f"iter_{inner}"] for inner in range(3))
+        assert paths == expected_paths
+
+
+def test_reused_nodeset_inherits_the_lock_of_each_call(tmp_path):
+    source = example(tmp_path / "source", "python/integration")
+    workspace_path = source / "vibeflow_config.jsonc"
+    configs = source / "project/configs"
+    root = json.loads((configs / "pass_global_state_execution_lock.jsonc").read_text(encoding="utf-8"))
+    body = root["pipeline"]
+    start, probe, end = body["nodes"]
+    del probe["execution_lock"]
+    del body["execution_lock"], body["outputs"]
+    definition = {
+        "type_key": "sandbox.locked_probe", "display_name": "Reusable probe",
+        "description": "Observes shared state under its caller's lock.",
+        "requires": [], "provides": [], "expand": True, "rulesets": [], "pipeline": body,
+    }
+    body_path = write(configs / "nodeset_types/locked_probe.jsonc", definition)
+    keys = {"first": "sandbox.state.first", "second": "sandbox.state.second"}
+    calls = [
+        {"id": name, "definition_id": "sandbox.locked_probe", "display_name": name,
+         "description": "Invokes the shared probe.", "execution_lock": {"key": key}}
+        for name, key in keys.items()
+    ]
+    root.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/locked_probe.jsonc"}], pipeline={
+        "nodes": [start, *calls, {**end, "definition_id": start["definition_id"]}],
+        "edges": [["start", "first"], ["first", "second"], ["second", "end"]],
+        "entry_mode": "async",
+    })
+    config = write(configs / "two_locked_calls.jsonc", root)
+    options = ["--workspace", workspace_path, "--config", config]
+    architecture_path = tmp_path / "architecture.jsonc"
+    cli(source, "export-architecture", *options, "--output", architecture_path)
+    architecture = json.loads("\n".join(architecture_path.read_text(encoding="utf-8").splitlines()[2:]))
+    workflow = architecture["workflow"]
+    assert workflow["contains_global_state"]
+    assert workflow["entry_nodes"] == ["start"]
+    assert workflow["terminal_nodes"] == ["end"]
+    assert workflow["summary"]["reported_edges"] == 3
+    for row in workflow["nodes"]:
+        if row["id"] in keys:
+            assert row["contains_global_state"]
+            assert row["execution_lock"] == {"key": keys[row["id"]], "scope": "block"}
+
+    for layout in ("default", "review-columns"):
+        diagram = tmp_path / (layout + ".mmd")
+        cli(source, "export-mermaid", *options, "--expand-nodesets", "--mermaid-layout", layout, "--output", diagram)
+        text = diagram.read_text(encoding="utf-8")
+        for name, key in keys.items():
+            probe_line = next(line for line in text.splitlines() if f"{name}__state" in line and "id: state" in line)
+            assert f"execution_lock: {key} (block, inherited)" in probe_line
+
+    bundle = tmp_path / "bundle"
+    cli(source, "build", *options, "--out-dir", bundle)
+    relocated = bundle.rename(tmp_path / "relocated")
+    request = write(tmp_path / "request.json", {"workspace": str(workspace_path), "mode": "async"})
+    for deployment, path in (("source", config), ("bundle", relocated)):
+        result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py", deployment,
+                         path, request, tmp_path / "runs", cwd=tmp_path,
+                         env={"PYTHONPATH": None} if deployment == "bundle" else None)
+        payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+        trace = Path(payload["run_dir"]) / "runtime_trace.jsonl"
+        events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines()]
+        observed = [(event["path"], event["details"]["key"], event["details"]["scope"])
+                    for event in events if event["kind"] == "global_state_enter"]
+        assert observed == [([name, "state"], key, "block") for name, key in keys.items()]
+
+    body["execution_lock"] = {"key": keys["first"]}
+    write(body_path, definition)
+    invalid = cli(source, "validate", *options, "--json", success=False)
+    assert invalid.returncode != 0
+    conflicts = [item for item in findings(invalid) if item["code"] == "GRAPH.EXECUTION_LOCK.NESTED_KEY_CONFLICT"]
+    assert any(item["details"].get("parent_key") == keys["second"]
+               and item["details"].get("child_key") == keys["first"] for item in conflicts), conflicts
+
+
 @pytest.mark.parametrize("family,row,deployment", DEPLOYED_ROWS,
     ids=[f"{family}-{row.get('name',row['config'])}-{deployment}" for family,row,deployment in DEPLOYED_ROWS])
 @pytest.mark.parametrize("execution", ["plan","block","compiled"])
@@ -61,7 +186,7 @@ def test_python_graph_results(projects, bundles, tmp_path, family, row, executio
         input_file,tmp_path / "runs",cwd=tmp_path,env={"PYTHONPATH":None} if deployment == "bundle" else None,
         success=not planned_block)
     if planned_block:
-        assert result.returncode != 0 and "block execution requires a compiled graph block" in result.stderr
+        assert result.returncode != 0 and "pipeline: planned_scale:planned_stub" in result.stderr
         return
     payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
     actual = payload["outputs"]
@@ -114,7 +239,6 @@ def test_graph_error_boundaries(projects,tmp_path,row):
 @pytest.mark.parametrize("execution",["plan","block","compiled"])
 @pytest.mark.parametrize("trace",["full","boundary","off"])
 def test_deployed_trace_modes_publish_user_visible_detail(bundles,tmp_path,execution,trace):
-    from pathlib import Path
     target=bundles("math","nested.jsonc")
     request=write(tmp_path / "request.json",{"initial":{"calc.a":4,"calc.b":6},
         "runtime_options":{"execution":execution,"trace":trace}})

@@ -31,11 +31,13 @@
         "description": "Runs input."
       },
       {
-        "offset": 1,
         "id": "prepare",
         "definition_id": "sandbox.prepare_value",
         "display_name": "Prepare",
-        "description": "Runs prepare."
+        "description": "Runs prepare.",
+        "config": {
+          "offset": 1
+        }
       },
       {
         "id": "core",
@@ -44,18 +46,22 @@
         "description": "Runs core."
       },
       {
-        "threshold": 8,
         "id": "route",
         "definition_id": "sandbox.route_decision",
         "display_name": "Route",
-        "description": "Runs route."
+        "description": "Runs route.",
+        "config": {
+          "threshold": 8
+        }
       },
       {
-        "bonus": 5,
         "id": "external",
         "definition_id": "sandbox.external_boost",
         "display_name": "External",
-        "description": "Runs external."
+        "description": "Runs external.",
+        "config": {
+          "bonus": 5
+        }
       },
       {
         "id": "store",
@@ -111,7 +117,8 @@
       },
       {
         "from": "core",
-        "to": "external"
+        "to": "external",
+        "schedule": false
       },
       {
         "from": "route",

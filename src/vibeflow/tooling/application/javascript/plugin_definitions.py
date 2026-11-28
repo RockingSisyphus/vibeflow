@@ -1,5 +1,6 @@
 """JavaScript Application adapter for fixed plugin bootstrap."""
 from vibeflow.targets.javascript.sdk.loading import load_plugin
+from vibeflow.targets.javascript.frontend.source_files import SOURCE_SUFFIXES
 
 
 def attach_definitions(catalog, definitions):
@@ -33,7 +34,7 @@ def plugin_source_paths(definition, contribution, *, owner, workspace, package, 
         for _, locator in implementation_sources(implementation))
     if delayed:
         files = [str(path) for path in package.rglob("*") if path.is_file()
-                 and path.suffix in {".ts", ".js", ".mts", ".cts", ".mjs", ".cjs", ".tsx", ".jsx"}
+                 and path.suffix in SOURCE_SUFFIXES
                  and "node_modules" not in path.relative_to(package).parts]
         package_root = (getattr(owner, "toolchain_root", None) or owner.path) / owner.project_config.get("javascript", {}).get("package_root", ".")
         facts = run_quality_facts_driver({"qualityRoot":str(owner.path), "qualityFiles":files},

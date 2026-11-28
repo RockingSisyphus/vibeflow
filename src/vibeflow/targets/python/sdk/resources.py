@@ -6,6 +6,7 @@ import inspect
 from pathlib import Path
 from typing import Any, Mapping
 
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.core.descriptors.models import SourceLocator, DescriptorModelError
 from vibeflow.core.rules.models import RuleCall, RuleRelation, RulesetDescriptor
@@ -130,9 +131,11 @@ def data_schema(*, type_key: str, schema, **options):
 
 
 
-def node_type(*, id: str, **options):
+def node_type(*, id: str, flow_kind: FlowKind = FlowKind.PROCESS, **options):
     """Declare an implementation-free NodeType shell owned by a Plugin."""
-    return _declare("node_type", {"id": id, **options})
+    if not isinstance(flow_kind, FlowKind):
+        raise TypeError("node_type.flow_kind must be a FlowKind")
+    return _declare("node_type", {"id": id, "flow_kind": flow_kind.value, **options})
 
 
 def base_lib(*, id: str, source=None, **options):

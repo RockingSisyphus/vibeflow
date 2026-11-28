@@ -24,7 +24,7 @@ AI 开始项目开发时，应优先阅读已有架构资料，先了解项目�
 
 ## 项目与 root 总览怎么读
 
-`PROJECT_ARCHITECTURE.jsonc` 使用 `vibeflow.project-architecture.v2` 格式：
+`PROJECT_ARCHITECTURE.jsonc` 使用 `vibeflow.project-architecture.v3` 格式：
 
 - `purpose` 和 `directories` 说明项目用途及顶层目录职责。
 - `roots` 中每项包含 `id`、`path`、`purpose`、`target` 和 `workflows`。root 的普通子目录不在这里递归展开。

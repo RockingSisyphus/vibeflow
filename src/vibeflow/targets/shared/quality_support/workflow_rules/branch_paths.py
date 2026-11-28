@@ -5,7 +5,6 @@ Unknown expressions, cycles and oversized path sets never prove exclusivity.
 """
 from collections import deque
 
-from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _parse_when
 
 
 class BranchPaths:
@@ -14,8 +13,8 @@ class BranchPaths:
     def __init__(self, graph, compiled):
         self.incoming = {node.id: [] for node in graph.nodes}
         outgoing = {node.id: [] for node in graph.nodes}
-        self.transfers = tuple(compiled.resolved_transfer_edges)
-        for edge in compiled.resolved_schedule_edges:
+        self.transfers = tuple(compiled.transfer_edges)
+        for edge in compiled.schedule_edges:
             self.incoming[edge.target].append(edge)
             outgoing[edge.source].append(edge.target)
         pending = {name: len(edges) for name, edges in self.incoming.items()}
@@ -51,11 +50,10 @@ class BranchPaths:
         paths = self.paths.get(edge.source)
         if paths is None:
             return None
-        condition = _parse_when(edge.when)
+        condition = edge.condition
         if condition is None:
             return paths
-        key, operator, value = condition
-        atom = (edge.source, key, operator, value)
+        atom = (edge.source, condition.key, condition.operator, condition.literal)
         return tuple((*path, atom) for path in paths)
 
     @staticmethod

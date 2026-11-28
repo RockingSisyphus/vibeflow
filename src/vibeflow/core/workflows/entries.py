@@ -1,8 +1,19 @@
-"""Named entry contracts and projection of an already compiled graph."""
+"""Named entry declarations and their checked graph projections."""
+
+from __future__ import annotations
+
 from dataclasses import dataclass, replace
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
-from vibeflow.core.contracts import parse_pipeline_inputs, parse_pipeline_outputs
+from vibeflow.core.constants import FlowKind
+from vibeflow.core.contracts import PipelineInputSpec, PipelineOutputSpec, parse_pipeline_inputs, parse_pipeline_outputs
+
+if TYPE_CHECKING:
+    from vibeflow.core.compiler import CompiledGraph
+    from vibeflow.core.findings import HealthFinding
+    from vibeflow.core.flow import GraphConfig, EdgeSpec, NodeCallSpec
+    from vibeflow.core.models import CoreCompilation
 
 
 @dataclass(frozen=True)
@@ -18,6 +29,22 @@ class EntrySpec:
         if self.outputs is not None:
             result["outputs"] = [item.to_dict() for item in self.outputs]
         return result
+
+
+class EntryScopeError(ValueError):
+    def __init__(self, field):
+        self.field = field
+        super().__init__(f"{field} is only valid in the workflow's root pipeline")
+
+
+def parse_graph_entries(pipeline, *, node_ids, workflow_root, field):
+    if not workflow_root:
+        for name in ("entries", "default_entry"):
+            if name in pipeline:
+                raise EntryScopeError(f"{field}.{name}")
+        return {}
+    return parse_entries(pipeline.get("entries", {}), node_ids=node_ids,
+        default=pipeline.get("default_entry", ""), field=f"{field}.entries")
 
 
 def parse_entries(value, *, node_ids, default="", field="pipeline.entries"):
@@ -41,75 +68,88 @@ def parse_entries(value, *, node_ids, default="", field="pipeline.entries"):
     return result
 
 
+def default_entry_name(entries, default=""):
+    return default or (next(iter(entries)) if len(entries) == 1 else None)
+
+
 def choose_entry(entries, default="", entry=None):
     if not entries:
         if entry is not None:
             raise ValueError(f"unknown workflow entry: {entry}")
         return None
-    selected = entry if entry is not None else default or (next(iter(entries)) if len(entries) == 1 else None)
+    selected = entry if entry is not None else default_entry_name(entries, default)
     if selected not in entries:
         raise ValueError("select a workflow entry: " + ", ".join(entries))
     return selected
 
 
+@dataclass(frozen=True)
+class CompiledEntry:
+    """Checked nodes, authored edges, public ports and resolved topology for an entry."""
+
+    nodes: tuple[NodeCallSpec, ...]
+    edges: tuple[EdgeSpec, ...]
+    inputs: tuple[PipelineInputSpec, ...]
+    outputs: tuple[PipelineOutputSpec, ...]
+    topology: CompiledGraph
+    findings: tuple[HealthFinding, ...]
+
+    def graph_for(self, graph: GraphConfig, name: str) -> GraphConfig:
+        # Graph rules may limit the caller's Nodeset definitions. Carry that
+        # scope into the entry rather than restoring the unscoped registry.
+        return replace(graph, nodes=self.nodes, edges=self.edges, inputs=self.inputs,
+            outputs=self.outputs, entries={}, default_entry="", selected_entry=name)
+
+
 def project_entry(graph, compiled, entry=None):
-    """Select existing nodes/routes and contracts; never recompile business code."""
+    """Select the Core result for an entry and retain the caller's graph scope."""
     selected = choose_entry(graph.entries, graph.default_entry, entry)
     if selected is None:
         return graph, compiled
-    definition = graph.entries[selected]
-    routes = compiled.resolved_schedule_edges
-    if compiled.flow_kinds.get(definition.start) != "terminal" or any(e.target == definition.start for e in routes):
-        raise ValueError(f"entry '{selected}' must start at a terminal without incoming schedule edges")
-    active, pending = set(), [definition.start]
+    result = compiled.entries[selected]
+    return result.graph_for(graph, selected), result.topology
+
+
+def entry_memberships(entries, compiled):
+    """Find the calls reached by each start using the resolved schedule edges."""
     outgoing = {}
-    for edge in routes:
+    incoming = set()
+    for edge in compiled.schedule_edges:
         outgoing.setdefault(edge.source, []).append(edge.target)
-    while pending:
-        current = pending.pop()
-        if current not in active:
-            active.add(current)
-            pending.extend(outgoing.get(current, ()))
-    return project_selected_graph(graph, compiled, selected, active)
+        incoming.add(edge.target)
+    for name, definition in entries.items():
+        start = definition.start
+        if compiled.flow_kinds.get(start) is not FlowKind.TERMINAL or start in incoming:
+            raise ValueError(f"entry '{name}' must start at a terminal without incoming schedule edges")
+        active, pending = set(), [start]
+        while pending:
+            current = pending.pop()
+            if current not in active:
+                active.add(current)
+                pending.extend(outgoing.get(current, ()))
+        yield name, active
 
 
-def project_selected_graph(graph, compiled, selected, active):
+def project_entry_config(graph, selected, active):
     """Filter a checked graph using a previously prepared entry selection."""
     definition = graph.entries[selected]
     keep_edges = lambda values: tuple(e for e in values if e.source in active and e.target in active)
-    projected = replace(graph, nodes=tuple(n for n in graph.nodes if n.id in active),
+    return replace(graph, nodes=tuple(n for n in graph.nodes if n.id in active),
         edges=keep_edges(graph.edges),
         inputs=graph.inputs if definition.inputs is None else definition.inputs,
         outputs=graph.outputs if definition.outputs is None else definition.outputs,
         entries={}, default_entry="", selected_entry=selected)
-    edge_fields = ("explicit_edges", "data_edges", "effective_edges", "mainline_edges",
-                   "data_bypass_edges", "schedule_edges", "transfer_edges")
-    updates = {key: keep_edges(getattr(compiled, key)) for key in edge_fields}
-    updates.update(order=tuple(n for n in compiled.order if n in active),
-        flow_kinds={k: v for k, v in compiled.flow_kinds.items() if k in active},
-        effect_scopes={k: v for k, v in compiled.effect_scopes.items() if k in active},
-        providers=compiled.entry_providers.get(selected, {k: v for k, v in compiled.providers.items() if v in active}),
-        entry_providers={},
-        consumers={k: tuple(n for n in v if n in active) for k, v in compiled.consumers.items()},
-        contains_global_state=any(compiled.flow_kinds.get(n) == "global_state" for n in active))
-    return projected, replace(compiled, **updates)
 
+def project_execution_entry(compilation: CoreCompilation, entry=None) -> CoreCompilation:
+    """Select checked execution facts and diagnostics in the same scope."""
+    from vibeflow.core.nodeset_dependencies import reachable_nodeset_types
 
-def execution_graph(graph):
-    """Keep a named entry's referenced definitions, without interpreting code."""
-    if not graph.selected_entry:
-        return graph
-    from vibeflow.core.flow import LOOP_DEFINITION_IDS
-
-    def visit(current, inherited, active=()):
-        available = {**inherited, **current.nodeset_types}
-        keys = {node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
-                for node in current.nodes}
-        definitions = {}
-        for key in keys & available.keys():
-            definition = available[key]
-            definitions[key] = (definition if key in active else replace(definition,
-                graph=visit(definition.graph, available, (*active, key))))
-        return replace(current, nodeset_types=definitions)
-
-    return visit(graph, {})
+    graph = compilation.workflow.graph
+    name = choose_entry(graph.entries, graph.default_entry, entry)
+    if name is None:
+        return compilation
+    checked = compilation.compiled_graph.entries[name]
+    selected = checked.graph_for(graph, name)
+    selected = replace(selected, nodeset_types=reachable_nodeset_types(selected))
+    return replace(compilation, workflow=replace(compilation.workflow, graph=selected),
+                   compiled_graph=checked.topology, findings=checked.findings)

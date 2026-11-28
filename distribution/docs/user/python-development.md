@@ -10,10 +10,9 @@
 from vibeflow.targets.python.sdk import node
 
 @node(
-    id="example.normalize_text", node_type="vibeflow.node",
+    id="example.normalize_text", node_type="vibeflow.type.process",
     display_name="Normalize text",
     description="Normalizes whitespace in supplied text.",
-    rulesets=["vibeflow.process"],
     contract={
         "requires": [{"type": "text.raw", "cardinality": "exactly_one", "display_name": "Raw text"}],
         "provides": [{"key": "normalized_text", "type": "text.normalized", "display_name": "Normalized text"}],
@@ -73,7 +72,7 @@ workflow 保留 JSONC 和原生连边，下面是插件选择与 Node 调用片�
 from vibeflow.targets.python.sdk import node, SourceLocator
 
 late_node = node(
-    id="example.late", node_type="vibeflow.node", contract={}, rulesets=["vibeflow.process"],
+    id="example.late", node_type="vibeflow.type.process", contract={},
     source=SourceLocator(kind="file", ref="nodes/late.py", export="LateNode"),
 )
 ```
@@ -108,7 +107,7 @@ Node、插件及支撑代码按原包路径保留，包内资源随包收集。�
 
 搬迁后也可从 bundle 自带的框架导入 API：将 `<bundle>/_framework` 加入 Python 模块搜索路径，再调用 `load_bundle()`。构建返回的 `PythonBuildResult.health` 保留静态审查的 PASS/CONCERNS；运行沿用 CheckedRunResult/CheckedRunError 和执行报告。
 
-同一 bundle 可创建独立 runtime；节点实例、线程、取消与锁属于运行期。`create_runtime()` 准备结构，在首次 `run()` 中先创建运行时插件，再绑定 Node；复用这个 runtime 会保留 Node 实例，每次执行重新创建和释放运行时插件。普通运行输入和运行时全局值保留对象引用，普通 Node 配置按现有规则生成独立容器。编译插件在构建时运行；runtime 插件按每次执行创建并在任务收尾后释放。`plan`、`block`、`compiled` 与 Hook/trace 选项沿用源码 runtime。
+同一 bundle 可创建独立 runtime。`create_runtime()` 准备结构，首次执行时先创建运行时插件，再绑定 Node。复用 runtime 会保留 Node 实例，每次执行重新创建和释放运行时插件。普通运行输入和运行时全局值保留对象引用，普通 Node 配置生成独立容器。编译插件在构建时运行。源码和 AOT 的 `execution` 选项含义相同，`plan` 关闭图级 Block 跟踪和对应钩子，`block` 要求支持，`compiled` 在支持时启用。
 
 声明 delegated CLI 合同的图可运行：
 
@@ -120,7 +119,7 @@ python candidate-bundle/run.py delegate-cli -- --help
 
 构建元数据的共同头保存工作流、ABI、入口和文件，`target_metadata` 保存该语言的 profile、工具链与绑定定位。
 
-Python AOT 使用 `vibeflow.aot-build.v8`。原生快照共用类型表，块记录由配套框架绑定到共享执行函数。v7 及更早的包可用自带的 `run.py` 或配套框架继续运行。通过新版框架的 `load_bundle()` 使用工作流时，请将旧包重新构建到新目录。`--replace` 用于同格式的完整构建目录。
+Python AOT 使用 `vibeflow.aot-build.v12`。原生配置保存一份根图和一张 Nodeset 定义表，调用块通过类型引用共用定义，参数分别绑定到各自路径。旧格式的包可用自带的 `run.py` 或配套框架运行。改用新版 `load_bundle()` 时，请重新构建到新目录。`--replace` 用于同格式的完整构建目录。
 
 ## 原生异步入口与生命周期
 

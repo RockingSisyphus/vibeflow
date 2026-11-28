@@ -1,11 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const receiveEvent = defineNode({"node_type":"vibeflow.node",
+export const receiveEvent = defineNode({"node_type":"vibeflow.type.process",
   id: "sandbox.receive_event",
   display_name: "Receive call event",
   description: "Forwards the call status and a numeric payload to conditional routes.",
   version: "1.0.0",
-  flow_kind: "process",
-  rulesets: ["vibeflow.process"],
   contract: {
     requires: [{ type: "sandbox.call.event", cardinality: "exactly_one", display_name: "Call event" }],
     provides: [
@@ -19,13 +17,11 @@ export const receiveEvent = defineNode({"node_type":"vibeflow.node",
     source: { kind: "file", ref: "nodes/conditional_routes.ts", export: "receiveEvent" } }],
 });
 
-export const finishCall = defineNode({"node_type":"vibeflow.node",
+export const finishCall = defineNode({"node_type":"vibeflow.type.process",
   id: "sandbox.finish_call",
   display_name: "Finish call",
   description: "Consumes exactly one payload and adds one when a route activates it.",
   version: "1.0.0",
-  flow_kind: "process",
-  rulesets: ["vibeflow.process"],
   contract: {
     requires: [{ type: "sandbox.number", cardinality: "exactly_one", display_name: "Payload" }],
     provides: [{ key: "result", type: "sandbox.math.result", display_name: "Result" }],

@@ -56,7 +56,7 @@ def _rule_resources(registry, *, purity_policy=None, quality_policy=None):
                          "previous_source":origins.get((kind,descriptor.id),"")})
                 target[descriptor.id] = descriptor
                 origins.setdefault((kind,descriptor.id),source)
-    from vibeflow.targets.python.rules.source_quality import bound_source_quality_defaults
+    from vibeflow.targets.shared.rule_support.source_quality import bound_source_quality_defaults
     from vibeflow.targets.python.quality.project_context import source_quality_policy
     for rule_id,defaults in bound_source_quality_defaults(native_rule_bindings(registry, rules),
         quality_policy or source_quality_policy(purity_policy), rules=rules, origins=native_rule_origins(registry)).items():

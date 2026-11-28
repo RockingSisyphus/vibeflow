@@ -15,7 +15,7 @@ def add_build_parser(subparsers):
 
 
 def handle_build(args):
-    from vibeflow.tooling.application.python.build import PythonBuildRequest, build_python_aot
+    from vibeflow.tooling.application.python.build import PythonBuildError, PythonBuildRequest, build_python_aot
     try:
         result = build_python_aot(PythonBuildRequest(workspace=args.workspace,config=args.config,
             out_dir=args.out_dir,include=tuple(args.include),replace=args.replace,preview_root=getattr(args, "preview_root", None)))
@@ -25,6 +25,10 @@ def handle_build(args):
         print(json.dumps(add_result_scope(payload,'vibeflow_build',checked_ids=(
             'config_registration','node_contract_shape','data_reachability','control_flow','target_build')),ensure_ascii=False))
         return 0
+    except PythonBuildError as error:
+        payload = {'status':'ERROR', 'code':error.code, 'error':str(error), 'health':error.health.to_dict()}
+        print(json.dumps(add_result_scope(payload,'vibeflow_build',checked_ids=()),ensure_ascii=False))
+        return 1
     except Exception as error:
         print(json.dumps(add_result_scope({'status':'ERROR','error':str(error)},'vibeflow_build',checked_ids=()),ensure_ascii=False))
         return 1

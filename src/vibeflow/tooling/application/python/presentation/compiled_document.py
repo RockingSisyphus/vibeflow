@@ -1,15 +1,21 @@
 """Serialize checked compilation facts without loading a graph renderer."""
 from typing import Mapping
 
-from vibeflow.core.compiler import CompiledGraph
+from vibeflow.core.compiler import CompiledGraph, ExecutionLockBinding
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
-from vibeflow.core.flow import GraphConfig, NodeCallSpec, STATUS_PLANNED
-from vibeflow.targets.python.runtime.helpers import has_planned, planned_items
-from .review_model import node_flow_kind, nodeset_for_node
+from vibeflow.core.flow import GraphConfig, STATUS_PLANNED
+from vibeflow.targets.python.runtime.helpers import planned_items
+from vibeflow.core.rules.models import plain
+from vibeflow.tooling.architecture.graph_facts import execution_lock_data
+from .review_model import node_flow_kind
 from .review_model import node_review_effect_scope, resources_payload
 
 
-def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resources: object | None = None) -> dict[str, object]:
+def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resources: object | None = None,
+                           planned=None) -> dict[str, object]:
+    domains = compiled.execution_domains
+    if planned is None:
+        planned = planned_items(graph)
     payload: dict[str, object] = {
         "nodes": [
             {
@@ -19,19 +25,11 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
                 "provides": providers_to_dicts(node.provides),
                 "status": node.status,
                 "planned_behavior": node.planned_behavior.to_dict(),
-                "flow_kind": node_flow_kind(node, compiled),
+                "flow_kind": plain(node_flow_kind(node, compiled)),
                 "effect_scope": node_review_effect_scope(graph, node, None, compiled=compiled),
 
-                "execution_lock": (
-                    node.execution_lock.to_dict()
-                    if node.execution_lock is not None
-                    else None
-                ),
-                "effective_execution_lock": _effective_execution_lock_payload(
-                    graph,
-                    node,
-                    graph_lock_scope="root",
-                ),
+                "execution_lock": _declared_lock_key(domains.call_locks.get((node.id,))),
+                "effective_execution_lock": execution_lock_data(domains.call_locks.get((node.id,))),
                 "metadata": node.metadata.to_dict(),
                 "style": node.style.to_dict(),
                 "similar_to": node.similar_to.to_dict(),
@@ -41,13 +39,7 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
             }
             for node in graph.nodes
         ],
-        "explicit_edges": [list(edge.pair) for edge in compiled.explicit_edges],
-        "data_edges": [list(edge.pair) for edge in compiled.data_edges],
-        "effective_edges": [{"from": edge.source, "to": edge.target, "when": edge.when} for edge in compiled.effective_edges],
-        "mainline_edges": [list(edge.pair) for edge in compiled.mainline_edges],
-        "data_bypass_edges": [list(edge.pair) for edge in compiled.data_bypass_edges],
-        "schedule_edges": [list(edge.pair) for edge in compiled.schedule_edges],
-        "transfer_edges": [list(edge.pair) for edge in compiled.transfer_edges],
+        "edges": [edge.to_dict() for edge in compiled.edges],
         "providers": dict(compiled.providers),
         "entry_providers": {name: dict(providers) for name, providers in compiled.entry_providers.items()},
         "consumers": {key: list(values) for key, values in compiled.consumers.items()},
@@ -61,13 +53,9 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
             }
             for nodeset in sorted(graph.nodeset_types.values(), key=lambda item: item.type_key)
         ],
-        "planned": [dict(item) for item in planned_items(graph)],
-        "production_ready": not has_planned(graph),
-        "execution_lock": (
-            graph.execution_lock.to_dict()
-            if graph.execution_lock is not None
-            else None
-        ),
+        "planned": list(planned),
+        "production_ready": not planned,
+        "execution_lock": _declared_lock_key(domains.block_locks.get(())),
         "contains_global_state": compiled.contains_global_state,
     }
     if graph.root_id or graph.root_path or graph.source_path:
@@ -78,6 +66,10 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
     if resource_payload:
         payload["resources"] = resource_payload
     return payload
+
+
+def _declared_lock_key(lock: ExecutionLockBinding | None) -> dict[str, str] | None:
+    return {"key": lock.key} if lock is not None and not lock.inherited else None
 
 
 def _resource_payload_has_planned(
@@ -97,26 +89,3 @@ def _resource_payload_has_planned(
         if isinstance(group, (list, tuple))
         for item in group
     )
-
-
-def _effective_execution_lock_payload(
-    graph: GraphConfig,
-    node: NodeCallSpec,
-    *,
-    graph_lock_scope: str,
-) -> dict[str, object] | None:
-    nodeset = nodeset_for_node(graph, node)
-    if node.execution_lock is not None:
-        return {
-            "key": node.execution_lock.key,
-            "scope": "block" if nodeset is not None else "node",
-            "inherited": False,
-        }
-    if graph.execution_lock is not None:
-        return {
-            "key": graph.execution_lock.key,
-            "scope": graph_lock_scope,
-            "inherited": True,
-        }
-    return None
-

@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import asyncio
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Iterator
+from typing import TYPE_CHECKING, AsyncIterator, Iterator
 
-from vibeflow.core.constants import FLOW_KIND_GLOBAL_STATE
-from vibeflow.core.flow import STATUS_PLANNED
-from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
+from vibeflow.core.constants import FlowKind
+from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, finish_actions
 from vibeflow.targets.python.runtime.execution_locks import (
     CURRENT_EXECUTION_LEASE,
     PROCESS_EXECUTION_LOCK_COORDINATOR,
     ExecutionLease,
+    ExecutionLockAcquisition,
     ExecutionLockToken,
 )
+
+if TYPE_CHECKING:
+    from vibeflow.targets.python.runtime.planning import NodeFrame
 
 
 _CURRENT_EXECUTION_LOCK_STACK: ContextVar[tuple[tuple[str, str], ...]] = ContextVar(
@@ -28,36 +32,38 @@ _CURRENT_EXECUTION_LOCK_STACK: ContextVar[tuple[tuple[str, str], ...]] = Context
 class _HeldExecutionLock:
     token: ExecutionLockToken
     context_token: object
+    scope: str
 
 
 class RuntimeExecutionLockMixin:
     def _reset_execution_lock_state(self) -> None:
         self._lease: ExecutionLease | None = None
         self._lease_context_token = None
-        self._run_lock_tokens: list[tuple[_HeldExecutionLock, str]] = []
+        self._run_lock_tokens: list[_HeldExecutionLock] = []
         self._global_state_started = False
         self._global_state_nodes: list[str] = []
 
-    def _begin_execution_lease(self) -> None:
-        inherited = CURRENT_EXECUTION_LEASE.get()
-        self._lease = inherited or ExecutionLease.create()
+    @contextmanager
+    def _start_execution_lease(self):
+        self._lease = CURRENT_EXECUTION_LEASE.get() or ExecutionLease.create()
         self._lease_context_token = CURRENT_EXECUTION_LEASE.set(self._lease)
         try:
-            root_lock = self.graph.execution_lock
-            if root_lock is not None:
-                scope = "block" if self._trace_path_prefix else "root"
-                held = self._acquire_execution_lock(
-                    root_lock.key,
-                    mode="exclusive",
-                    scope=scope,
-                )
-                self._run_lock_tokens.append((held, scope))
-        except BaseException:
-            try:
-                self._release_run_execution_locks()
-            finally:
-                self._reset_lease_context()
+            yield self._plan.block.execution_lock
+        except BaseException as error:
+            finish_actions((self._release_run_execution_locks, self._reset_lease_context), primary=error)
             raise
+
+    def _begin_execution_lease(self) -> None:
+        with self._start_execution_lease() as lock:
+            if lock is not None:
+                held = self._acquire_execution_lock(lock.key, mode="exclusive", scope=lock.scope)
+                self._run_lock_tokens.append(held)
+
+    async def _begin_execution_lease_async(self) -> None:
+        with self._start_execution_lease() as lock:
+            if lock is not None:
+                held = await self._acquire_execution_lock_async(lock.key, mode="exclusive", scope=lock.scope)
+                self._run_lock_tokens.append(held)
 
     def _end_execution_lease(self) -> None:
         try:
@@ -76,9 +82,9 @@ class RuntimeExecutionLockMixin:
         pending = list(reversed(self._run_lock_tokens))
         self._run_lock_tokens = []
         first_error: BaseException | None = None
-        for held, scope in pending:
+        for held in pending:
             try:
-                self._release_execution_lock(held, scope=scope)
+                self._release_execution_lock(held)
             except BaseException as exc:
                 # One trace or release failure must never strand the other
                 # execution domains held by this root lease.
@@ -87,15 +93,7 @@ class RuntimeExecutionLockMixin:
         if first_error is not None:
             raise first_error
 
-    def _acquire_execution_lock(
-        self,
-        key: str,
-        *,
-        mode: str,
-        scope: str,
-        node_name: str = "pipeline",
-        definition_id: str = "pipeline",
-    ) -> _HeldExecutionLock:
+    def _prepare_lock_acquisition(self, key, *, mode, scope, node_name, definition_id):
         lease = self._lease
         if lease is None:  # pragma: no cover - guarded by run lifecycle
             raise RuntimeError("execution lock acquired without a run lease")
@@ -128,12 +126,43 @@ class RuntimeExecutionLockMixin:
                 f"cannot acquire execution lock '{key}' while user lock "
                 f"'{active_user_keys[-1]}' is held"
             )
-        acquisition = PROCESS_EXECUTION_LOCK_COORDINATOR.acquire(
-            key,
-            mode=mode,
-            lease=lease,
-            allow_reentrant=any(held_key == key for held_key, _ in lock_stack),
-        )
+        request = {"key": key, "mode": mode, "lease": lease,
+            "allow_reentrant": any(held_key == key for held_key, _ in lock_stack)}
+        return request, details, lock_stack
+
+    def _acquire_execution_lock(
+        self, key: str, *, mode: str, scope: str,
+        node_name: str = "pipeline", definition_id: str = "pipeline",
+    ) -> _HeldExecutionLock:
+        request, details, lock_stack = self._prepare_lock_acquisition(
+            key, mode=mode, scope=scope, node_name=node_name, definition_id=definition_id)
+        acquisition = PROCESS_EXECUTION_LOCK_COORDINATOR.acquire(**request)
+        return self._complete_lock_acquisition(acquisition, details, lock_stack, node_name, definition_id)
+
+    async def _acquire_execution_lock_async(
+        self, key: str, *, mode: str, scope: str,
+        node_name: str = "pipeline", definition_id: str = "pipeline",
+    ) -> _HeldExecutionLock:
+        from vibeflow.targets.python.runtime.lifecycle import NodeCancelled
+
+        request, details, lock_stack = self._prepare_lock_acquisition(
+            key, mode=mode, scope=scope, node_name=node_name, definition_id=definition_id)
+        self._signal.throw_if_aborted()
+        loop, task = asyncio.get_running_loop(), asyncio.current_task()
+        unsubscribe = self._signal.subscribe(lambda reason: loop.call_soon_threadsafe(task.cancel))
+        try:
+            acquisition = await PROCESS_EXECUTION_LOCK_COORDINATOR.acquire_async(**request)
+        except asyncio.CancelledError:
+            if self._signal.aborted:
+                raise NodeCancelled("VF_ABORTED: cancelled while waiting for execution lock")
+            raise
+        finally:
+            unsubscribe()
+        return self._complete_lock_acquisition(acquisition, details, lock_stack, node_name, definition_id)
+
+    def _complete_lock_acquisition(
+        self, acquisition: ExecutionLockAcquisition, details, lock_stack, node_name, definition_id,
+    ) -> _HeldExecutionLock:
         acquired_details = dict(details)
         acquired_details["wait_ms"] = acquisition.waited_ms
         acquired_details["reentrant"] = acquisition.token.reentrant
@@ -150,16 +179,14 @@ class RuntimeExecutionLockMixin:
             # because no outer finally block can know about the token yet.
             PROCESS_EXECUTION_LOCK_COORDINATOR.release(acquisition.token)
             raise
-        context_token = _CURRENT_EXECUTION_LOCK_STACK.set(
-            (*lock_stack, (key, scope))
-        )
-        return _HeldExecutionLock(acquisition.token, context_token)
+        scope = details["scope"]
+        context_token = _CURRENT_EXECUTION_LOCK_STACK.set((*lock_stack, (acquisition.token.key, scope)))
+        return _HeldExecutionLock(acquisition.token, context_token, scope)
 
     def _release_execution_lock(
         self,
         held: _HeldExecutionLock,
         *,
-        scope: str,
         node_name: str = "pipeline",
         definition_id: str = "pipeline",
     ) -> None:
@@ -178,38 +205,33 @@ class RuntimeExecutionLockMixin:
                 "lease_id": token.lease_id,
                 "key": token.key,
                 "domain": token.key,
-                "scope": scope,
+                "scope": held.scope,
                 "mode": token.mode,
                 "reentrant": token.reentrant,
             },
         )
 
     @contextmanager
-    def _frame_execution_scope(self, frame: object) -> Iterator[None]:
+    def _frame_execution_scope(self, frame: NodeFrame) -> Iterator[None]:
+        lock = None if frame.is_planned else frame.execution_lock
+        held = self._acquire_execution_lock(lock.key, mode="exclusive", scope=lock.scope,
+            node_name=frame.id, definition_id=frame.definition_id) if lock is not None else None
+        with self._locked_frame_scope(frame, held):
+            yield
+
+    @asynccontextmanager
+    async def _frame_execution_scope_async(self, frame: NodeFrame) -> AsyncIterator[None]:
+        lock = None if frame.is_planned else frame.execution_lock
+        held = await self._acquire_execution_lock_async(lock.key, mode="exclusive", scope=lock.scope,
+            node_name=frame.id, definition_id=frame.definition_id) if lock is not None else None
+        with self._locked_frame_scope(frame, held):
+            yield
+
+    @contextmanager
+    def _locked_frame_scope(self, frame: NodeFrame, held_lock: _HeldExecutionLock | None) -> Iterator[None]:
         node_name = frame.id
         definition_id = frame.definition_id
-        is_planned = getattr(frame, "status", "implemented") == STATUS_PLANNED
-        lock = None if is_planned else getattr(frame, "execution_lock", None)
-        lock_scope = (
-            "block"
-            if getattr(frame, "is_nodeset", False)
-            or getattr(frame, "is_loop", False)
-            else "node"
-        )
-        held_lock: _HeldExecutionLock | None = None
-        if lock is not None:
-            held_lock = self._acquire_execution_lock(
-                lock.key,
-                mode="exclusive",
-                scope=lock_scope,
-                node_name=node_name,
-                definition_id=definition_id,
-            )
-        is_global_state = (
-            not is_planned
-            and getattr(frame, "flow_kind", "") == FLOW_KIND_GLOBAL_STATE
-        )
-        failed = False
+        is_global_state = not frame.is_planned and frame.flow_kind is FlowKind.GLOBAL_STATE
         global_state_entered = False
         primary_error: BaseException | None = None
         try:
@@ -234,7 +256,6 @@ class RuntimeExecutionLockMixin:
                 global_state_entered = True
             yield
         except BaseException as exc:
-            failed = True
             primary_error = exc
             raise
         finally:
@@ -242,7 +263,7 @@ class RuntimeExecutionLockMixin:
             if global_state_entered:
                 try:
                     details = self._lease_details()
-                    details["failed"] = failed
+                    details["failed"] = primary_error is not None
                     self._record_runtime_event(
                         "global_state_exit",
                         node_name,
@@ -255,7 +276,6 @@ class RuntimeExecutionLockMixin:
                 if held_lock is not None:
                     self._release_execution_lock(
                         held_lock,
-                        scope=lock_scope,
                         node_name=node_name,
                         definition_id=definition_id,
                     )

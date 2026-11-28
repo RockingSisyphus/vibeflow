@@ -18,13 +18,13 @@ from vibeflow.targets.python.runtime.types import _RuntimeState
 class RuntimeContractMixin:
     def _validate_public_inputs(self, initial: Mapping[str, Any]) -> None:
         """Apply the canonical closed input contract before running nodes."""
-        known_keys = {input_spec.key for input_spec in self.graph.inputs}
+        known_keys = {input_spec.key for input_spec in self._plan.block.inputs}
         for key in initial:
             if key not in known_keys:
                 raise PipelineRuntimeError(
                     f"unknown workflow input '{key}'"
                 )
-        for input_spec in self.graph.inputs:
+        for input_spec in self._plan.block.inputs:
             if input_spec.required and input_spec.key not in initial:
                 raise PipelineRuntimeError(
                     f"required workflow input '{input_spec.key}' is missing"
@@ -33,14 +33,14 @@ class RuntimeContractMixin:
     def _new_state(self, initial: Mapping[str, Any]) -> _RuntimeState:
         state = _RuntimeState(inboxes={name: [] for name in self._frames})
         input_envelopes = []
-        for provider in self.graph.inputs:
+        for provider in self._plan.block.inputs:
             if provider.key not in initial:
                 continue
             values=getattr(initial,'multiple',{}).get(provider.key)
             if values is None:
                 values = [initial[provider.key]]
             input_envelopes.extend(DataEnvelope(key=provider.key,type=provider.type,value=value,source_node='pipeline.input') for value in values)
-        for node_name in self._initial_input_nodes():
+        for node_name in self._plan.input_targets:
             frame = self._frames[node_name]
             accepted = {requirement.type for requirement in frame.requires}
             state.inboxes[node_name].extend(
@@ -49,29 +49,6 @@ class RuntimeContractMixin:
                 if envelope.type in accepted
             )
         return state
-
-    def _initial_input_nodes(self) -> tuple[str, ...]:
-        nodes: list[str] = []
-        for name in self._plan.order:
-            frame = self._frames[name]
-            if not frame.requires:
-                continue
-            if not frame.incoming:
-                nodes.append(name)
-                continue
-            if any(self._is_empty_start(edge.source) for edge in frame.incoming):
-                nodes.append(name)
-        return tuple(nodes)
-
-    def _is_empty_start(self, node_name: str) -> bool:
-        frame = self._frames.get(node_name)
-        return bool(
-            frame
-            and frame.is_terminal
-            and not frame.incoming
-            and not frame.requires
-            and not frame.provides
-        )
 
     def _resolve_inputs(
         self,

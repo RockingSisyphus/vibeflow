@@ -4,7 +4,7 @@
 
 ## 一个图的多个入口
 
-在 `pipeline` 中声明入口，每个入口指向一个没有入边的 terminal：
+在 workflow 的根 `pipeline` 中声明入口，每个入口指向一个没有调度入边的 terminal：
 
 ```jsonc
 "entries": {
@@ -17,6 +17,8 @@
 入口可声明自己的 `inputs` 和 `outputs`，格式与 pipeline 公共契约一致；省略时继承 pipeline 契约。每个输入仍须显式写 `required`。只执行所选入口可达的路径，汇合不等待其他入口。互斥入口的预处理节点可提供相同业务 key；同一入口内仍不能出现重复 provider。
 
 单入口自动选择；多个入口没有默认值时必须指定名称。未声明命名入口的配置保持原行为。
+
+Nodeset 和 Loop body 由父调用进入。它们的 `pipeline` 使用子图自己的输入输出契约，`entries` 和 `default_entry` 只接受 workflow 根图声明。
 
 内置 `vibeflow.workflow` 规则集要求每张调度图弱连通。忽略调度边方向后，参与流程的节点应在同一个连通分量内。`review` 和 `build` 检查完整图，发现独立分量时报告 `GRAPH.FLOW.DISCONNECTED`，列出各分量的节点及命名入口。仅传数据的边不参与这项检查。彼此独立的流程应分别声明为 workflow。
 
@@ -65,7 +67,7 @@ async def run_pure(self, inputs, params, context):
 
 ## 操作声明与架构展示
 
-Node 定义使用 `workflow_operations` 保存流程事实，例如：
+已实现的协作 Node 选择 `node_type="vibeflow.type.workflow"`。计划中的协作节点在调用配置中选择同一类型。使用该类型的节点必须在自己的声明中填写至少一项 `workflow_operations`。
 
 ```jsonc
 "workflow_operations": [
@@ -74,7 +76,7 @@ Node 定义使用 `workflow_operations` 保存流程事实，例如：
 ]
 ```
 
-只接受 `invoke_sync / call / wait / send / receive / kill`；`wait` 布尔属性只用于 Call，默认 `false`。声明用于构建调用描述、启动清单和预览，不能证明任意业务代码的真实行为。已实现调用读取 Node 定义；尚无定义的 planned 调用可以在调用处保存同名声明，planned 调用不进入实际启动清单。
+操作取值为 `invoke_sync`、`call`、`wait`、`send`、`receive` 或 `kill`。Call 的 `wait` 属性为布尔值，默认 `false`。已实现节点在 Node 定义中声明，`planned` Workflow 节点在调用配置中声明。参数绑定同时解析目标、启动方式和预期交互。已实现调用缺少必要参数或格式错误时，`validate`、项目质量检查和构建会报告调用路径。架构与启动清单读取已绑定的结果，启动清单收录已实现的 Call。
 
 目标及启动方式只放在调用的 `config.workflow`、`config.launch`。Send／Receive 可用 `config.expected_workflows` 描述预期交互对象，它用于展示，不限制消息实际对端。普通副作用检查仍由所选 Rule 负责。
 
@@ -98,7 +100,7 @@ Node 定义使用 `workflow_operations` 保存流程事实，例如：
 
 Kill 节点也必须在 `config.workflow` 声明目标，并从输入取得实例 ID；同一 workflow 运行多份时只停止所选实例。实例归属不匹配会返回 `VF_WORKFLOW_MISMATCH`。Send/Receive 可在 `config.expected_workflows` 中填写上述 workflow 引用列表；它仅描述预期交互，不限制实际通信。
 
-标准节点的流程分类是 `workflow-io`。workflow_operations 只描述操作和等待行为，不重复声明目标、入口或启动方式。
+现有项目升级时，把旧的 `workflow` 或 `workflow-io` 类别迁到 `vibeflow.type.workflow`，补齐操作声明，再重新生成预览和 AOT。
 
 planned Call 保留设计意图供审查，启动清单只收集已实现调用。未来节点的启动配置尚未补齐时，也不会阻止收集已实现调用；其目标不会因此获得启动资格。
 
@@ -134,7 +136,7 @@ Node 标准接入文件随发行物置于 `kernel/javascript/workflow_node.mjs`�
 node kernel/javascript/workflow_node.mjs build/worker/workflow.js
 ```
 
-自定义 Node 或浏览器宿主导入同目录的 `workflow_host.mjs`，以 `runConnected(runWorkflowAsync, {url, id, workflow, ...})` 包装一次调用。`workflow_client.mjs` 公开底层客户端，使用同一 JSON 协议；浏览器自身的启动、权限和资源服务由宿主提供。HTML 预览器保持离线只读，不连接通信服务。
+自定义 Node 或浏览器宿主导入同目录的 `workflow_host.mjs`，以 `runConnected(runWorkflowAsync, {url, id, workflow, descriptor: workflowDescriptor})` 包装一次调用。`descriptor` 用于登记产物的默认命名入口，宿主也可以传入 `entry` 指定自己的默认入口。`workflow_client.mjs` 公开底层客户端，使用同一 JSON 协议；浏览器自身的启动、权限和资源服务由宿主提供。HTML 预览器保持离线只读，不连接通信服务。
 
 ### 外部宿主的 HTTP 接入
 
@@ -142,20 +144,21 @@ node kernel/javascript/workflow_node.mjs build/worker/workflow.js
 
 | 请求 | 宿主职责和响应 |
 |---|---|
-| `register`：`{id?,workflow?,pid?,stop_supported}` | call 启动的宿主使用环境中的 id；独立宿主省略 id。返回 `{id,inputs,entry,workflow}`。每个运行只登记一次，旧终态 ID 不能复用。 |
+| `register`：`{id?,workflow?,entry?,pid?,stop_supported}` | call 启动的宿主使用环境中的 id；独立宿主省略 id。宿主可登记默认命名入口。调用方显式指定的入口优先，最终入口随 `{id,inputs,entry,workflow}` 返回。每个运行只登记一次，旧终态 ID 不能复用。 |
 | `control`：`{id}` | 支持停止的宿主轮询。返回 `{pending:true}`，或 `{stop:true,ended:false}`；宿主收到后取消该次运行，完成实际清理再报告终态。 |
 | `complete`：`{id,state,outputs,error}` | `state` 为 succeeded、failed 或 cancelled。输出和错误须为 JSON。宿主必须在真实执行与清理结束后报告。 |
 | `send`：`{id,sender,port,payload}` | 将消息交给指定实例邮箱；服务确认入队，不等于业务处理完成。 |
-| `receive`：`{id,port}` | 返回 `{sender,port,payload}`，无消息时返回 `{pending:true}` 后继续轮询。 |
+| `receive_ready`：`{id,port,poll?}` | 等待邮箱可读。返回 `{ready:true}` 或 `{pending:true}`，消息继续留在邮箱。 |
+| `receive`：`{id,port}` | 立即取走一条消息并返回 `{sender,port,payload}`。如果邮箱已空，返回 `{pending:true}`。 |
 | `call`：`{sender,workflow,launch,inputs?}` | 客户端自动带上调用实例 `sender`。返回预留 `{id}`；随后请求 `ready`，直到宿主登记。包装脚本退出不会替代登记。 |
 | `ready` / `wait`：`{id}` | 未就绪时返回 `{pending:true}`；ready 返回身份，wait 返回真实终态及输出，可重复读取。 |
 | `kill`：`{id,workflow?}` | 发出停止请求或报告不支持；指定 workflow 时校验实例归属，继续 wait 确认真实结束。 |
 | `instances`：`{}` | 返回实例状态列表，供作者诊断和自行清理。 |
 | `release`：`{id}` | 显式释放已结束实例的记录；运行中的实例不可释放。 |
 
-轮询由服务短暂等待后响应，宿主可结束当前 HTTP 等待来实现本地取消。取消等待不等于 kill。普通退出前完成本地发送队列的交接；各宿主使用相同的实例与消息地址，不共享线程或进程生命周期。
+轮询由服务短暂等待后响应。等待消息时，客户端先用 `receive_ready` 查询邮箱，在确认仍要接收时才发出 `receive`。取消等待时消息仍留在邮箱。发出取信请求后，客户端等待交付结果并返回已取走的消息。同一邮箱有多个接收者时，落空的一方继续等待。`timeout: 0` 直接发起一次取信请求。
 
-启动脚本退出不代表 workflow 结束。宿主注册、消息交接和终态报告决定 call/wait 的结果；kill 使用宿主提供的实例停止实现。框架不会因为调用方退出而清理后台实例，不自动建立运行组、进程池或重试。停止整个浏览器、桌面应用或系统服务需要作者明确提供相应宿主实现。
+同一客户端按提交顺序交接消息。并发的 `flush()` 可以等待同一批消息，`finish()` 等已提交的消息交接后才报告终态。宿主注册、消息交接和终态报告决定 call/wait 的结果。标准 Python 和 Node.js 宿主会登记实际 PID。如果服务直接启动的进程和登记的宿主是同一进程，且它退出时没有报告终态，实例会以 `VF_HOST_EXITED` 结束。包装脚本转交给其他进程时，实例继续由实际登记的宿主负责。kill 使用宿主提供的实例停止实现。浏览器、桌面应用和系统服务的停止由作者提供宿主实现。
 
 新进程仍有冷启动成本。高频请求适合由作者启动长期 workflow 并通过消息复用；Python AOT 仍复用 Bundle 的固定资料，不增加启动时图检查。
 
@@ -230,6 +233,8 @@ await scope.close();
 两端跨 workflow 数据都采用普通 JSON 和值复制；同进程不会额外开放共享对象引用。通用 JS 组件只需要语言运行环境，不依赖 Node 进程 API、DOM、网络或酒馆 API。页面刷新恢复、资源装载和业务生命周期由应用管理。
 
 异步实例的终态可以重复读取。宿主确认不再需要后调用 Python `scope.release(id)` 或 JS `scope.release(id)`；运行中实例不可释放。关闭同进程作用域会取消并等待其拥有的运行和真实清理，然后释放记录。普通调用方结束不会自动停止独立子 workflow。关闭 HTTP 服务仍不杀死独立进程。
+
+终态的 `entry` 记录执行选用的命名入口，包括配置的默认入口。调用方可以用 `workflow.entry` 显式选择其他入口。
 
 同进程与 HTTP 宿主使用相同的错误报告合同。终态 `error` 保留 `code`、`message`，并在存在时携带 `cause`、`cleanup_errors`；错误组及其他并发执行错误位于 `errors`。Python 没有显式原因且未抑制的隐式异常上下文位于 `context`。循环原因链以 `recursive:true` 标记重复位置。清理或发送失败会补充到原始运行错误中。同步调用仍抛出原始异常对象；跨实例读取的是普通 JSON 错误数据。Python 的取消会等待所属清理与客户端完成交接，清理本身失败时同时保留取消和清理错误。业务失败引发的内部取消不会把失败改报为取消；曾请求停止也不单独决定实例终态。
 

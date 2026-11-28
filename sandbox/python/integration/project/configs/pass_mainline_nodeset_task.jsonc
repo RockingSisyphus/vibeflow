@@ -10,9 +10,11 @@
       {
         "display_name": "Seed Value",
         "description": "Produces value.in for the mainline and the async side nodeset.",
-        "value": 4,
         "id": "seed",
-        "definition_id": "sandbox.constant"
+        "definition_id": "sandbox.constant",
+        "config": {
+          "value": 4
+        }
       },
       {
         "id": "side_task",
@@ -23,9 +25,11 @@
       {
         "display_name": "Main Add",
         "description": "Continues the synchronous mainline without waiting for side_task.",
-        "delta": 6,
         "id": "main_add",
-        "definition_id": "sandbox.add"
+        "definition_id": "sandbox.add",
+        "config": {
+          "delta": 6
+        }
       },
       {
         "display_name": "End",

@@ -3,7 +3,31 @@
 from dataclasses import dataclass, field, replace
 
 from vibeflow.core.findings import Finding
-from vibeflow.core.rules import RuleRecord, RuleResult
+from vibeflow.core.rules import RuleDescriptor, RuleRecord, RuleResult
+
+
+def nodeset_rule_parameters():
+    return {
+        "params_schema": {
+            "nodeset_max_depth": {"type": "integer", "minimum": 1},
+            "nodeset_warn_width": {"type": "integer"},
+        },
+        "params_defaults": {"nodeset_max_depth": 4, "nodeset_warn_width": 10},
+    }
+
+
+def workflow_topic_resources():
+    return (
+        RuleDescriptor("vibeflow.graph.flow", level="graph"), RuleDescriptor("vibeflow.graph.join", level="graph"),
+        RuleDescriptor("vibeflow.graph.nodeset_types", level="graph", **nodeset_rule_parameters()),
+        RuleDescriptor("vibeflow.graph.duplicates", level="graph"),
+        RuleDescriptor("vibeflow.graph.planned", outputs={"events": "vibeflow.planned_events.v1"}, level="graph"),
+    )
+
+
+def workflow_topic_handlers():
+    return {"vibeflow.graph.flow": _flow, "vibeflow.graph.join": _join, "vibeflow.graph.nodeset_types": _nodesets,
+            "vibeflow.graph.duplicates": _duplicates, "vibeflow.graph.planned": _planned}
 
 
 @dataclass
@@ -40,8 +64,7 @@ def _flow(context, inputs, params):
     for graph, compiled, entry in _entry_graphs(context):
         state = _Findings()
         append_data_contract_warnings(graph, compiled, state,
-                                  owner=context.facts.get("owner", "pipeline"),
-                                  runtime_flow_kinds=context.facts.get("runtime_flow_kinds"))
+                                  owner=context.facts.get("owner", "pipeline"))
         findings.extend(_entry_findings((*state.errors, *state.warnings), entry))
     return RuleResult(findings=tuple(findings))
 

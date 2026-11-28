@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from .import_sites import first_group_import_location
 from .models import (
     QualityFinding,
     QualityThresholds,
@@ -29,7 +30,7 @@ def dependency_findings(
                 "dependency_chain",
                 " -> ".join(longest),
                 f"dependency chain length is {len(longest)}",
-                source_location=_first_import_site_location(edge_import_sites),
+                source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="split_module",
                 details={
                     "chain": longest,
@@ -49,7 +50,7 @@ def dependency_findings(
                 "dependency_chain",
                 " -> ".join(longest),
                 f"dependency chain length is {len(longest)}",
-                source_location=_first_import_site_location(edge_import_sites),
+                source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="split_module",
                 details={
                     "chain": longest,
@@ -67,7 +68,7 @@ def dependency_findings(
                 "dependency_cycle",
                 " -> ".join(cycle),
                 "module import cycle detected",
-                source_location=_first_import_site_location(edge_import_sites),
+                source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="break_dependency",
                 details={
                     "cycle": cycle,
@@ -106,7 +107,7 @@ def _bidirectional_findings(
                     "dependency_pair",
                     f"{source} <-> {target}",
                     "bidirectional module dependency detected",
-                    source_location=_first_import_site_location(edge_sites),
+                    source_location=first_group_import_location(edge_sites),
                     suggested_fix_type="break_dependency",
                     details={
                         "source": source,
@@ -133,28 +134,6 @@ def _path_edge_import_sites(
         }
         for source, target in zip(path, path[1:])
     ]
-
-
-def _first_import_site_location(
-    edge_import_sites: Sequence[Mapping[str, object]],
-) -> dict[str, object]:
-    for edge in edge_import_sites:
-        sites = edge.get("import_sites")
-        if not isinstance(sites, Sequence):
-            continue
-        for site in sites:
-            if not isinstance(site, Mapping):
-                continue
-            path = str(site.get("path", "")).strip()
-            if not path:
-                continue
-            location: dict[str, object] = {"path": path}
-            if site.get("line"):
-                location["line"] = site["line"]
-            if site.get("column"):
-                location["column"] = site["column"]
-            return location
-    return {}
 
 
 def _longest_acyclic_chain(

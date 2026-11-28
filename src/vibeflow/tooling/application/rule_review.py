@@ -5,7 +5,6 @@ from __future__ import annotations
 from vibeflow.core.rules.models import plain
 from vibeflow.core.rules.selection import resolve_node_selection, selection_data
 from vibeflow.core.rules.planning import graph_rule_selections, graph_rule_tasks
-from vibeflow.tooling.project.graph_config import parse_graph_config
 
 import argparse
 from dataclasses import replace
@@ -55,7 +54,7 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
             from vibeflow.tooling.application.python.rule_defaults import complete_rule_plan
             plan = complete_rule_plan(plan, purity_policy, handlers=handlers)
         return plan.to_dict()
-    graph = parse_graph_config(document.data)
+    graph = loaded.graph
     graph_choices = graph_rule_selections(graph, rulesets)
     tasks = graph_rule_tasks(graph, rulesets)
     specs = {"/".join((*subject.call_path, spec.id)): spec for subject, _ in graph_choices
@@ -69,7 +68,7 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
     for path, call in calls:
         definition_id = str(call.get("definition_id", ""))
         descriptor = catalogs.nodes.get(definition_id)
-        if descriptor is None:
+        if descriptor is None and specs[path].resolved_type is None:
             continue
         choice = resolve_node_selection(descriptor, specs[path])
         selection = choice.references
@@ -78,7 +77,7 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
             raise RuleGraphError("RULE.GRAPH_SCOPE.NODE", "Node selections cannot use an effective_subtree Ruleset")
         output.append({"call": path, "definition_id": definition_id, "selection": choice.to_dict(),
                        "selection_source": choice.source,
-                       "origin": catalogs.origins[("nodes", definition_id)].to_dict(),
+                       "origin": origin.to_dict() if (origin := catalogs.origins.get(("nodes", definition_id))) else None,
                        "rulesets": selection_data(selection), "constraint_state": "selected" if selection else "unconstrained", "plans": plans})
     reached_libraries = set()
     if owner.project_target == "python":

@@ -37,7 +37,7 @@ def javascript_project(root,source,plugin):
     return workspace,config
 
 def python_project(root):
-    source = 'from vibeflow.targets.python.sdk import node\n\n@node(node_type="vibeflow.node",id="peer.boundary",flow_kind="terminal",contract={},rulesets=["vibeflow.process"])\nclass Boundary:\n    def run_pure(self,inputs,params):return {}\n\n@node(node_type="vibeflow.node",id="peer.work",rulesets=["vibeflow.process"],\n      workflow_operations=[{"operation":"send"},{"operation":"receive"}],\n      contract={"params_schema":{"workflow":{"type":"object"},"launch":{"type":"object"},"factor":{"type":"number"}},"params_defaults":{"workflow":{},"launch":{},"factor":3},\n        "provides":[{"key":"out","type":"number","display_name":"Result"}],"output_semantics":{"out":["Tripled message"]}})\nclass Work:\n    async def run_pure(self,inputs,params,context):\n        api=context.workflow\n        message=await api.receive({"port":"request"})\n        value=message["payload"]["value"]*params["factor"]\n        api.send({"id":message["sender"],"port":"reply","payload":{"value":value,"self":context.workflow.self()["id"]}})\n        return {"out":value}\n'
+    source = 'from vibeflow.targets.python.sdk import node\n\n@node(node_type="vibeflow.type.terminal",id="peer.boundary",contract={},rulesets=["vibeflow.process"])\nclass Boundary:\n    def run_pure(self,inputs,params):return {}\n\n@node(node_type="vibeflow.type.workflow",id="peer.work",rulesets=["vibeflow.process"],\n      workflow_operations=[{"operation":"send"},{"operation":"receive"}],\n      contract={"params_schema":{"workflow":{"type":"object"},"launch":{"type":"object"},"factor":{"type":"number"}},"params_defaults":{"workflow":{},"launch":{},"factor":3},\n        "provides":[{"key":"out","type":"number","display_name":"Result"}],"output_semantics":{"out":["Tripled message"]}})\nclass Work:\n    async def run_pure(self,inputs,params,context):\n        api=context.workflow\n        message=await api.receive({"port":"request"})\n        value=message["payload"]["value"]*params["factor"]\n        api.send({"id":message["sender"],"port":"reply","payload":{"value":value,"self":context.workflow.self()["id"]}})\n        return {"out":value}\n'
     plugin_source = 'from vibeflow.targets.python.sdk import Plugin,data_schema\nplugin=Plugin(id="peer",resources=[data_schema(type_key="number",schema={"type":"number"})])\n'
     workspace, config = python_input_project(root, source, plugin_source)
     data = json.loads(config.read_text())
@@ -71,7 +71,7 @@ def node_module(root, *, caller=False, peer=None, prefix=""):
           return {out:message.payload.value*3};
         '''
     definition = {
-        "id":"peer.work", "node_type":"vibeflow.node", "rulesets":["vibeflow.python_io" if prefix else "vibeflow.process"],
+        "id":"peer.work", "node_type": "vibeflow.type.workflow", "rulesets":["vibeflow.python_io" if prefix else "vibeflow.process"],
         "workflow_operations":[{"operation": op} for op in operations],
         "completion":"suspend",
         "contract":{
@@ -82,7 +82,7 @@ def node_module(root, *, caller=False, peer=None, prefix=""):
     }
     source = 'import {defineNode} from "@vibeflow/plugin";\n'
     source += 'export const work=defineNode({...'+json.dumps(definition)+',async run(inputs,params,context){'+prefix+body+'}});\n'
-    source += 'export const boundary=defineNode({id:"peer.boundary",node_type:"vibeflow.node",flow_kind:"terminal",contract:{},rulesets:[],run(){return {};}});'
+    source += 'export const boundary=defineNode({id:"peer.boundary",node_type:"vibeflow.type.terminal",contract:{},rulesets:[],run(){return {};}});'
     plugin = 'import {definePlugin,defineDataSchema} from "@vibeflow/plugin";export const number=defineDataSchema({type_key:"number",schema:{type:"number"}});export const plugin=definePlugin({id:"peer",resources:[number]});'
     workspace, config = javascript_project(root / "source", source, plugin)
     value = json.loads(config.read_text())

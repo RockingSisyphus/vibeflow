@@ -121,7 +121,7 @@ def evaluate_registered_facts(
             if target not in base_modules:
                 base_modules.add(target)
                 pending.append(target)
-    limits = _implementation_limits(policy_data)
+    limits = ImplementationLimits.from_policy_data(policy_data)
     findings: list[HealthFinding] = []
     for item in result.findings:
         findings.append(HealthFinding(
@@ -209,27 +209,6 @@ def evaluate_registered_facts(
                 details={**dict(item.details), "source": relative, "export": str(fact["export"])},
             ))
     return tuple(findings)
-
-
-def _implementation_limits(data: Mapping[str, Any]) -> ImplementationLimits:
-    source = data.get("node_source", {})
-    complexity = data.get("complexity", {})
-    maintenance = data.get("maintainability", {})
-    return ImplementationLimits(
-        max_source_lines=int(source.get("max_lines", 500)),
-        max_source_bytes=int(source.get("max_bytes", 60000)),
-        warn_source_lines=source.get("warn_lines", 450),
-        warn_source_bytes=source.get("warn_bytes", 54000),
-        max_functions=complexity.get("max_functions"),
-        max_branches=complexity.get("max_branches"),
-        max_nesting_depth=complexity.get("max_nesting_depth"),
-        max_params=complexity.get("max_params"),
-        max_contract_keys=complexity.get("max_contract_keys"),
-        warn_call_chain_length=int(maintenance.get("warn_call_chain_length", 4)),
-        max_call_chain_length=int(maintenance.get("max_call_chain_length", 4)),
-        warn_dependency_chain_length=int(maintenance.get("warn_dependency_chain_length", 4)),
-        max_dependency_chain_length=int(maintenance.get("max_dependency_chain_length", 6)),
-    )
 
 
 __all__ = ["evaluate_registered_facts", "inspect_registered_implementations", "registered_implementation_requests"]

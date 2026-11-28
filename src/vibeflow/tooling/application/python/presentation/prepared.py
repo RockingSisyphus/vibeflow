@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Mapping
 
-from vibeflow.core.compiler import CompiledGraph
+from vibeflow.core.compiler import CompiledGraph, CoreCompilations
 from vibeflow.core.flow import GraphConfig
 from vibeflow.core.models import CoreCompilation, ImplementationFacts
 from vibeflow.core.rules.models import plain, readonly
@@ -25,9 +25,14 @@ class PreparedPythonPresentation:
     source_config_available: bool = field(default=False, repr=False)
     _keys: dict[int, object] = field(default_factory=dict, repr=False, compare=False)
     _graphs: dict[object, tuple[GraphConfig, CompiledGraph]] = field(default_factory=dict, repr=False, compare=False)
+    _edges: dict[int, tuple] = field(default_factory=dict, repr=False, compare=False)
     _architecture: list[Any] = field(default_factory=list, repr=False, compare=False)
     _errors: dict[object, Exception] = field(default_factory=dict, repr=False, compare=False)
     _inputs: list[GraphConfig] = field(default_factory=list, repr=False, compare=False)
+    operations: Mapping = field(default_factory=dict, repr=False)
+    _definition_inputs: dict[str, GraphConfig] = field(default_factory=dict, repr=False, compare=False)
+    _executed_definitions: frozenset[str] = field(default_factory=frozenset, repr=False)
+    _compilations: CoreCompilations = field(default_factory=CoreCompilations, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self._keys[id(self.graph)] = None
@@ -47,15 +52,32 @@ class PreparedPythonPresentation:
             self._inputs.append(graph)
             from vibeflow.targets.python.project.compiler import GraphCompiler
 
+            definition = self._definition_inputs.get(key)
+            original = definition if definition is not None else graph
             compilation = GraphCompiler().compile_with_findings(
-                graph, implementation_facts=self.implementation_facts,
+                original, implementation_facts=self.implementation_facts,
+                owner=f"nodeset:{key}" if isinstance(key, str) else "pipeline",
+                compilations=self._compilations,
+                declaration_only=isinstance(key, str) and key not in self._executed_definitions,
             )
-            effective = readonly(compilation.workflow.graph)
+            effective = compilation.workflow.graph
+            if effective is definition:
+                effective = self.graph.nodeset_types[key].graph
+            else:
+                effective = readonly(effective)
+                self._remember_definitions(effective)
             compiled = readonly(compilation.compiled_graph)
             self._graphs[key] = (effective, compiled)
             self._keys[id(effective)] = key
-            self._remember_definitions(effective)
         return self._graphs[key]
+
+    def edge_facts_for(self, graph: GraphConfig, compiled: CompiledGraph) -> tuple:
+        from vibeflow.tooling.architecture.graph_facts import graph_edge_facts
+
+        key = id(compiled)
+        if key not in self._edges:
+            self._edges[key] = graph_edge_facts(graph, compiled)
+        return self._edges[key]
 
     def architecture(self) -> dict[str, object]:
         if not self._architecture:
@@ -79,12 +101,15 @@ def prepare_python_presentation(
     Formal callers pass their post-Rule compilation explicitly.
     """
     from vibeflow.targets.python.project.compiler import GraphCompiler
+    from vibeflow.targets.python.project.check_session import current_python_check
 
+    session = current_python_check(registry) if registry is not None else None
+    compilations = session.core_compilations if session is not None else CoreCompilations()
     compiler = GraphCompiler()
     input_graph = graph
     if compilation is None and registry is not None:
         facts = compiler.prepare_implementation_facts(graph, registry=registry)
-        compilation = compiler.compile_with_findings(graph, implementation_facts=facts)
+        compilation = compiler.compile_with_findings(graph, implementation_facts=facts, compilations=compilations)
     if compilation is not None:
         graph = compilation.workflow.graph
         compiled = compilation.compiled_graph
@@ -92,7 +117,7 @@ def prepare_python_presentation(
     else:
         facts = ImplementationFacts()
         if compiled is None:
-            compilation = compiler.compile_with_findings(graph, implementation_facts=facts)
+            compilation = compiler.compile_with_findings(graph, implementation_facts=facts, compilations=compilations)
             graph, compiled = compilation.workflow.graph, compilation.compiled_graph
     source_context = getattr(registry, "source_context_snapshot", None)
     if registry is not None and hasattr(registry, "prepared_resources") and source_context is None:
@@ -103,9 +128,23 @@ def prepare_python_presentation(
     source_config_available = bool(graph.source_path and Path(graph.source_path).is_file())
     implementation_sources = _implementation_source_records(registry, graph, source_context,
                                                             source_config_available=source_config_available)
+    global_config = getattr(resources, "global_config", None)
+    checked = session.checked_call_config(graph, "", global_config) if session is not None else None
+    if checked is not None:
+        bound = checked.config
+    else:
+        from vibeflow.core.config.binding import bind_graph_config
+        from vibeflow.tooling.presentation.node_presentation import registry_descriptor
+        bound = bind_graph_config(graph, lambda key: registry_descriptor(snapshot, key),
+            global_config=global_config, include_drafts=True)
     prepared = PreparedPythonPresentation(readonly(graph), readonly(compiled), facts, snapshot,
                                           readonly(resources), source_context, readonly(implementation_sources),
-                                          source_config_available=source_config_available)
+                                          source_config_available=source_config_available,
+                                          operations=readonly(bound.operations),
+                                          _definition_inputs={key: definition.graph for key, definition in graph.nodeset_types.items()},
+                                          _executed_definitions=frozenset(subject.definition.type_key
+                                              for subject in bound.subjects if subject.definition is not None and not subject.planned),
+                                          _compilations=compilations)
     prepared._keys[id(input_graph)] = None
     prepared._inputs.append(input_graph)
     prepared._remember_definitions(input_graph)

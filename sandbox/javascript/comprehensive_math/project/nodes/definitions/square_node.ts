@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const square_node = defineNode({"node_type":"vibeflow.node",
+export const square_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.square",
   "display_name": "Square",
   "description": "Square in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

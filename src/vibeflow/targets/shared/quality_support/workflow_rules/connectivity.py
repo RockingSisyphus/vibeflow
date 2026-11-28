@@ -11,7 +11,7 @@ def check_connectivity(context, inputs, params):
     graph = context.require("graph")
     compiled = context.require("compiled")
     neighbors = {node.id: [] for node in graph.nodes if node_participates_in_flow(graph, node)}
-    for edge in compiled.resolved_schedule_edges:
+    for edge in compiled.schedule_edges:
         if edge.source in neighbors and edge.target in neighbors:
             neighbors[edge.source].append(edge.target)
             neighbors[edge.target].append(edge.source)

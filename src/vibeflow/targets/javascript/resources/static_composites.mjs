@@ -1,9 +1,21 @@
+function copyStaticParams(value) {
+  if (Array.isArray(value)) return value.map(copyStaticParams);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyStaticParams(item)]));
+  }
+  return value;
+}
+
 function executeStaticNodeSync(_program, block, index, node, implementation, inputs) {
-  return invokeStaticImplementationSync(implementation, node, block.params[index], inputs, block.state);
+  return runLifecycleSync(staticImplementationLifecycle(
+    implementation, node, copyStaticParams(block.params[index]), inputs, block.state, false,
+  ));
 }
 
 async function executeStaticNodeAsync(_program, block, index, node, implementation, inputs) {
-  return invokeStaticImplementationAsync(implementation, node, block.params[index], inputs, block.state);
+  return runLifecycleAsync(staticImplementationLifecycle(
+    implementation, node, copyStaticParams(block.params[index]), inputs, block.state, true,
+  ));
 }
 
 function staticNodesetInputs(program, child, outputs, inputs, state, event) {
@@ -21,43 +33,30 @@ function staticNodesetOutputs(node, mapping, child, state, event) {
   return outputs;
 }
 
-function executeStaticNodesetSync(program, block, index, node, mapping, inputs) {
+function* staticNodesetLifecycle(executeBlock, hook, program, block, index, node, mapping, inputs) {
   const {state} = block;
   const child = block.children[index];
   const event = staticNodeLocation(node, state);
   try {
-    invokeRuntimeHookSync(state.root, "beforeNodeset", event);
+    yield hook(state.root, "beforeNodeset", event);
     const initial = staticNodesetInputs(program, child, mapping, inputs, state, event);
-    const result = executeStaticBlockSync(program, child, initial, state.root, [...state.path, node.id]);
+    const result = yield executeBlock(program, child, initial, state.root, [...state.path, node.id]);
     const outputs = staticNodesetOutputs(node, mapping, result, state, event);
-    invokeRuntimeHookSync(state.root, "afterNodeset", event);
+    yield hook(state.root, "afterNodeset", event);
     return outputs;
   } catch (cause) {
-    const failure = ensureErrorLocation(cause, state.workflow, state.path, node.id);
-    invokeRuntimeHookSync(state.root, "nodesetFailed", staticFailureDetails(event, failure), true);
+    const failure = recordExecutionFailure(state.root, cause, state.workflow, state.path, node.id);
+    yield hook(state.root, "nodesetFailed", runtimeFailureDetails(failure, event), true);
     throw failure;
   }
 }
 
-async function executeStaticNodesetAsync(program, block, index, node, mapping, inputs) {
-  const {state} = block;
-  const child = block.children[index];
-  const event = staticNodeLocation(node, state);
-  try {
-    await invokeRuntimeHookAsync(state.root, "beforeNodeset", event);
-    const initial = staticNodesetInputs(program, child, mapping, inputs, state, event);
-    const result = await awaitWithAbort(
-      executeStaticBlockAsync(program, child, initial, state.root, [...state.path, node.id]),
-      state.root.signal, state.workflow, event.nodePath,
-    );
-    const outputs = staticNodesetOutputs(node, mapping, result, state, event);
-    await invokeRuntimeHookAsync(state.root, "afterNodeset", event);
-    return outputs;
-  } catch (cause) {
-    const failure = ensureErrorLocation(cause, state.workflow, state.path, node.id);
-    await invokeRuntimeHookAsync(state.root, "nodesetFailed", staticFailureDetails(event, failure), true);
-    throw failure;
-  }
+function executeStaticNodesetSync(...args) {
+  return runLifecycleSync(staticNodesetLifecycle(executeStaticBlockSync, invokeRuntimeHookSync, ...args));
+}
+
+function executeStaticNodesetAsync(...args) {
+  return runLifecycleAsync(staticNodesetLifecycle(executeStaticBlockAsync, invokeRuntimeHookAsync, ...args));
 }
 
 function staticLoopValue(values, key, label, code, state, event) {
@@ -132,29 +131,22 @@ function finishStaticLoop(loop, node) {
   return validateNodeOutputs(node, outputs, state);
 }
 
-function executeStaticLoopSync(program, block, index, node, spec, inputs) {
+function* staticLoopLifecycle(executeBlock, program, block, index, node, spec, inputs) {
   const {state} = block;
   const child = block.children[index];
   const loop = openStaticLoop(node, spec, inputs, state);
   for (let i = 0; i < (spec.max_iterations ?? Infinity) && !loop.stopped; i += 1) {
     const initial = staticLoopInputs(loop, i);
-    const result = executeStaticBlockSync(program, child, initial, state.root, [...state.path, node.id, `iter_${i}`]);
+    const result = yield executeBlock(program, child, initial, state.root, [...state.path, node.id, `iter_${i}`]);
     updateStaticLoop(loop, result, i);
   }
   return finishStaticLoop(loop, node);
 }
 
-async function executeStaticLoopAsync(program, block, index, node, spec, inputs) {
-  const {state} = block;
-  const child = block.children[index];
-  const loop = openStaticLoop(node, spec, inputs, state);
-  for (let i = 0; i < (spec.max_iterations ?? Infinity) && !loop.stopped; i += 1) {
-    const initial = staticLoopInputs(loop, i);
-    const result = await awaitWithAbort(
-      executeStaticBlockAsync(program, child, initial, state.root, [...state.path, node.id, `iter_${i}`]),
-      state.root.signal, state.workflow, loop.event.nodePath,
-    );
-    updateStaticLoop(loop, result, i);
-  }
-  return finishStaticLoop(loop, node);
+function executeStaticLoopSync(...args) {
+  return runLifecycleSync(staticLoopLifecycle(executeStaticBlockSync, ...args));
+}
+
+function executeStaticLoopAsync(...args) {
+  return runLifecycleAsync(staticLoopLifecycle(executeStaticBlockAsync, ...args));
 }

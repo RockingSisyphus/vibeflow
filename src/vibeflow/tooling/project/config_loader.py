@@ -7,13 +7,11 @@ from pathlib import Path
 import time
 from typing import Any, Mapping
 
+from vibeflow.targets.shared.project_target import PROJECT_TARGET_LABEL, PROJECT_TARGETS
 from vibeflow.tooling.project.document_kinds import (
     is_architecture_document_text,
 )
-from vibeflow.tooling.project.workspace_model import (
-    PROJECT_CONFIG_NAME,
-    PROJECT_TARGETS,
-)
+from vibeflow.tooling.project.workspace_model import PROJECT_CONFIG_NAME
 
 @dataclass(frozen=True)
 class ConfigDocument:
@@ -287,10 +285,7 @@ def _nearest_project_target(path: Path) -> _ProjectTargetLocation | None:
         if value is None:
             raise ConfigLoadError(
                 rule_id="WORKSPACE.PROJECT_TARGET.MISSING",
-                message=(
-                    "project config requires project_target: "
-                    "'python' or 'javascript'"
-                ),
+                message=f"project config requires project_target: {PROJECT_TARGET_LABEL}",
                 failure_layer="workspace",
                 source_location={
                     "path": str(config_path),
@@ -300,10 +295,7 @@ def _nearest_project_target(path: Path) -> _ProjectTargetLocation | None:
         if not isinstance(value, str) or value not in PROJECT_TARGETS:
             raise ConfigLoadError(
                 rule_id="WORKSPACE.PROJECT_TARGET.INVALID",
-                message=(
-                    "project config project_target must be exactly "
-                    "'python' or 'javascript'"
-                ),
+                message=f"project config project_target must be exactly {PROJECT_TARGET_LABEL}",
                 failure_layer="workspace",
                 source_location={
                     "path": str(config_path),

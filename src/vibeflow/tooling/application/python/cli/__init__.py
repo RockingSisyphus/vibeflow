@@ -290,7 +290,7 @@ def _inspect_workspace_config_payload(config_path: Path, workspace_path: Path) -
         "nodeset_imports": [dict(item) for item in document.nodeset_imports],
         "resources": resources.to_dict(),
         "max_steps": graph.max_steps,
-        "effective_edges": [{"from": edge.source, "to": edge.target, "when": edge.when} for edge in compiled.effective_edges],
+        "edges": [edge.to_dict() for edge in compiled.edges],
     }
     return payload, 0
 

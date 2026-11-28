@@ -5,13 +5,58 @@ import sys
 from time import sleep
 import pytest
 from tests.e2e.async_cases import async_case
-from tests.e2e.host_projects import python_project,node_module
-from tests.e2e.support import cli
+from tests.e2e.host_projects import python_project,node_module,register
+from tests.e2e.support import ROOT, cli, write
 from vibeflow.coordination import WorkflowClient,WorkflowServer
 
 @pytest.fixture(scope="module",autouse=True)
 def prepared_javascript_dependencies(toolchain):
     return toolchain
+
+
+@pytest.mark.parametrize("kind", ["missing", "malformed"])
+def test_source_service_rejects_an_invalid_explicit_configuration(tmp_path, kind):
+    root = tmp_path / "app"
+    workspace = register(root, "python")
+    config = root / "configs/workflow.jsonc"
+    if kind == "malformed":
+        write(config, '{"pipeline": {"nodes": [}')
+    result = cli(tmp_path, "coordination", "serve", "--workspace", workspace, "--config", config,
+                 "--port", "0", success=False, timeout=8)
+    error = json.loads(result.stdout)
+    assert result.returncode == 1 and error["code"].startswith("CONFIG."), error
+    assert "url" not in error
+
+
+@pytest.mark.parametrize("host", ["python", "node"])
+@async_case
+async def test_registered_process_exit_without_completion_becomes_terminal(tmp_path, host):
+    reference = {"root": "worker", "path": "workflow.jsonc"}
+    if host == "python":
+        app = write(tmp_path / "worker.py", '''
+import asyncio
+from vibeflow.coordination import WorkflowClient
+asyncio.run(WorkflowClient.from_environment())
+raise SystemExit(7)
+''')
+        command = [sys.executable, "-B", str(app)]
+    else:
+        module = ROOT / "src/vibeflow/targets/javascript/resources/coordination/workflow_client.mjs"
+        app = write(tmp_path / "worker.mjs", f'import {{WorkflowClient}} from {json.dumps(module.as_uri())};\n' + '''
+await WorkflowClient.open(process.env.VIBEFLOW_COORDINATION_URL, {id: process.env.VIBEFLOW_INSTANCE_ID});
+process.exitCode = 7;
+''')
+        command = ["node", str(app)]
+    launch = {"kind": "process", "command": command, "cwd": str(tmp_path)}
+    with WorkflowServer(launches=[{"workflow": reference, "launch": launch}]) as server:
+        caller = await WorkflowClient.open(server.url)
+        try:
+            identity = (await caller.call(reference, launch=launch, timeout=4))["id"]
+            ended = await caller.wait(identity, timeout=2)
+            assert ended["state"] == "failed" and ended["error"]["code"] == "VF_HOST_EXITED", ended
+            assert "code 7" in ended["error"]["message"]
+        finally:
+            await caller.finish()
 
 
 @pytest.mark.parametrize('target', ['python-source', 'python-aot', 'node'])

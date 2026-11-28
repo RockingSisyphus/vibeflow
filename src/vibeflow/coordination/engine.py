@@ -45,19 +45,24 @@ class Coordinator:
         item['changed'] = asyncio.Event()
         event.set()
 
-    def reserve(self, *, identifier=None, workflow=None, inputs=None):
+    def reserve(self, *, identifier=None, workflow=None, inputs=None, entry=None):
         if self.closed:
             raise CoordinationError('VF_SCOPE_CLOSED', 'coordinator is closed')
         identifier = identifier or instance_id()
         if identifier in self.instances:
             raise CoordinationError('VF_INSTANCE_EXISTS', identifier)
-        item = dict(id=identifier, workflow=workflow, entry=workflow.get('entry') if isinstance(workflow,dict) else None,
+        if entry is None and isinstance(workflow, dict):
+            entry = workflow.get('entry')
+        item = dict(id=identifier, workflow=workflow, entry=entry,
                     inputs=json_value(inputs or {}), state='starting', registered=False, stop_requested=False,
                     stop_supported=False, outputs=None, error=None, pid=None, mailboxes={}, changed=asyncio.Event(), task=None)
         self.instances[identifier] = item
         return item
 
     def register(self, request):
+        preferred_entry = request.get('entry')
+        if preferred_entry is not None and (not isinstance(preferred_entry, str) or not preferred_entry.strip()):
+            raise CoordinationError('VF_WORKFLOW_ENTRY', 'entry must name an entry')
         identifier = request.get('id')
         item = self._instance(identifier) if identifier in self.instances else self.reserve(identifier=identifier)
         if item['registered'] or item['state'] in TERMINAL:
@@ -69,6 +74,9 @@ class Coordinator:
             self.complete(item, 'failed', error={'code':'VF_WORKFLOW_MISMATCH',
                 'message':f'registered workflow {actual!r} differs from declared target {expected!r}'})
             raise CoordinationError('VF_WORKFLOW_MISMATCH', item['id'])
+        if item['entry'] is None:
+            registered_entry = actual.get('entry') if isinstance(actual, dict) else None
+            item['entry'] = registered_entry or preferred_entry
         item.update(registered=True, state='running', workflow=expected or actual,
                     stop_supported=bool(request.get('stop_supported')), pid=request.get('pid'))
         self._notify(item)
@@ -85,6 +93,20 @@ class Coordinator:
         item.update(state=state, outputs=json_value(outputs), error=json_value(error))
         self._notify(item)
         return self.status(item)
+
+    def launched_process_exited(self, item, pid, code):
+        if item['state'] in TERMINAL:
+            return
+        if item['registered'] and item['pid'] == pid:
+            self.complete(item, 'failed', error={
+                'code': 'VF_HOST_EXITED',
+                'message': f'workflow host exited with code {code} without reporting completion',
+            })
+        elif code and not item['registered']:
+            self.complete(item, 'failed', error={
+                'code': 'VF_LAUNCH_FAILED',
+                'message': f'launcher exited with code {code} before registration',
+            })
 
     def send(self, sender, identifier, payload, port='default'):
         self._instance(sender)
@@ -114,9 +136,10 @@ class Coordinator:
             if operation == 'wait' and item['state'] in TERMINAL:return self.status(item)
             if operation == 'control' and (item['stop_requested'] or item['state'] in TERMINAL):
                 return {'stop':item['stop_requested'],'ended':item['state'] in TERMINAL}
-            if operation == 'receive':
-                mailbox = item['mailboxes'].setdefault(port,deque())
-                if mailbox:return mailbox.popleft()
+            if operation in {'receive', 'receive_ready'}:
+                mailbox = item['mailboxes'].get(port)
+                if mailbox:
+                    return {'ready': True} if operation == 'receive_ready' else mailbox.popleft()
                 if item['state'] in TERMINAL:raise CoordinationError('VF_INSTANCE_ENDED', identifier)
             remaining = None if deadline is None else deadline-loop.time()
             if remaining is not None and remaining <= 0:raise CoordinationError('VF_WAIT_TIMEOUT', identifier)
@@ -144,9 +167,9 @@ class Coordinator:
             reference, descriptor, runner, entry = self._target(reference)
             if descriptor['entry_mode'] != 'sync':raise CoordinationError('VF_WORKFLOW_SYNC_UNSUPPORTED',str(reference))
             inputs = json_value(request.get('inputs',{}))
-            item=self.reserve(workflow=reference)
+            item=self.reserve(workflow=reference, entry=entry)
             self.register({'id':item['id'],'workflow':reference})
-            options = {'entry':entry,'workflow_instance_id':item['id'],
+            options = {'entry':item['entry'],'workflow_instance_id':item['id'],
                        'workflow_session':self.session(item['id'])}
             return reference, runner, entry, item, inputs, options
         reference, runner, entry, item, inputs, options = _dispatch(prepare)
@@ -182,16 +205,16 @@ class Coordinator:
     async def run(self, reference, inputs=None):
         """Explicit host entry, using the same owned execution path as Call."""
         reference, descriptor, runner, entry = self._target(reference)
-        item = self.reserve(workflow=reference, inputs=inputs)
+        item = self.reserve(workflow=reference, inputs=inputs, entry=entry)
         self.register({'id':item['id'],'workflow':reference,'stop_supported':True})
-        self._start(item, descriptor, runner, entry)
+        self._start(item, descriptor, runner)
         await asyncio.shield(item['task'])
         return self.status(item)
 
-    def _start(self, item, descriptor, runner, entry):
+    def _start(self, item, descriptor, runner):
         async def execute():
             try:
-                result = runner(json_value(item['inputs']), {'entry':entry,
+                result = runner(json_value(item['inputs']), {'entry':item['entry'],
                     'workflow_instance_id':item['id'],
                     'workflow_session':self.session(item['id'])})
                 if descriptor['entry_mode'] == 'sync' and (inspect.isawaitable(result) or isinstance(result,Future)):
@@ -221,11 +244,12 @@ class Coordinator:
                         and (not item.get('caller') or isinstance(self._instance(sender)['workflow'],dict)
                              and _key(item['caller'])==_key(self._instance(sender)['workflow']))]
         if not declarations:raise CoordinationError('VF_LAUNCH_UNDECLARED','Call must match a declared workflow and launch')
+        entry = None
         if launch['kind']=='in_process':
             _, descriptor, runner, entry = self._target(reference)
         elif self.launcher is None:
             raise CoordinationError('VF_LAUNCH_UNSUPPORTED','process launcher was not supplied')
-        item = self.reserve(workflow=reference,inputs=request.get('inputs'))
+        item = self.reserve(workflow=reference, inputs=request.get('inputs'), entry=entry)
         if launch['kind']=='process':
             try:self.launcher(item,launch,declarations)
             except Exception as error:
@@ -233,7 +257,7 @@ class Coordinator:
                 raise
         else:
             self.register({'id':item['id'],'workflow':reference,'stop_supported':True})
-            self._start(item, descriptor, runner, entry)
+            self._start(item, descriptor, runner)
         if not wait_ready:return {'id':item['id']}
         return await self.wait_for('ready',item['id'],timeout=request.get('timeout'),signal=signal)
 

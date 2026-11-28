@@ -13,7 +13,7 @@ from vibeflow.core.descriptors.models import DescriptorModelError, _required_tex
 from vibeflow.core.descriptors.ownership import ResourceOwner
 
 
-PLUGIN_ABI = "vibeflow.plugin.v5"
+PLUGIN_ABI = "vibeflow.plugin.v6"
 RESOURCE_GROUPS = {
     "node_type": "node_types",
     "node": "nodes", "rule": "rules", "ruleset": "rulesets",

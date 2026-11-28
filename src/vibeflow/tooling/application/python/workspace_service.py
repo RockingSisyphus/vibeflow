@@ -20,9 +20,6 @@ from vibeflow.targets.python.quality.workflow.validation import validate_graph_h
 from vibeflow.targets.python.project.policy import default_effective_policy
 from vibeflow.targets.python.runtime.options import RuntimeOptions
 from vibeflow.targets.python.sdk.loading import source_paths
-from vibeflow.targets.python.runtime.summaries import summarize_mapping
-from vibeflow.tooling.application.python.run_directory import validate_run_id
-from vibeflow.tooling.application.python.execution import (CheckedRunError, CheckedRunResult)
 from vibeflow.tooling.project.graph_config import parse_graph_config
 from vibeflow.tooling.application.python.project.declarations import collect_workflow_source_context
 from vibeflow.tooling.project.config_loader import (
@@ -30,7 +27,7 @@ from vibeflow.tooling.project.config_loader import (
     load_workspace_config_document,
 )
 from vibeflow.tooling.project.config_schema import (
-    ConfigSchemaError, collect_config_schema_findings,
+    ConfigSchemaError,
 )
 from vibeflow.tooling.project.resources import ResourcePreparationError
 from vibeflow.tooling.application.python.project.resource_bindings import PythonResources
@@ -76,108 +73,6 @@ def validate_workspace_config_path(path: Path, *, workspace: WorkspaceConfig, en
             workspace=workspace,
             runtime_options=effective_runtime_options,
         )
-
-
-from vibeflow.tooling.application.python.run_observation import observed_checked_run
-
-
-@observed_checked_run
-def run_workspace_checked(
-    config_path: str | Path,
-    *,
-    workspace: WorkspaceConfig,
-    initial: Mapping[str, Any] | None = None,
-    run_root: str | Path | None = None,
-    run_id: str | None = None,
-    runtime_options: object | None = None,
-    delegate_cli: bool = False,
-    workflow_session: object | None = None,
-    workflow_instance_id: str | None = None,
-    _prepared_run_dir: Path | None = None,
-    preview_root: str | Path | None = None,
-    entry: str | None = None,
-    signal=None,
-) -> CheckedRunResult:
-    from vibeflow.tooling.application.python.run_directory import prepare_run_dir as _prepare_run_dir
-    from vibeflow.tooling.application.python.execution import (_execute_runtime, _new_run_id, _summarize_run_result, _write_json, _write_refused_artifacts)
-    from vibeflow.tooling.application.python.preflight import (_refuse_on_health_failure, _refuse_on_planned_run, _write_preflight_artifacts)
-
-    actual_run_id = _new_run_id() if run_id is None else validate_run_id(run_id)
-    if _prepared_run_dir is None:
-        run_dir = _prepare_run_dir(run_root, actual_run_id)
-    else:
-        run_dir = Path(_prepared_run_dir)
-        expected_run_dir = (Path(run_root) if run_root is not None else Path("runs")) / actual_run_id
-        if run_dir != expected_run_dir or not run_dir.is_dir():
-            raise ValueError("_prepared_run_dir must be the already claimed directory for this checked run")
-    _write_json(run_dir / "input_summary.json", summarize_mapping(dict(initial or {})))
-    env = _environment_or_report(workspace, Path(config_path))
-    if isinstance(env, HealthReport):
-        _write_refused_artifacts(run_dir, env, include_effective_policy=True)
-        raise CheckedRunError("run refused: workspace load failed", CheckedRunResult(actual_run_id, run_dir, env))
-    with _python_check_scope(env.registry):
-        prepared = _prepare_workspace_graph(Path(config_path), workspace=workspace, env=env)
-        if isinstance(prepared, HealthReport):
-            _write_refused_artifacts(run_dir, prepared, include_effective_policy=True)
-            raise CheckedRunError(f"run refused: health status {prepared.status}", CheckedRunResult(actual_run_id, run_dir, prepared))
-        effective_runtime_options = _workspace_runtime_options(config_path, workspace=workspace, overrides=runtime_options)
-        graph, resources = prepared.graph, prepared.resources
-        plugin_registry, effective_policy = prepared.plugin_registry, prepared.effective_policy
-        _write_json(run_dir / "effective_policy.json", effective_policy.to_dict())
-        from vibeflow.core.workflows.entries import choose_entry
-        selected_entry = choose_entry(graph.entries, graph.default_entry, entry)
-        validation_kwargs = {"delegate_cli": True} if delegate_cli else {}
-        if selected_entry is not None:
-            validation_kwargs["entry"] = selected_entry
-        health = _validate_prepared_workspace_graph(
-            prepared,
-            env=env,
-            workspace=workspace,
-            runtime_options=effective_runtime_options,
-            rule_phase="run",
-            **validation_kwargs,
-        )
-        if health.status in {"FAIL", "ERROR"}:
-            _write_refused_artifacts(run_dir, health)
-            _refuse_on_health_failure(health, run_dir, actual_run_id)
-        compilation = prepared.compilation
-        graph, compiled = compilation.workflow.graph, compilation.compiled_graph
-        presentation = prepared.presentation_for(env.registry)
-        _refuse_on_planned_run(graph, health, run_dir, actual_run_id, registry=env.registry, resources=resources,
-                              runtime_options=effective_runtime_options, compiled=compiled, prepared=presentation, entry=entry)
-        _write_preflight_artifacts(run_dir, graph, compiled, health, registry=env.registry, resources=resources, prepared=presentation)
-        _refuse_on_health_failure(health, run_dir, actual_run_id)
-        execute_kwargs = {"delegate_cli": True} if delegate_cli else {}
-        if workflow_session is not None:
-            execute_kwargs["workflow_session"] = workflow_session
-        if workflow_instance_id is not None:
-            execute_kwargs["workflow_instance_id"] = workflow_instance_id
-        from vibeflow.tooling.application.python.project.lifecycle import lifecycle_registry, checked_runtime_plugins
-        from vibeflow.targets.python.project.plugins import plugin_lifetime
-        runtime_registry = checked_runtime_plugins(
-            lambda: lifecycle_registry(env.registry, workflow_id=str(config_path), config_path=config_path,
-                                       plugin_types=("runtime",)),
-            config_path=config_path, effective_policy=effective_policy, run_dir=run_dir)
-        health = replace(health, info={**health.info, "plugins": {"plugins": [
-            *plugin_registry.to_dict()["plugins"], *runtime_registry.to_dict()["plugins"]]}})
-        _write_json(run_dir / "health_report.json", health.to_dict())
-        with source_paths(env.registry.source_roots), plugin_lifetime(runtime_registry):
-            context = _execute_runtime(
-            graph,
-            env.registry,
-            runtime_registry,
-            initial,
-            run_dir,
-            effective_runtime_options,
-            resources,
-            health=health,
-            entry=entry,
-            signal=signal,
-            **execute_kwargs,
-            )
-        _write_json(run_dir / "output_summary.json", _summarize_run_result(context))
-        from .execution import checked_result
-        return checked_result(actual_run_id, run_dir, health, context, graph, entry)
 
 
 def load_workspace_graph_for_export(
@@ -238,9 +133,13 @@ def _validate_prepared_workspace_graph(
         compilation=prepared.compilation,
         **({"entry": entry} if entry is not None and rule_phase == "run" else {}),
     )
+    session = current_python_check(env.registry)
+    compilation = session.checked_compilation(graph) if session is not None else None
+    if entry is None and compilation is not None and env.preparation is not None:
+        checked = session.checked_call_config(compilation.workflow.graph, "", resources.global_config)
+        if checked is not None:
+            env.preparation.remember_call_config(document.path, checked.config)
     if health.status not in {"FAIL", "ERROR"}:
-        session = current_python_check(env.registry)
-        compilation = session.checked_compilation(graph) if session is not None else None
         if compilation is None:
             compiler = GraphCompiler()
             facts = compiler.prepare_implementation_facts(graph, registry=env.registry)
@@ -257,9 +156,6 @@ def _validate_prepared_workspace_graph(
         and not resources.has_planned
     )
     info["workspace"] = _workspace_info(workspace)
-    info["explicit_edges"] = [edge.pair for edge in compiled.explicit_edges]
-    info["data_edges"] = [edge.pair for edge in compiled.data_edges]
-    info["effective_edges"] = [edge.pair for edge in compiled.effective_edges]
     report = replace(
         health,
         status="CONCERNS" if health.status == "PASS" and warnings else health.status,
@@ -306,11 +202,13 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
             env.effective_policy,
         )
     try:
-        document = env.registry.prepared_resources.document
+        prepared_resources = env.registry.prepared_resources
+        document = prepared_resources.document
     except ConfigLoadError as exc:
         return config_load_error_report(exc, object_type="config", object_id=str(config_path))
     forbidden = _forbidden_config_findings(document.data, root=root, source_path=config_path) if workspace.path.name == WORKSPACE_CONFIG_NAME else ()
-    preflight_findings = [*forbidden, *annotate_findings(env.findings, root=root, source_path=config_path)]
+    preflight_findings = [*prepared_resources.schema_findings, *forbidden,
+                          *annotate_findings(env.findings, root=root, source_path=config_path)]
     source_policy = env.effective_policy
     env.registry.configure_rule_defaults(purity_policy=source_policy.to_purity_policy())
     from vibeflow.tooling.application.python.project.lifecycle import lifecycle_registry
@@ -352,14 +250,9 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
         )
         effective_policy = env.effective_policy
         env.registry.configure_rule_defaults(purity_policy=effective_policy.to_purity_policy())
-        schema_findings = dedupe_findings((*collect_config_schema_findings(document.data), *preflight_findings))
-        errors = tuple(finding for finding in schema_findings if finding.severity == "error")
-        warnings = tuple(finding for finding in schema_findings if finding.severity == "warning")
-        if errors:
-            status = "ERROR" if any(finding.failure_layer in {"source", "syntax", "plugin", "base_lib", "workspace"} for finding in errors) else "FAIL"
-            return HealthReport(status=status, errors=errors, warnings=warnings, effective_policy=effective_policy.to_dict())
+        warnings = tuple(finding for finding in dedupe_findings(preflight_findings) if finding.severity == "warning")
         try:
-            graph = env.registry.prepared_resources.graph
+            graph = prepared_resources.graph
             compilation = GraphCompiler().compile_with_findings(
                 graph,
                 registry=env.registry,
@@ -411,7 +304,7 @@ def _environment_or_report(workspace: WorkspaceConfig, config_path=None, *, prep
         return HealthReport(status="FAIL", errors=annotate_findings(exc.findings, root=root, source_path=Path(config_path)) if root else exc.findings)
     except GraphConfigError as exc:
         from vibeflow.tooling.application.python.reports import graph_config_error_report
-        return graph_config_error_report(exc, path=Path(config_path), effective_policy=default_effective_policy().to_dict())
+        return graph_config_error_report(exc, path=Path(getattr(exc, "location", {}).get("path") or config_path), effective_policy=default_effective_policy().to_dict())
     except WorkspaceConfigError as exc:
         path = Path(str(exc.source_location.get("path", workspace.path)))
         return _workspace_error_report(exc.rule_id, exc.message, path, default_effective_policy())
@@ -455,6 +348,5 @@ __all__ = [
     "load_workspace_config",
     "load_workspace_graph_for_export",
     "load_workspace_resources",
-    "run_workspace_checked",
     "validate_workspace_config_path",
 ]

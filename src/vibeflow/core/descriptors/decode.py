@@ -21,6 +21,7 @@ from vibeflow.core.descriptors.values import (
 )
 from vibeflow.core.descriptors.models import BaseLibDescriptor, DataSchemaDescriptor, DescriptorModelError, ImplementationDescriptor, NodeContractDescriptor, NodeDescriptor, PluginDescriptor, SourceLocator
 from vibeflow.core.config.node import normalize_node_config_spec
+from vibeflow.core.config.binding import check_node_config_keys
 from vibeflow.core.rules.models import RuleDescriptor, RulesetDescriptor
 
 
@@ -52,10 +53,12 @@ def decode_resource(
         from vibeflow.core.descriptors.rule_decode import parse_rule, parse_ruleset
         return (parse_rule if kind == "rule" else parse_ruleset)(data)
     if kind == "node_type":
+        from vibeflow.core.constants import FlowKind
         from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
-        _check_fields(data, allowed={"kind", "id", "display_name", "description", "rulesets", "presentation"}, field="node_type")
+        _check_fields(data, allowed={"kind", "id", "display_name", "description", "flow_kind", "rulesets", "presentation"}, field="node_type")
         return NodeTypeDescriptor(id=_required_string(data.get("id"), field="node_type.id"),
             display_name=_optional_string(data.get("display_name")), description=_optional_string(data.get("description")),
+            flow_kind=FlowKind(data.get("flow_kind", FlowKind.PROCESS)),
             rulesets=data.get("rulesets", ()), presentation=_mapping_or_empty(data.get("presentation"), field="node_type.presentation"))
     parser: dict[str, Callable[[Mapping[str, Any]], object]] = {
         "node": _parse_node,
@@ -75,6 +78,8 @@ def decode_resource(
 
 
 def _parse_node(data: Mapping[str, Any]) -> NodeDescriptor:
+    if "flow_kind" in data:
+        raise DescriptorModelError("node.flow_kind belongs on the NodeType referenced by node_type")
     _check_fields(
         data,
         allowed={
@@ -84,7 +89,6 @@ def _parse_node(data: Mapping[str, Any]) -> NodeDescriptor:
             "display_name",
             "description",
             "version",
-            "flow_kind",
             "author",
             "tags",
             "external",
@@ -111,10 +115,6 @@ def _parse_node(data: Mapping[str, Any]) -> NodeDescriptor:
             field="node.description",
         ),
         version=_required_string(data.get("version"), field="node.version"),
-        flow_kind=_required_string(
-            data.get("flow_kind"),
-            field="node.flow_kind",
-        ),
         author=_nullable_string(data.get("author"), field="node.author"),
         tags=_string_list(data.get("tags", ()), field="node.tags"),
         external=_boolean(data.get("external", False), field="node.external"),
@@ -156,6 +156,7 @@ def _parse_contract(data: Mapping[str, Any]) -> NodeContractDescriptor:
         data.get("params_defaults"),
         field="node.contract.params_defaults",
     )
+    check_node_config_keys(params_schema)
     config_spec = normalize_node_config_spec(
         params_schema,
         params_defaults,

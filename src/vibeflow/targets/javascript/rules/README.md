@@ -3,7 +3,7 @@
 
 ## 目录用途与边界
 
-仅用于：JavaScript 内置 Rule 声明、检查实现和内置 Plugin 装配；图检查归 graph，节点源码检查归 node，Ruleset 归同级 rulesets。
+保存 JavaScript 专属 Rule 实现和绑定。节点源码检查归 `node/`，语言专属的默认组合归同级 `rulesets/`。
 
 - 运行日志、缓存、依赖安装和候选构建放在仓库外临时工作区。
 - 新文件按职责归置；过时内容由 Git 历史追溯，不保留旧路径兼容层。

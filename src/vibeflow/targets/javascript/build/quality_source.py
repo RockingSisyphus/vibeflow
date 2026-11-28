@@ -19,9 +19,9 @@ from vibeflow.targets.shared.quality_support import (
 )
 from vibeflow.targets.javascript.build.toolchain import AotToolchainError, DriverQualityResult, run_quality_facts_driver
 from vibeflow.targets.javascript.build.quality_implementation import registered_implementation_requests
+from vibeflow.targets.javascript.frontend.source_files import SOURCE_SUFFIXES
 
 
-SOURCE_SUFFIXES = frozenset({".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"})
 DEFAULT_EXCLUDED_DIRS = frozenset({
     ".git", ".hg", ".pytest_cache", ".venv", "build", "dist",
     "node_modules", "vendor", "coverage", ".next", ".turbo",

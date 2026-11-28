@@ -59,11 +59,11 @@ def copy_python_framework(destination):
 
 
 def copy_package_resources(source, target):
-    target.mkdir(parents=True, exist_ok=True)
     for item in source.iterdir():
         if item.name == '__pycache__' or item.name.endswith(('.pyc','.pyo')):
             continue
         if item.is_dir():
             copy_package_resources(item, target / item.name)
         else:
+            target.mkdir(parents=True, exist_ok=True)
             (target / item.name).write_bytes(item.read_bytes())

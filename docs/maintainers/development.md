@@ -57,6 +57,8 @@ python tools/audit_retired_architecture.py
 
 前者检查目录、依赖方向、Target 隔离、生成物、文档链接及发行源；后者检查已退役架构引用。用户项目仍通过正常产品质量命令检查。
 
+[项目分析工具](../../tools/project_analysis/README.md)属于按需维护工作。需要排查技术债时，可运行 `python tools/analyze_project.py`，并结合可复验的行为或产物判断候选。
+
 ## 文档维护
 
 - `distribution/docs/user/` 面向业务项目的开发者与 AI，说明如何声明、启用、检查、构建和查看资源；

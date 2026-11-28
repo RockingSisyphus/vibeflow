@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-from typing import Mapping
 
 from vibeflow.core.contracts import (
     CARDINALITY_EXACTLY_ONE,
     CARDINALITY_OPTIONAL_ONE,
 )
 from vibeflow.core.flow import STATUS_PLANNED
-from vibeflow.core.constants import FLOW_KIND_TERMINAL
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.findings import HealthFinding
-from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _parse_when, _provider_source_details
+from vibeflow.core.readiness import initial_input_nodes
+from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _provider_source_details
 from vibeflow.targets.shared.quality_support.workflow_rules.runtime_inputs import (
-    initial_input_nodes, append_runtime_requirement_findings, append_data_bypass_payload_findings,
+    append_runtime_requirement_findings, append_data_bypass_payload_findings,
 )
 from vibeflow.targets.shared.quality_support.workflow_rules.branch_paths import BranchPaths
 
@@ -21,20 +21,18 @@ def append_data_contract_warnings(
     state,
     *,
     owner: str = "pipeline",
-    runtime_flow_kinds: Mapping[str, str] | None = None,
 ) -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
     incoming = {node.id: set() for node in graph.nodes}
     outgoing = {node.id: set() for node in graph.nodes}
-    for edge in compiled.resolved_transfer_edges:
+    for edge in compiled.transfer_edges:
         incoming.setdefault(edge.target, set()).add(edge.source)
         outgoing.setdefault(edge.source, set()).add(edge.target)
     condition_keys_by_source: dict[str, set[str]] = {node.id: set() for node in graph.nodes}
-    for edge in compiled.resolved_transfer_edges:
-        parsed = _parse_when(edge.when)
-        if parsed is not None:
-            condition_keys_by_source.setdefault(edge.source, set()).add(parsed[0])
-    initial = initial_input_nodes(graph, compiled, runtime_flow_kinds)
+    for edge in compiled.transfer_edges:
+        if edge.condition is not None:
+            condition_keys_by_source.setdefault(edge.source, set()).add(edge.condition.key)
+    initial = initial_input_nodes(graph, compiled)
     paths = BranchPaths(graph, compiled)
     for node in graph.nodes:
         if node.status == STATUS_PLANNED:
@@ -46,8 +44,8 @@ def append_data_contract_warnings(
         compiled,
         nodes_by_name,
         state,
+        initial=initial,
         owner=owner,
-        runtime_flow_kinds=runtime_flow_kinds,
     )
     append_data_bypass_payload_findings(compiled, nodes_by_name, state, owner=owner)
 
@@ -103,7 +101,7 @@ def _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, stat
 def _append_unconsumed_provider_warnings(node, graph, compiled, outgoing, condition_keys_by_source, state, *, owner: str) -> None:
     nodes_by_name = {item.id: item for item in graph.nodes}
     downstream = [nodes_by_name[name] for name in sorted(outgoing.get(node.id, ())) if name in nodes_by_name]
-    is_end = compiled.flow_kinds.get(node.id) == FLOW_KIND_TERMINAL and not outgoing.get(node.id)
+    is_end = compiled.flow_kinds.get(node.id) == FlowKind.TERMINAL and not outgoing.get(node.id)
     if is_end:
         return
     downstream_required_types = {

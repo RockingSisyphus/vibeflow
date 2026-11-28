@@ -18,7 +18,6 @@ class GovernanceReview:
     resources: tuple
     results: tuple
     findings: tuple
-    architecture_path: Path | None = None
 
 
 class ProjectPreparation:
@@ -37,15 +36,16 @@ class ProjectPreparation:
         self.binding_contexts = {}
         self.syntax_caches = {}
         self.workflows = {}
-        self.reviews = {}
+        self._governance_review = None
         self.root_source_facts = {}
         self.root_private_imports = {}
-        self._architecture_inputs = None
+        self._directory_purposes = ()
 
     def workflow_resources(self, path):
         path = Path(path).resolve()
         if path not in self.workflows:
             self.workflows[path] = prepare_workflow_resources(self.workspace, path, node_command=self.node_command, discovery_cache=self.declarations, syntax_caches=self.syntax_caches, binding_contexts=self.binding_contexts)
+            self._governance_review = None
         return self.workflows[path]
 
     def resource_use(self, workflow_path):
@@ -56,22 +56,34 @@ class ProjectPreparation:
             raise ValueError("resource-use Rules did not produce an available result; inspect review findings")
         return use
 
+    def remember_call_config(self, workflow_path, config):
+        """Keep full-workflow bindings for this operation's project index."""
+        path = Path(workflow_path).resolve()
+        self.workflows[path] = replace(self.workflow_resources(path), call_config=config)
+
     def review_graph(self, workflow_path, graph):
         """Re-evaluate the selected Rules when compiler hooks change references."""
+        from types import MappingProxyType
+        from vibeflow.tooling.project.resources.ownership import workflow_node_references
+        from vibeflow.tooling.project.resources.use_facts import workflow_identity
+
         path = Path(workflow_path).resolve()
         prepared = self.workflow_resources(path)
-        if prepared.graph is not graph:
-            self.workflows[path] = replace(prepared, graph=graph, resource_use=None)
-            self.reviews.clear()
+        references = workflow_node_references(graph)
+        if references != prepared.node_references:
+            self.workflows[path] = replace(prepared, graph=graph, resource_use=None, call_config=None,
+                                           node_references=MappingProxyType(references))
+            self._governance_review = None
+        elif graph is not prepared.graph:
+            self.workflows[path] = replace(prepared, graph=graph, call_config=None)
         review = self.review()
-        from vibeflow.tooling.project.resources.use_facts import workflow_identity
         identity = workflow_identity(self.workspace, path)
         return replace(review, findings=tuple(finding for finding in review.findings
             if not finding.details.get("workflow") or finding.details["workflow"] == identity))
 
-    def review(self, *, write_architecture=False):
-        if write_architecture in self.reviews:
-            return self.reviews[write_architecture]
+    def review(self):
+        if self._governance_review is not None:
+            return self._governance_review
         issues = list(self.inventory.issues)
         for document in self.inventory.workflows:
             try:
@@ -86,7 +98,7 @@ class ProjectPreparation:
                 continue
             from vibeflow.tooling.project.resources.ownership import standalone_resources
             try:
-                _, _, entries, _ = standalone_resources(self.workspace, root, (), node_ids=frozenset(),
+                entries, _, _ = standalone_resources(self.workspace, root,
                     node_command=self.node_command, discovery_cache=self.declarations)
                 inventories.extend(entries)
             except (OSError, ValueError, ImportError, SyntaxError) as error:
@@ -136,25 +148,19 @@ class ProjectPreparation:
         findings += tuple(finding for result in results for item in result.results.values() for finding in item.findings)
         from vibeflow.tooling.project.resources.use import collect_resource_uses
         findings += collect_resource_uses(self, results)
-        architecture_path = None
-        if write_architecture:
-            if self.root is not None:
-                raise ValueError("a root-scoped preparation cannot overwrite the project architecture")
-            project_config = configs[0][1]
-            purposes = project_config.rule_params.get("vibeflow.project.layout", {}).get("directories", ())
-            self._architecture_inputs = (inventory, dict(resources=resources, workflows=self.workflows, directory_purposes=purposes))
-            architecture_path = self.publish_architecture()
-        review = GovernanceReview(inventory, resources, tuple(results), findings, architecture_path)
-        self.reviews[write_architecture] = review
-        return review
+        project_config = configs[0][1]
+        self._directory_purposes = project_config.rule_params.get("vibeflow.project.layout", {}).get("directories", ())
+        self._governance_review = GovernanceReview(inventory, resources, tuple(results), findings)
+        return self._governance_review
 
     def publish_architecture(self):
         """Refresh document existence after publication using the same prepared facts."""
         from vibeflow.tooling.architecture.project import write_project_architecture
-        if self._architecture_inputs is None:
-            return self.review(write_architecture=True).architecture_path
-        inventory, facts = self._architecture_inputs
-        return write_project_architecture(inventory, **facts)
+        if self.root is not None:
+            raise ValueError("a root-scoped preparation cannot overwrite the project architecture")
+        review = self.review()
+        return write_project_architecture(review.inventory, resources=review.resources,
+            workflows=self.workflows, directory_purposes=self._directory_purposes)
 
     def source_facts(self, root):
         if root.id not in self.root_source_facts:
@@ -195,11 +201,7 @@ def resource_usage(workspace, workflows, governance=(), *, inventories=()):
             "used_by_roots":set(), "used_by_workflows":[], "governance":False}
     for workflow_path, prepared in workflows.items():
         root = workspace.root_for_path(workflow_path)
-        from vibeflow.core.rules.planning import graph_rule_subjects
-        references = {}
-        for subject in graph_rule_subjects(prepared.graph):
-            for node in subject.graph.nodes:
-                references.setdefault(node.definition_id, set()).add(node.status)
+        references = prepared.node_references
         libraries = set()
         for node in prepared.catalogs.nodes:
             libraries.update(node.base_libs)

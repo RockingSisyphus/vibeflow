@@ -48,7 +48,6 @@ def emit_workflow_module(
     *,
     javascript_bindings: JavascriptBindingPlan,
     workflow_reference=None,
-    workflow_launches=(),
 ) -> EmittedWorkflow:
     """Emit a side-effect-free ESM module from a canonical plan and bindings."""
     workflow = bound_workflow_view(plan, javascript_bindings)
@@ -135,7 +134,7 @@ def emit_workflow_module(
         plugin_source,
         static_source,
         public_entry,
-        "export const workflowDescriptor = deepFreeze(" + json.dumps(workflow_descriptor(plan, workflow_reference, workflow_launches), ensure_ascii=False) + ");",
+        "export const workflowDescriptor = deepFreeze(" + json.dumps(workflow_descriptor(plan, workflow_reference), ensure_ascii=False) + ");",
         "",
     ]
     return EmittedWorkflow(

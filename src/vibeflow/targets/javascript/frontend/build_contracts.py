@@ -160,7 +160,7 @@ def runtime_plugin_contract_check(bindings: object) -> str:
         ABORT_SIGNAL_DECLARATION.rstrip(),
         WORKFLOW_CONTEXT_DECLARATION,
         "type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };",
-        "type Context = Readonly<{ abiVersion: 'vibeflow.plugin.v5'; pluginId: string; pluginType: 'runtime'; target: 'node' | 'browser'; workflowId: string; config: Readonly<Record<string, Json>>; signal: VibeFlowAbortSignal }> ;",
+        "type Context = Readonly<{ abiVersion: 'vibeflow.plugin.v6'; pluginId: string; pluginType: 'runtime'; target: 'node' | 'browser'; workflowId: string; config: Readonly<Record<string, Json>>; signal: VibeFlowAbortSignal }> ;",
         "type RuntimePlugin = Readonly<Record<string, unknown>>;",
         "type Factory = (context: Context) => RuntimePlugin;",
     ]

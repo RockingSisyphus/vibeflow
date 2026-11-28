@@ -74,8 +74,8 @@ class _ReviewRunner:
                     {"path": str(self.config_path)})
             from vibeflow.tooling.project.preparation import ProjectPreparation
             self.preparation = ProjectPreparation(self.workspace)
-            self.governance = self.preparation.review(write_architecture=True)
-            self.result["project_architecture"] = str(self.governance.architecture_path)
+            self.governance = self.preparation.review()
+            self.result["project_architecture"] = str(self.preparation.publish_architecture())
         except WorkspaceConfigError as exc:
             finding = HealthFinding(
                 rule_id=exc.rule_id,

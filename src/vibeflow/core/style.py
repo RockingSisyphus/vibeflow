@@ -12,6 +12,7 @@ import re
 
 NODE_STYLE_FIELDS = ("fill", "stroke", "text")
 NODE_PRESENTATION_FIELDS = (*NODE_STYLE_FIELDS, "shape", "icon")
+NODE_TYPE_PRESENTATION_FIELDS = (*NODE_PRESENTATION_FIELDS, "parallel_shape")
 NODE_SHAPES = frozenset({"rect", "rounded", "stadium", "diamond", "lean-r", "lean-l", "fr-rect", "cyl", "doc", "hex", "cloud", "circle", "dbl-circ", "trap-b", "notch-rect"})
 
 # These colours are reserved by the public VibeFlow visual contract.  Keeping
@@ -19,9 +20,6 @@ NODE_SHAPES = frozenset({"rect", "rounded", "stadium", "diamond", "lean-r", "lea
 # renderer or touching the filesystem.
 RESERVED_SYSTEM_COLORS = frozenset(
     {
-        "#ececff",
-        "#9370db",
-        "#333333",
         "#fee2e2",
         "#dc2626",
         "#7f1d1d",
@@ -31,9 +29,6 @@ RESERVED_SYSTEM_COLORS = frozenset(
         "#e0f2fe",
         "#0284c7",
         "#0c4a6e",
-        "#f0fdf4",
-        "#16a34a",
-        "#14532d",
         "#ede9fe",
         "#7c3aed",
         "#3b0764",

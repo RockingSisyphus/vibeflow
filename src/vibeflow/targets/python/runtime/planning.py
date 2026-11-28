@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Mapping
 
-from vibeflow.targets.python.runtime.block_compiler import CompiledBlock
-from vibeflow.core.compiler import CompiledGraph
-from vibeflow.core.contracts import DataProvider, DataRequirement, provider_keys, requirement_types
-from vibeflow.core.flow import EdgeSpec, GraphConfig, LoopSpec, ExecutionLockSpec, STATUS_IMPLEMENTED, STATUS_PLANNED
+from vibeflow.core.constants import FlowKind
+from vibeflow.core.compiler import CompiledGraph, CoreCompilations
+from vibeflow.core.contracts import provider_keys, requirement_types
+from vibeflow.block_compiler.model import BlockPlan, DataProviderPlan, DataRequirementPlan, ExecutionLockPlan, RoutePlan, WorkflowPlan
+from vibeflow.core.flow import GraphConfig, LoopSpec, STATUS_IMPLEMENTED, STATUS_PLANNED
 from vibeflow.targets.python.sdk.protocols import PureNode
-from vibeflow.core.planned import PLANNED_BEHAVIOR_PYTHON_STUB, PlannedBehavior, blocking_planned_behavior
 from vibeflow.targets.python.project.registry import NodeRegistry
-from vibeflow.core.config.scope import ConfigScope
+from vibeflow.core.config.scope import ConfigScope, attach_global_config
 
 
 @dataclass(frozen=True)
@@ -18,37 +20,44 @@ class NodeFrame:
     id: str
     definition_id: str
     node: PureNode | None
-    requires: tuple[DataRequirement, ...]
-    provides: tuple[DataProvider, ...]
+    requires: tuple[DataRequirementPlan, ...]
+    provides: tuple[DataProviderPlan, ...]
     params: Mapping[str, object]
-    incoming: tuple[EdgeSpec, ...]
-    outgoing: tuple[EdgeSpec, ...]
-    flow_kind: str
-    is_terminal: bool
+    incoming: tuple[RoutePlan, ...]
+    outgoing: tuple[RoutePlan, ...]
+    flow_kind: FlowKind | None
     is_nodeset: bool
     status: str = STATUS_IMPLEMENTED
     effect_scope: str = "unconstrained"
-    transfer_incoming: tuple[EdgeSpec, ...] = ()
-    transfer_outgoing: tuple[EdgeSpec, ...] = ()
     is_loop: bool = False
-    join_policy: str = ""
     max_concurrency: int = 8
     nodeset_type_id: str = ""
-    exports: tuple[DataProvider, ...] = ()
+    exports: tuple[DataProviderPlan, ...] = ()
     loop_spec: LoopSpec = field(default_factory=LoopSpec)
-    execution_lock: ExecutionLockSpec | None = None
+    execution_lock: ExecutionLockPlan | None = None
     subplan: "ExecutionPlan | None" = None
     accepts_context: bool = False
-    planned_behavior: PlannedBehavior = field(default_factory=blocking_planned_behavior)
     planned_stub_module: str = ""
     planned_stub_path: str = ""
     planned_stub_hash: str = ""
     workflow_operations: Mapping[str, object] = field(default_factory=dict)
     completion: str = "immediate"
+    global_config: Mapping[str, object] | None = None
+
+    def invocation_params(self) -> dict[str, object]:
+        return deepcopy(attach_global_config(self.params, self.global_config))
+
+    @property
+    def schedule_outgoing(self) -> tuple[RoutePlan, ...]:
+        return tuple(edge for edge in self.outgoing if edge.schedule)
+
+    @property
+    def is_terminal(self) -> bool:
+        return self.flow_kind is FlowKind.TERMINAL
 
     @property
     def is_planned_stub(self) -> bool:
-        return self.planned_behavior.kind == PLANNED_BEHAVIOR_PYTHON_STUB
+        return bool(self.planned_stub_module)
 
     @property
     def is_planned(self) -> bool:
@@ -72,19 +81,30 @@ class ExecutionPlan:
     """Prepared Python frames and their corresponding portable block."""
 
     graph: GraphConfig
-    compiled: CompiledGraph
+    block: BlockPlan
+    workflow_plan: WorkflowPlan
     frames: Mapping[str, NodeFrame]
-    order: tuple[str, ...]
-    max_steps: int
-    blocks: tuple[CompiledBlock, ...] = ()
-    workflow_plan: object | None = None
-    block_id: str = "block:/"
-    contains_global_state: bool = False
+    block_trace_failure: str
     contains_execution_locks: bool = False
 
     def frame(self, name: str) -> NodeFrame:
         return self.frames[name]
 
+    @property
+    def block_id(self):
+        return self.block.id
+
+    @property
+    def order(self):
+        return self.block.order
+
+    @property
+    def contains_global_state(self):
+        return self.block.contains_global_state
+
+    @cached_property
+    def input_targets(self):
+        return tuple(name for name in self.order if self.block.readiness[name].seed_from_inputs)
 
     def to_workflow_plan(
         self,
@@ -116,28 +136,41 @@ class ExecutionPlan:
 
 def build_execution_plan(
     graph: GraphConfig,
-    compiled: CompiledGraph,
+    compiled: CompiledGraph | None = None,
     *,
     registry: NodeRegistry,
     node_config_overrides: Mapping[str, Mapping[str, Any]] | None = None,
     global_config: Mapping[str, Any] | ConfigScope | None = None,
     runtime_options: object | None = None,
     plugin_registry: object | None = None,
-    _contracts_resolved: bool = False,
-    _path: tuple[str, ...] = (),
+    instantiate: bool = True,
     entry: str | None = None,
 ) -> ExecutionPlan:
-    from vibeflow.targets.python.runtime.preparation import prepare_python_workflow, bind_python_workflow
-    if not _contracts_resolved:
+    """Bind this operation's checked graph and implementation facts to Python.
+
+    The Python Target API also accepts the caller's compiled topology. Runtime
+    binding uses the complete compilation from the current registry scope.
+    """
+    from vibeflow.targets.python.runtime.preparation import prepare_python_workflow, bind_python_workflow, bind_node_instances
+    from vibeflow.targets.python.project.check_session import current_python_check
+    from vibeflow.targets.python.runtime.options import runtime_options as normalize_options
+
+    session = current_python_check(registry)
+    compilations = session.core_compilations if session is not None else CoreCompilations()
+    compilation = session.checked_compilation(graph) if session is not None else None
+    if compilation is None:
         from vibeflow.targets.python.project.compiler import GraphCompiler
-        compilation = GraphCompiler().compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry)
-        graph, compiled = compilation.workflow.graph, compilation.compiled_graph
+        compilation = GraphCompiler().compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry,
+            compilations=compilations)
     if getattr(registry, "_loaders", {}):
         from vibeflow.targets.python.project.sources import collect_workflow_source_context
-        collect_workflow_source_context(registry, graph)
-    prepared = prepare_python_workflow(graph, compiled, registry=registry,
-        global_config=global_config, node_config_overrides=node_config_overrides)
-    return bind_python_workflow(prepared, registry=registry, runtime_options=runtime_options, plugin_registry=plugin_registry, entry=entry)
+        collect_workflow_source_context(registry, compilation.workflow.graph)
+    prepared = prepare_python_workflow(compilation, registry=registry,
+        global_config=global_config, node_config_overrides=node_config_overrides,
+        entry=entry, for_execution=True, allow_planned_stub=normalize_options(runtime_options).allow_planned_stub,
+        core_compilations=compilations)
+    plan = bind_python_workflow(prepared)
+    return bind_node_instances(plan, registry) if instantiate else plan
 
 
-__all__ = ["CompiledBlock", "ExecutionPlan", "NodeFrame", "build_execution_plan"]
+__all__ = ["ExecutionPlan", "NodeFrame", "build_execution_plan"]

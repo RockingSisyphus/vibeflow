@@ -1,18 +1,21 @@
 from __future__ import annotations
 from vibeflow.tooling.presentation.mermaid.style import mermaid_style, mermaid_shape
+from vibeflow.tooling.presentation.mermaid.edges import edge_contract_label, mermaid_edge_style
+from vibeflow.tooling.architecture.graph_facts import execution_lock_data, execution_lock_label
 from vibeflow.tooling.presentation.node_presentation import registry_descriptor, resolve_presentation
 
 from typing import TYPE_CHECKING
 from typing import Mapping
 
-from vibeflow.core.compiler import CompiledGraph
+from vibeflow.core.compiler import CompiledGraph, ExecutionLockBinding
 from vibeflow.tooling.application.python.presentation.helpers import effective_graph_for_render, compile_for_render, node_is_external
 from vibeflow.tooling.application.python.presentation.review_model import node_flow_kind, nodeset_for_node
 from vibeflow.tooling.application.python.presentation.review_model import node_review_effect_scope
 
-from vibeflow.tooling.application.python.presentation.mermaid.labels import _comment_text, _edge_contract_text, _edge_style, _escape_edge_label, _escape_label, _expanded_nodeset_title, _health_findings, _join_label_sections, _loop_stop_text, _mapping_items, _node_metadata_lines, _node_shape, _nodeset_node_ids, _resource_label, _rendered_resources_payload, _safe_id, _section_label, _source_lines
+from vibeflow.tooling.application.python.presentation.mermaid.labels import _comment_text, _escape_edge_label, _escape_label, _expanded_nodeset_title, _health_findings, _join_label_sections, _loop_stop_text, _mapping_items, _node_metadata_lines, _node_shape, _nodeset_node_ids, _resource_label, _rendered_resources_payload, _safe_id, _section_label, _source_lines
 from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec, NodesetTypeSpec, STATUS_PLANNED
-from vibeflow.core.constants import EFFECT_SCOPE_GLOBAL_STATE, EFFECT_SCOPE_NONE, FLOW_KIND_DOCUMENT, FLOW_KIND_GLOBAL_STATE, FLOW_KIND_PROCESS
+from vibeflow.core.rules.selection import resolve_node_selection
+from vibeflow.core.constants import EFFECT_SCOPE_GLOBAL_STATE, EFFECT_SCOPE_NONE, FlowKind
 from vibeflow.core.planned import effective_planned_behavior, planned_behavior_label
 from vibeflow.tooling.presentation.mermaid.style import MERMAID_MAIN_CLASS_ORDER, mermaid_class_def_lines
 
@@ -128,39 +131,23 @@ class _MermaidRenderer:
         indent: str,
         visited_nodesets: tuple[str, ...],
         expand_inline: bool | None = None,
-        inherited_lock: tuple[str, str, bool] | None = None,
-        graph_lock_scope: str = "root",
+        enclosing_lock: ExecutionLockBinding | None = None,
     ) -> None:
         should_expand = self.expand_nodesets if expand_inline is None else expand_inline
-        graph_lock = (
-            (graph.execution_lock.key, graph_lock_scope, False)
-            if graph.execution_lock is not None
-            else inherited_lock
-        )
+        domains = compiled.execution_domains
+        block_lock = domains.local_block_lock(enclosing_lock, nested=bool(visited_nodesets))
         for node in graph.nodes:
             node_id = _safe_id(f"{prefix}{node.id}")
             nodeset = nodeset_for_node(graph, node)
-            effective_lock = (
-                (
-                    node.execution_lock.key,
-                    "block" if nodeset is not None else "node",
-                    False,
-                )
-                if node.execution_lock is not None
-                else (
-                    (graph_lock[0], graph_lock[1], True)
-                    if graph_lock is not None
-                    else None
-                )
-            )
+            lock = domains.local_call_lock(node.id, block_lock)
+            effective_lock = execution_lock_data(lock)
             if nodeset is None:
                 is_external = self._node_is_external(node)
-                flow_kind = node_flow_kind(node, compiled) or FLOW_KIND_PROCESS
-                preferred_class = self._preferred_class_for_node(flow_kind=flow_kind, is_external=is_external)
+                preferred_class = "externalDependency" if is_external else "defaultNode"
                 class_name = self._class_for_node(node_id, preferred_class=preferred_class, planned=node.status == STATUS_PLANNED)
-                presentation = self._presentation(node, compiled, native_class=preferred_class, status_class=class_name, flow_kind=flow_kind)
+                presentation = self._presentation(node, compiled, native_class=preferred_class, status_class=class_name)
                 lines.append(
-                    f"{indent}{_node_shape(node_id, self._node_label(node, graph, compiled, effective_lock=effective_lock, is_external=is_external), flow_kind, shape=presentation.shape)}"
+                    f"{indent}{_node_shape(node_id, self._node_label(node, graph, compiled, effective_lock=effective_lock, is_external=is_external), shape=presentation.shape)}"
                 )
                 if class_name:
                     lines.append(f"{indent}class {node_id} {class_name};")
@@ -170,11 +157,10 @@ class _MermaidRenderer:
                     lines.append(f"{indent}class {node_id} externalBoundary;")
                 lines.append(f"{indent}style {node_id} {mermaid_style(presentation)};")
                 continue
-            flow_kind = node_flow_kind(node, compiled) or nodeset.flow_kind
             is_loop = node.definition_id in LOOP_DEFINITION_IDS
             native_class = "loopNode" if is_loop else "nodesetNode"
             class_name = self._class_for_node(node_id, preferred_class=native_class, planned=node.status == STATUS_PLANNED or nodeset.status == STATUS_PLANNED)
-            presentation = self._presentation(node, compiled, native_class=native_class, status_class=class_name, flow_kind=flow_kind)
+            presentation = self._presentation(node, compiled, native_class=native_class, status_class=class_name)
             label = (
                 self._loop_label(
                     node,
@@ -192,7 +178,7 @@ class _MermaidRenderer:
                     effective_lock=effective_lock,
                 )
             )
-            lines.append(f"{indent}{_node_shape(node_id, label, flow_kind, shape=presentation.shape)}")
+            lines.append(f"{indent}{_node_shape(node_id, label, shape=presentation.shape)}")
             if class_name:
                 lines.append(f"{indent}class {node_id} {class_name};")
             if presentation.shape == "cloud":
@@ -216,12 +202,7 @@ class _MermaidRenderer:
                     indent=f"{indent}  ",
                     visited_nodesets=(*visited_nodesets, nodeset.type_key),
                     expand_inline=True,
-                    inherited_lock=(
-                        (effective_lock[0], effective_lock[1], True)
-                        if effective_lock is not None
-                        else None
-                    ),
-                    graph_lock_scope="block",
+                    enclosing_lock=lock,
                 )
                 self._render_edges(lines, nodeset.graph, nested_compiled, prefix=nested_prefix, indent=f"{indent}  ")
             lines.append(f"{indent}end")
@@ -230,12 +211,12 @@ class _MermaidRenderer:
 
 
     def _render_edges(self, lines: list[str], graph: GraphConfig, compiled: CompiledGraph, *, prefix: str, indent: str) -> None:
-        for edge in compiled.effective_edges:
-            source_id = _safe_id(f"{prefix}{edge.source}")
-            target_id = _safe_id(f"{prefix}{edge.target}")
-            label_text = self._edge_label(graph, edge)
+        for edge in self.prepared.edge_facts_for(graph, compiled):
+            source_id = _safe_id(prefix + edge["from"])
+            target_id = _safe_id(prefix + edge["to"])
+            label_text = self._edge_label(edge)
             label = f'|"{_escape_edge_label(label_text)}"|' if label_text else ""
-            self._append_edge_line(lines, f"{indent}{source_id} -->{label} {target_id}", style=_edge_style(compiled, edge))
+            self._append_edge_line(lines, f"{indent}{source_id} -->{label} {target_id}", style=mermaid_edge_style(edge))
 
     def _append_edge_line(self, lines: list[str], line: str, *, style: str = "") -> None:
         edge_index = self.edge_index
@@ -337,17 +318,9 @@ class _MermaidRenderer:
             return "plannedNode"
         return preferred_class or "defaultNode"
 
-    def _preferred_class_for_node(self, *, flow_kind: str, is_external: bool) -> str:
-        if is_external:
-            return "externalDependency"
-        if flow_kind == FLOW_KIND_DOCUMENT:
-            return "documentNode"
-        return "defaultNode"
-
-
-    def _presentation(self, node: NodeCallSpec, compiled: CompiledGraph, *, native_class: str, status_class: str, flow_kind: str):
+    def _presentation(self, node: NodeCallSpec, compiled: CompiledGraph, *, native_class: str, status_class: str):
         descriptor = registry_descriptor(self.registry, node.definition_id)
-        return resolve_presentation(descriptor, native_class=native_class, status_class=status_class if status_class in {"healthError", "healthWarning", "plannedNode"} else "", call_style=node.style, flow_kind=flow_kind, node=node, compiled=compiled)
+        return resolve_presentation(descriptor, native_class=native_class, status_class=status_class if status_class in {"healthError", "healthWarning", "plannedNode"} else "", call_style=node.style, node=node, compiled=compiled)
 
     def _node_is_external(self, node: NodeCallSpec) -> bool:
         return node_is_external(node, self.registry)
@@ -375,19 +348,20 @@ class _MermaidRenderer:
         graph: GraphConfig,
         compiled: CompiledGraph,
         *,
-        effective_lock: tuple[str, str, bool] | None,
+        effective_lock: Mapping[str, object] | None,
         is_external: bool,
     ) -> str:
         sections: list[list[str]] = [[self._node_title(node, is_external=is_external)], [f"id: {node.id}", f"definition_id: {node.definition_id}"]]
         descriptor = registry_descriptor(self.registry, node.definition_id)
-        presentation = resolve_presentation(descriptor, call_style=node.style)
+        presentation = resolve_presentation(descriptor, call_style=node.style, node=node, compiled=compiled)
         icon = presentation.values.get("icon", "")
         if icon:
             sections[0][0] = f"{icon} {sections[0][0]}"
-        if descriptor is not None:
-            selections = node.rulesets if node.rulesets is not None else self.registry.rulesets(node.definition_id)
-            sections.append([f"rulesets: {', '.join(str(getattr(ref, 'rule_id', ref)) for ref in selections) or 'unconstrained'}"])
-            if descriptor.tags:
+        if descriptor is not None or node.resolved_type is not None:
+            choice = resolve_node_selection(descriptor, node)
+            selections = ', '.join(str(getattr(ref, 'rule_id', ref)) for ref in choice.references)
+            sections.append([f"rulesets: {selections or '[]'} ({choice.origin_kind}: {choice.origin})"])
+            if getattr(descriptor, "tags", ()):
                 sections.append([f"tags: {', '.join(descriptor.tags)}"])
         source_lines = _source_lines(graph.root_id, graph.root_path, graph.source_path)
         if source_lines:
@@ -416,7 +390,7 @@ class _MermaidRenderer:
         graph: GraphConfig,
         compiled: CompiledGraph,
         *,
-        effective_lock: tuple[str, str, bool] | None,
+        effective_lock: Mapping[str, object] | None,
     ) -> str:
         title = node.metadata.display_name or nodeset.display_name or node.id
         sections: list[list[str]] = [[title], [f"id: {node.id}", f"definition_id: {node.definition_id}"]]
@@ -435,7 +409,6 @@ class _MermaidRenderer:
             sections.append(planned_lines)
         if self.show_semantics:
             call_lines = [
-                f"flow_kind: {node_flow_kind(node, compiled) or nodeset.flow_kind}",
                 f"rulesets: {', '.join(str(getattr(ref, 'rule_id', ref)) for ref in nodeset.graph.rulesets or ()) or 'unconstrained'}",
                 *_node_metadata_lines(node),
             ]
@@ -446,7 +419,7 @@ class _MermaidRenderer:
             call_lines.extend(
                 _execution_lock_lines(
                     effective_lock,
-                    show_none=(node_flow_kind(node, compiled) == FLOW_KIND_GLOBAL_STATE),
+                    show_none=(node_flow_kind(node, compiled) is FlowKind.GLOBAL_STATE),
                 )
             )
             if call_lines:
@@ -467,7 +440,7 @@ class _MermaidRenderer:
         graph: GraphConfig,
         compiled: CompiledGraph,
         *,
-        effective_lock: tuple[str, str, bool] | None,
+        effective_lock: Mapping[str, object] | None,
     ) -> str:
         title = node.metadata.display_name or nodeset.display_name or node.id
         sections: list[list[str]] = [[title], [f"id: {node.id}", f"definition_id: {node.definition_id}"]]
@@ -484,7 +457,6 @@ class _MermaidRenderer:
         sections.append(loop_lines)
         if self.show_semantics:
             call_lines = [
-                f"flow_kind: {node_flow_kind(node, compiled) or nodeset.flow_kind}",
                 f"rulesets: {', '.join(str(getattr(ref, 'rule_id', ref)) for ref in nodeset.graph.rulesets or ()) or 'unconstrained'}",
                 *_node_metadata_lines(node),
             ]
@@ -495,7 +467,7 @@ class _MermaidRenderer:
             call_lines.extend(
                 _execution_lock_lines(
                     effective_lock,
-                    show_none=(node_flow_kind(node, compiled) == FLOW_KIND_GLOBAL_STATE),
+                    show_none=(node_flow_kind(node, compiled) is FlowKind.GLOBAL_STATE),
                 )
             )
             if call_lines:
@@ -516,9 +488,9 @@ class _MermaidRenderer:
             return f"[EXTERNAL] {title}"
         return title
 
-    def _edge_label(self, graph: GraphConfig, edge: object) -> str:
-        when = str(getattr(edge, "when", "")).strip()
-        data_text = _edge_contract_text(graph, edge) if self.show_contract else ""
+    def _edge_label(self, edge: Mapping[str, object]) -> str:
+        when = edge["when"].strip()
+        data_text = edge_contract_label(edge) if self.show_contract else ""
         sections: list[list[str]] = []
         if when:
             sections.append([_section_label("when"), f"when: {when}"])
@@ -532,11 +504,16 @@ class _MermaidRenderer:
         graph: GraphConfig,
         compiled: CompiledGraph,
         *,
-        effective_lock: tuple[str, str, bool] | None,
+        effective_lock: Mapping[str, object] | None,
         is_external: bool,
     ) -> tuple[str, ...]:
         lines = list(_node_metadata_lines(node))
-        lines.append(f"flow_kind: {node_flow_kind(node, compiled) or 'process'}")
+        if kind := node_flow_kind(node, compiled):
+            lines.append(f"flow_kind: {kind.value}")
+        descriptor = registry_descriptor(self.registry, node.definition_id)
+        node_type = node.resolved_type or getattr(descriptor, "type_descriptor", None)
+        if node_type is not None:
+            lines.append(f"node_type: {node_type.id}")
         if self.registry is not None and node.status != STATUS_PLANNED:
             info = registry_descriptor(self.registry, node.definition_id)
             if info is not None and not lines:
@@ -563,12 +540,10 @@ class _MermaidRenderer:
 
 
 def _execution_lock_lines(
-    effective_lock: tuple[str, str, bool] | None,
+    effective_lock: Mapping[str, object] | None,
     *,
     show_none: bool,
 ) -> tuple[str, ...]:
     if effective_lock is None:
         return ("execution_lock: none",) if show_none else ()
-    key, scope, inherited = effective_lock
-    suffix = f"{scope}, inherited" if inherited else scope
-    return (f"execution_lock: {key} ({suffix})",)
+    return (f"execution_lock: {execution_lock_label(effective_lock)}",)

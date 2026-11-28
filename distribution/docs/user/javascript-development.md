@@ -10,9 +10,8 @@
 import {defineNode} from "@vibeflow/plugin";
 
 export const normalize = defineNode({
-  id: "example.normalize_text", node_type: "vibeflow.node",
+  id: "example.normalize_text", node_type: "vibeflow.type.process",
   display_name: "Normalize text", description: "Normalizes supplied text.",
-  rulesets: ["vibeflow.process"],
   contract: {
     requires: [{type: "text.raw", cardinality: "exactly_one", display_name: "Raw text"}],
     provides: [{key: "normalized_text", type: "text.normalized", display_name: "Normalized text"}],
@@ -46,7 +45,7 @@ JS/TS 分析要求项目能解析 TypeScript 7（`>=7 <8`）。构建还需要�
 
 发行包和 wheel 包含 SDK 运行文件及类型声明。VibeFlow worker、分析器和构建器统一解析 `@vibeflow/plugin`。发行模板的 `tsconfig.json` 将 TypeScript 的 `paths["@vibeflow/plugin"]` 指向 `../kernel/javascript/sdk.d.ts`。这些文件由内核的同一 SDK 复制生成，受到发行清单保护。wheel 用户可以通过 `importlib.resources.files("vibeflow.targets.javascript.resources")` 定位同一文件。无需另装一个同名 npm SDK。
 
-Node 返回普通对象，key 对应 `provides`。`completion: "immediate"` 使用同步返回；`"suspend"` 返回 Promise，并要求 workflow 的 `pipeline.entry_mode: "async"`。并发使用普通节点、显式分支边和独立的 all 汇合节点，见[普通图并发](graph-concurrency.md)。
+Node 返回的普通对象以 `provides` 的 key 为键。`completion: "immediate"` 直接返回对象。`"suspend"` 返回 Promise，并要求 workflow 的 `pipeline.entry_mode: "async"`。同一 Node 的 Node.js 和浏览器实现使用相同的 `completion` 声明。运行时依据声明检查返回值，再处理该节点的输出。并发使用普通节点、显式分支边和独立的 all 汇合节点，见[普通图并发](graph-concurrency.md)。
 
 ```bash
 npm ci --prefix javascript_project

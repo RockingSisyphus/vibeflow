@@ -6,7 +6,7 @@ from typing import Mapping, Sequence
 
 from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.constants import FLOW_KIND_DECISION, FLOW_KIND_TERMINAL
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.planned import PLANNED_BEHAVIOR_PYTHON_STUB, PLANNED_BEHAVIOR_TRANSPARENT, effective_planned_behavior
 
 
@@ -36,7 +36,7 @@ def _flowchart_health_facts(
         name
         for name in active_names
         if (
-            compiled.flow_kinds.get(name) == FLOW_KIND_TERMINAL
+            compiled.flow_kinds.get(name) == FlowKind.TERMINAL
         )
         and not incoming[name]
     }
@@ -46,7 +46,7 @@ def _flowchart_health_facts(
         name
         for name in active_names
         if (
-            compiled.flow_kinds.get(name) == FLOW_KIND_TERMINAL
+            compiled.flow_kinds.get(name) == FlowKind.TERMINAL
             or _is_permanent_loop(node_by_name[name])
         )
         and not outgoing[name]
@@ -76,7 +76,7 @@ def _flow_maps(compiled, active_names: set[str]) -> tuple[dict[str, list[str]], 
     outgoing = {name: [] for name in active_names}
     outgoing_edges = {name: [] for name in active_names}
     incoming_edges = {name: [] for name in active_names}
-    for edge in compiled.resolved_schedule_edges:
+    for edge in compiled.schedule_edges:
         if edge.source not in active_names or edge.target not in active_names:
             continue
         outgoing[edge.source].append(edge.target)
@@ -193,7 +193,7 @@ def _append_orphan_findings(
 def _append_decision_branch_health(graph, compiled, state, flow: _DecisionFlow, *, owner: str) -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
     for node in graph.nodes:
-        if node.status == STATUS_PLANNED or compiled.flow_kinds.get(node.id) != FLOW_KIND_DECISION:
+        if node.status == STATUS_PLANNED or compiled.flow_kinds.get(node.id) != FlowKind.DECISION:
             continue
         _append_single_decision_health(node, nodes_by_name, state, flow, owner=owner)
 

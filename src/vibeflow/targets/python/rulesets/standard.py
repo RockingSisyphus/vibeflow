@@ -1,6 +1,5 @@
 """python default Rule combinations and phase entrypoints."""
-from vibeflow.core.rules import RuleCall, RuleRelation, RulesetDescriptor
-from vibeflow.targets.shared.rule_support.workflow import WORKFLOW_TOPICS
+from vibeflow.core.rules import RuleCall, RulesetDescriptor
 
 
 def standard_rulesets():
@@ -19,16 +18,6 @@ def standard_rulesets():
         review_calls = ("effects", "maintainability") if name == "base_lib" else ("effects", "architecture", "inputs", "interface", "async", "maintainability")
         rulesets.append(RulesetDescriptor("vibeflow." + name, calls=calls,
                         entrypoints={"static": review_calls, "run": review_calls, "import": ("imports",)}))
-    rulesets.append(RulesetDescriptor("vibeflow.workflow",
-        calls=(RuleCall("analysis", rule_id="vibeflow.workflow.analysis"),
-               *(RuleCall(name, rule_id="vibeflow.workflow." + name) for name in WORKFLOW_TOPICS),
-               RuleCall("summary", rule_id="vibeflow.workflow")),
-        relations=(*(RuleRelation(name, "analysis", "requires", {"analysis": "graphs"}) for name in WORKFLOW_TOPICS),
-                   RuleRelation("summary", "planned", "requires", {"events": "events"}),
-                   RuleRelation("summary", "review", "requires", {"review": "review"}),
-                   *(RuleRelation("summary", name, "requires") for name in WORKFLOW_TOPICS if name not in {"planned", "review"})),
-        entrypoints={"static": ("summary",), "run": ("summary",)},
-        workflow_default=True, graph_scope="effective_subtree"))
     for name, scope in ([("plugin", "none")]):
         rulesets.append(RulesetDescriptor("vibeflow." + name, calls=(
             RuleCall("imports", rule_id="vibeflow.import_side_effects"),
@@ -37,8 +26,4 @@ def standard_rulesets():
                  RuleCall("async", rule_id="vibeflow.async_lifecycle"),
             RuleCall("maintainability", rule_id="vibeflow.maintainability")),
             entrypoints={"import":("imports",), "static":("effects","interface","maintainability"), "run":("effects","interface","maintainability")}))
-    rulesets.append(RulesetDescriptor("vibeflow.plugin_declaration", calls=(
-        RuleCall("imports", rule_id="vibeflow.import_side_effects"),
-        RuleCall("maintainability", rule_id="vibeflow.maintainability")),
-        entrypoints={"import":("imports",), "static":("maintainability",), "run":("maintainability",)}))
     return tuple(rulesets)

@@ -39,7 +39,10 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     except Exception as error:
-        print(json.dumps({"error": str(error), "code": getattr(error, "code", type(error).__name__)}, ensure_ascii=False), flush=True)
+        payload = {"error": str(error), "code": getattr(error, "code", getattr(error, "rule_id", type(error).__name__))}
+        if getattr(error, "details", None):
+            payload["details"] = dict(error.details)
+        print(json.dumps(payload, ensure_ascii=False), flush=True)
         return 1
 
 

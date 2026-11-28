@@ -20,9 +20,11 @@
       {
         "display_name": "Seed Value",
         "description": "Produces the initial value.",
-        "value": 4,
         "id": "seed",
-        "definition_id": "example.seed"
+        "definition_id": "example.seed",
+        "config": {
+          "value": 4
+        }
       },
       {
         "display_name": "Add One Flow",

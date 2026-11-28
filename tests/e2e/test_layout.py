@@ -6,10 +6,10 @@ from .support import ROOT, cli, command, workspace, write
 
 def test_expansion_preserves_parallel_branch_order(tmp_path,browser_runtime):
     app=workspace(tmp_path,'''from vibeflow.targets.python.sdk import node
-@node(id="layout.boundary",node_type="vibeflow.node",flow_kind="terminal",rulesets=[],contract={})
+@node(id="layout.boundary",node_type="vibeflow.type.terminal",rulesets=[],contract={})
 class Boundary:
     def run_pure(self,inputs,params):return {}
-@node(id="layout.work",node_type="vibeflow.node",rulesets=[],contract={})
+@node(id="layout.work",node_type="vibeflow.type.process",rulesets=[],contract={})
 class Work:
     def run_pure(self,inputs,params):return {}
 ''')

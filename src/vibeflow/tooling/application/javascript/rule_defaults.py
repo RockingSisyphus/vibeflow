@@ -1,6 +1,6 @@
 """Read JavaScript Rule defaults without loading Node or Rule code."""
 
-from vibeflow.targets.javascript.rules.source_quality import bound_source_quality_defaults
+from vibeflow.targets.shared.rule_support.source_quality import bound_source_quality_defaults
 from vibeflow.targets.javascript.build.quality_source import javascript_quality_policy
 
 

@@ -10,13 +10,11 @@ def python_rule_bindings():
     from vibeflow.targets.python.rules.node.node_architecture import node_architecture
     from vibeflow.targets.python.rules.node.input_writes import input_writes
     from vibeflow.targets.python.rules.graph.review import workflow_review
-    from vibeflow.targets.python.rules import source_quality_handlers, workflow_topic_handlers
-    from vibeflow.targets.python.rules.graph.workflow import workflow_plan_handlers
     analysis = PythonSourceAnalysis()
     from vibeflow.targets.python.quality.policy_parameters import source_policy_consumer
     source_implementations = {key:source_policy_consumer(value) for key,value in source_implementation_handlers(analysis).items()}
     return {
-        **source_implementations, **source_quality_handlers(), **workflow_topic_handlers(), **workflow_plan_handlers(),
+        **source_implementations,
         "vibeflow.workflow.review": workflow_review,
         "vibeflow.no_side_effects": source_policy_consumer(no_side_effects, sections=("imports",), effect_defaults=True),
         "vibeflow.import_side_effects": source_policy_consumer(import_side_effects, sections=("imports",)),
@@ -29,7 +27,7 @@ def python_rule_bindings():
 
 
 def builtin_plugin():
-    from vibeflow.targets.python.rules import builtin_rule_resources, builtin_declaration_origins
-    from vibeflow.targets.shared.rule_support.plugin import make_builtin_plugin
-    rules, rulesets = builtin_rule_resources()
-    return make_builtin_plugin(rules, rulesets, python_rule_bindings(), declaration_origins=builtin_declaration_origins())
+    from vibeflow.targets.python.rulesets.standard import standard_rulesets
+    from vibeflow.targets.shared.rule_support.plugin import make_standard_plugin
+
+    return make_standard_plugin(standard_rulesets, python_rule_bindings())

@@ -3,9 +3,22 @@
 from dataclasses import asdict, replace, fields
 from typing import Mapping
 from vibeflow.targets.shared.quality_support.implementation import ImplementationMetrics, ImplementationLimits, ImplementationFinding, CallChain
+from vibeflow.targets.shared.quality_support.policy_data import IMPLEMENTATION_POLICY_FIELDS
 
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.rules import RuleRecord, RuleResult
+from vibeflow.core.rules import RuleDescriptor, RuleRecord, RuleResult
+
+
+def implementation_resources():
+    return tuple(RuleDescriptor("vibeflow.implementation." + name,
+                               params_schema={"policy": {"type": "object"}}, params_defaults={"policy": {}},
+                               outputs={"diagnostics": "vibeflow.implementation_diagnostics.v1"})
+                 for name in ("node", "base_lib", "dependency_chain"))
+
+
+def implementation_handlers():
+    return {"vibeflow.implementation.node": _node, "vibeflow.implementation.base_lib": _base_lib,
+            "vibeflow.implementation.dependency_chain": _chain}
 
 
 def _result(context, items):
@@ -32,13 +45,12 @@ def _chain(context, inputs, params):
 def _limits(context, params):
     base = context.facts.get("limits", ImplementationLimits())
     policy = params.get("policy", {})
-    aliases = {"max_lines": "max_source_lines", "max_bytes": "max_source_bytes",
-               "warn_lines": "warn_source_lines", "warn_bytes": "warn_source_bytes"}
+    source_aliases = IMPLEMENTATION_POLICY_FIELDS["node_source"]
     names = {item.name for item in fields(ImplementationLimits)}
     updates = {}
-    for section in ("node_source", "complexity", "maintainability"):
+    for section, projection in IMPLEMENTATION_POLICY_FIELDS.items():
         for name, value in policy.get(section, {}).items():
-            field = aliases.get(name, name)
+            field = projection.get(name, source_aliases.get(name, name))
             if field not in names:
                 raise ValueError(f"unknown implementation policy parameter: {section}.{name}")
             updates[field] = value

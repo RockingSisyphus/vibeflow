@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const offset_node = defineNode({"node_type":"vibeflow.node",
+export const offset_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.offset",
   "display_name": "Offset",
   "description": "Offset in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

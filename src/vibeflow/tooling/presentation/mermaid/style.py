@@ -1,15 +1,10 @@
 """Translate public presentation facts to the Mermaid vocabulary."""
 from typing import Mapping
 from vibeflow.tooling.presentation.style import SYSTEM_STYLE_COLORS
-from vibeflow.tooling.presentation.shape_semantics import shape_for_flow_kind
 
 
 def mermaid_shape(shape):
     return "diam" if shape == "diamond" else shape
-
-
-def mermaid_shape_for_flow_kind(flow_kind):
-    return mermaid_shape(shape_for_flow_kind(flow_kind))
 
 
 def mermaid_style(presentation):
@@ -28,7 +23,6 @@ MERMAID_MAIN_CLASS_ORDER = (
     "healthWarning",
     "externalDependency",
     "externalBoundary",
-    "documentNode",
     "nodesetNode",
     "loopNode",
     "plannedNode",

@@ -68,6 +68,10 @@ Nodeset 内部的 `pipeline.inputs` 同样显式声明 `required`。这里原始
 "node_configs": {"normalize": {"collapse_newlines": false}}
 ```
 
+`node_configs` 只能写在 Nodeset 或 Loop 调用上。每条路径必须定位到一个实际调用。例如 `stage.normalize` 同时匹配一个同名 ID 和 `stage` 中的 `normalize` 时，检查会报告歧义。可改名消除冲突，或直接在 `stage` 调用的 `node_configs` 里写 `normalize`。
+
+需要从外部按名称选择入口时，在调用它的 workflow 根图声明[命名入口](workflow-coordination.md)。子图内部需要选择业务路径时，使用决策节点和条件边。
+
 ## Planned Nodeset
 
 planned Nodeset 保留 `type_key`、名称、说明和契约，可以暂时省略 `pipeline`，也可以带 planned body 进入静态审查。implemented Nodeset 必须有完整 pipeline。

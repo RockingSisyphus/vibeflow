@@ -5,6 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping, Sequence
 
+from .policy_data import implementation_limit_options
+
+
+_DEFAULT_LIMITS = implementation_limit_options({})
 
 @dataclass(frozen=True)
 class CallChain:
@@ -54,19 +58,23 @@ class ImplementationMetrics:
 
 @dataclass(frozen=True)
 class ImplementationLimits:
-    max_source_lines: int = 500
-    max_source_bytes: int = 60000
-    warn_source_lines: int | None = 450
-    warn_source_bytes: int | None = 54000
-    max_functions: int | None = None
-    max_branches: int | None = None
-    max_nesting_depth: int | None = None
-    max_params: int | None = None
-    max_contract_keys: int | None = None
-    warn_call_chain_length: int = 4
-    max_call_chain_length: int = 4
-    warn_dependency_chain_length: int = 4
-    max_dependency_chain_length: int = 6
+    max_source_lines: int = _DEFAULT_LIMITS["max_source_lines"]
+    max_source_bytes: int = _DEFAULT_LIMITS["max_source_bytes"]
+    warn_source_lines: int | None = _DEFAULT_LIMITS["warn_source_lines"]
+    warn_source_bytes: int | None = _DEFAULT_LIMITS["warn_source_bytes"]
+    max_functions: int | None = _DEFAULT_LIMITS["max_functions"]
+    max_branches: int | None = _DEFAULT_LIMITS["max_branches"]
+    max_nesting_depth: int | None = _DEFAULT_LIMITS["max_nesting_depth"]
+    max_params: int | None = _DEFAULT_LIMITS["max_params"]
+    max_contract_keys: int | None = _DEFAULT_LIMITS["max_contract_keys"]
+    warn_call_chain_length: int = _DEFAULT_LIMITS["warn_call_chain_length"]
+    max_call_chain_length: int = _DEFAULT_LIMITS["max_call_chain_length"]
+    warn_dependency_chain_length: int = _DEFAULT_LIMITS["warn_dependency_chain_length"]
+    max_dependency_chain_length: int = _DEFAULT_LIMITS["max_dependency_chain_length"]
+
+    @classmethod
+    def from_policy_data(cls, data: Mapping[str, object]) -> ImplementationLimits:
+        return cls(**implementation_limit_options(data))
 
     @classmethod
     def from_policy(cls, policy: object) -> ImplementationLimits:

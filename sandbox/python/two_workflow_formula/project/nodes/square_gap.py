@@ -3,7 +3,7 @@
 from vibeflow.targets.python.sdk import node
 
 
-@node(id="formula.sum_squares", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.sum_squares", node_type="vibeflow.type.process",
       display_name="求两数的平方和", description="把 x² 与 y² 相加。",
       contract={
           "requires": [
@@ -21,7 +21,7 @@ class SumSquares:
         return {"sum_squares": x * x + y * y}
 
 
-@node(id="formula.absolute_gap", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.absolute_gap", node_type="vibeflow.type.process",
       display_name="取差值的绝对值", description="把带符号的差换成两数间的距离。",
       contract={
           "requires": [{"type": "formula.difference", "cardinality": "exactly_one", "display_name": "两数之差"}],
@@ -34,7 +34,7 @@ class AbsoluteGap:
         return {"absolute_gap": abs(inputs["formula.difference"]["value"])}
 
 
-@node(id="formula.combine_square_gap", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.combine_square_gap", node_type="vibeflow.type.process",
       display_name="合并平方和与差距", description="把平方和与两数间距相加。",
       contract={
           "requires": [

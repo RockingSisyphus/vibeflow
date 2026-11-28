@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import json
 import math
+from functools import cached_property
 from dataclasses import dataclass
 from typing import Any, Mapping, TypeAlias
 
 
-WORKFLOW_ABI_VERSION = "vibeflow.workflow.v12"
+from vibeflow.core.conditions import Condition
+from vibeflow.core.constants import FlowKind
+
+WORKFLOW_ABI_VERSION = "vibeflow.workflow.v16"
 _CARDINALITIES = frozenset({"exactly_one", "optional_one", "all"})
 _BLOCK_KINDS = frozenset({"workflow", "nodeset", "loop"})
-_CONDITION_OPERATORS = frozenset({"==", "!="})
 _ENTRY_MODES = frozenset({"sync", "async"})
 _COMPLETIONS = frozenset({"immediate", "suspend"})
-_SCHEDULES = frozenset({"inline"})
 _EXECUTORS = frozenset({"current", "event_loop", "thread"})
 _EXECUTION_LOCK_SCOPES = frozenset({"root", "block", "node"})
 
@@ -110,24 +112,6 @@ class ExecutionLockPlan:
 
 
 @dataclass(frozen=True)
-class ConditionPlan:
-    key: str
-    operator: str
-    literal: bool | str
-
-    def __post_init__(self) -> None:
-        if not self.key:
-            raise PortablePlanError("condition key must be non-empty")
-        if self.operator not in _CONDITION_OPERATORS:
-            raise PortablePlanError(f"condition operator must be one of {sorted(_CONDITION_OPERATORS)}")
-        if not isinstance(self.literal, (bool, str)):
-            raise PortablePlanError("condition literal must be a boolean or string")
-
-    def to_dict(self) -> dict[str, object]:
-        return {"key": self.key, "operator": self.operator, "literal": self.literal}
-
-
-@dataclass(frozen=True)
 class DataProviderPlan:
     key: str
     type: str
@@ -197,12 +181,9 @@ class PipelineOutputSpec:
 class RoutePlan:
     source: str
     target: str
-    condition: ConditionPlan | None = None
+    condition: Condition | None = None
     schedule: bool = False
     transfer: bool = False
-    explicit: bool = False
-    mainline: bool = False
-    data_bypass: bool = False
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -215,9 +196,6 @@ class RoutePlan:
             "condition": self.condition.to_dict() if self.condition is not None else None,
             "schedule": self.schedule,
             "transfer": self.transfer,
-            "explicit": self.explicit,
-            "mainline": self.mainline,
-            "data_bypass": self.data_bypass,
         }
 
 
@@ -255,7 +233,7 @@ class LoopPlan:
     body_type_key: str
     max_iterations: int | None
     stop_after: int | None
-    stop_when: ConditionPlan | None
+    stop_when: Condition | None
     carry: tuple[LoopCarryPlan, ...] = ()
     collect: tuple[LoopCollectPlan, ...] = ()
     outputs: tuple[LoopOutputPlan, ...] = ()
@@ -299,11 +277,10 @@ class NodeCallPlan:
     provides: tuple[DataProviderPlan, ...]
     params: PortableObject
     config_overrides: PortableObject
-    flow_kind: str
+    flow_kind: FlowKind | None
     join_policy: str
     status: str
     planned_behavior: str
-    is_terminal: bool
     is_nodeset: bool
     is_loop: bool
     nodeset_type_id: str
@@ -313,7 +290,6 @@ class NodeCallPlan:
     display_name: str = ""
     description: str = ""
     completion: str = "immediate"
-    schedule: str = "inline"
     executor: str = "current"
     effect_scope: str = "none"
     execution_lock: ExecutionLockPlan | None = None
@@ -327,10 +303,6 @@ class NodeCallPlan:
         if self.completion not in _COMPLETIONS:
             raise PortablePlanError(
                 f"node completion must be one of {sorted(_COMPLETIONS)}"
-            )
-        if self.schedule not in _SCHEDULES:
-            raise PortablePlanError(
-                f"node schedule must be one of {sorted(_SCHEDULES)}"
             )
         if self.executor not in _EXECUTORS:
             raise PortablePlanError(
@@ -349,6 +321,10 @@ class NodeCallPlan:
                 "node contains_global_state must be a boolean"
             )
 
+    @property
+    def is_terminal(self) -> bool:
+        return self.flow_kind is FlowKind.TERMINAL
+
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,
@@ -358,12 +334,11 @@ class NodeCallPlan:
             "provides": [item.to_dict() for item in self.provides],
             "params": self.params.to_value(),
             "config_overrides": self.config_overrides.to_value(),
-            "flow_kind": self.flow_kind,
+            "flow_kind": self.flow_kind.value if self.flow_kind is not None else None,
             "join_policy": self.join_policy,
             "max_concurrency": self.max_concurrency,
             "status": self.status,
             "planned_behavior": self.planned_behavior,
-            "is_terminal": self.is_terminal,
             "is_nodeset": self.is_nodeset,
             "is_loop": self.is_loop,
             "nodeset_type_id": self.nodeset_type_id,
@@ -373,7 +348,6 @@ class NodeCallPlan:
             "display_name": self.display_name,
             "description": self.description,
             "completion": self.completion,
-            "schedule": self.schedule,
             "executor": self.executor,
             "effect_scope": self.effect_scope,
             "workflow_operations": self.workflow_operations.to_value(),
@@ -421,6 +395,13 @@ class BlockPlan:
                 "block contains_global_state must be a boolean"
             )
 
+    @cached_property
+    def readiness(self):
+        from vibeflow.core.readiness import call_readiness, incoming_routes
+
+        scheduled = incoming_routes(route for route in self.routes if route.schedule)
+        return call_readiness({node.id: node for node in self.nodes}, scheduled, self.entries)
+
     def node(self, node_id: str) -> NodeCallPlan:
         for node in self.nodes:
             if node.id == node_id:
@@ -456,13 +437,22 @@ class WorkflowEntryPlan:
     name: str
     start: str
     nodes: tuple[str, ...]
-    inputs: tuple[PipelineInputSpec, ...]
-    outputs: tuple[PipelineOutputSpec, ...]
+    inputs: tuple[PipelineInputSpec, ...] | None = None
+    outputs: tuple[PipelineOutputSpec, ...] | None = None
+
+    def contract(self, root: BlockPlan) -> tuple[tuple[PipelineInputSpec, ...], tuple[PipelineOutputSpec, ...]]:
+        return (
+            root.inputs if self.inputs is None else self.inputs,
+            root.outputs if self.outputs is None else self.outputs,
+        )
 
     def to_dict(self):
-        return {"name": self.name, "start": self.start, "nodes": list(self.nodes),
-                "inputs": [item.to_dict() for item in self.inputs],
-                "outputs": [item.to_dict() for item in self.outputs]}
+        value = {"name": self.name, "start": self.start, "nodes": list(self.nodes)}
+        if self.inputs is not None:
+            value["inputs"] = [item.to_dict() for item in self.inputs]
+        if self.outputs is not None:
+            value["outputs"] = [item.to_dict() for item in self.outputs]
+        return value
 
 
 @dataclass(frozen=True)
@@ -471,13 +461,8 @@ class WorkflowPlan:
     workflow_id: str
     source: SourceRef
     entry_block: str
-    inputs: tuple[PipelineInputSpec, ...]
-    outputs: tuple[PipelineOutputSpec, ...]
     blocks: tuple[BlockPlan, ...]
-    max_steps: int
     entry_mode: str = "sync"
-    execution_lock: ExecutionLockPlan | None = None
-    contains_global_state: bool = False
     named_entries: tuple[WorkflowEntryPlan, ...] = ()
     default_entry: str = ""
     selected_entry: str = ""
@@ -492,17 +477,29 @@ class WorkflowPlan:
             raise PortablePlanError(
                 f"workflow entry_mode must be one of {sorted(_ENTRY_MODES)}"
             )
-        if self.execution_lock is not None and not isinstance(
-            self.execution_lock, ExecutionLockPlan
-        ):
-            raise PortablePlanError(
-                "workflow execution_lock must be an ExecutionLockPlan or null"
-            )
-        if not isinstance(self.contains_global_state, bool):
-            raise PortablePlanError(
-                "workflow contains_global_state must be a boolean"
-            )
+    @cached_property
+    def root_block(self) -> BlockPlan:
+        return self.block(self.entry_block)
 
+    @property
+    def inputs(self) -> tuple[PipelineInputSpec, ...]:
+        return self.root_block.inputs
+
+    @property
+    def outputs(self) -> tuple[PipelineOutputSpec, ...]:
+        return self.root_block.outputs
+
+    @property
+    def max_steps(self) -> int:
+        return self.root_block.max_steps
+
+    @property
+    def execution_lock(self) -> ExecutionLockPlan | None:
+        return self.root_block.execution_lock
+
+    @property
+    def contains_global_state(self) -> bool:
+        return self.root_block.contains_global_state
 
     def block(self, block_id: str) -> BlockPlan:
         for block in self.blocks:
@@ -516,20 +513,11 @@ class WorkflowPlan:
             "workflow_id": self.workflow_id,
             "source": self.source.to_dict(),
             "entry_block": self.entry_block,
-            "inputs": [item.to_dict() for item in self.inputs],
-            "outputs": [item.to_dict() for item in self.outputs],
             "blocks": [item.to_dict() for item in self.blocks],
-            "max_steps": self.max_steps,
             "entry_mode": self.entry_mode,
             "named_entries": [item.to_dict() for item in self.named_entries],
             "default_entry": self.default_entry,
             "selected_entry": self.selected_entry,
-            "execution_lock": (
-                self.execution_lock.to_dict()
-                if self.execution_lock is not None
-                else None
-            ),
-            "contains_global_state": self.contains_global_state,
         }
 
     def to_json(self) -> str:

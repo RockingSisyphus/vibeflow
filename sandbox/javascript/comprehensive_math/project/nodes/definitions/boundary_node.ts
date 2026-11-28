@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const boundary_node = defineNode({"node_type":"vibeflow.node",
+export const boundary_node = defineNode({"node_type":"vibeflow.type.terminal",
   "id": "math.boundary",
   "display_name": "Boundary",
   "description": "Boundary in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "terminal",
   "contract": {
     "requires": [],
     "provides": [],

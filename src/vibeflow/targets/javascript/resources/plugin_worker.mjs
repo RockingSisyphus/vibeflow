@@ -8,8 +8,8 @@ import readline from "node:readline";
 import {loadTypeScript} from "./toolchain_typescript.mjs";
 import {sdkPlugin} from "./sdk_loader.mjs";
 
-const PLUGIN_ABI = "vibeflow.plugin.v5";
-const RULE_ABI = "vibeflow.rule.v3";
+const PLUGIN_ABI = "vibeflow.plugin.v6";
+const RULE_ABI = "vibeflow.rule.v5";
 const instances = new Map();
 const sourceAnalyses = new Map();
 // Keep trusted implementations' ordinary logging outside the JSONL protocol.
@@ -20,6 +20,11 @@ function failure(code, message, details = {}) {
   error.code = code;
   error.details = details;
   throw error;
+}
+function rejectPendingPluginValue(value, code, message) {
+  if (typeof value?.then !== "function") return;
+  Promise.resolve(value).catch(() => {});
+  failure(code, message);
 }
 function deepFreeze(value) {
   if (!value || typeof value !== "object" || Object.isFrozen(value)) return value;
@@ -214,7 +219,9 @@ async function loadImplementation(request, isRule) {
   if (!["compiler", "runtime"].includes(pluginType)) failure("VF_PLUGIN_ABI", "Policy plugins were replaced by Rule resources");
   const context = Object.freeze({ abiVersion: PLUGIN_ABI, pluginId: String(declaration.id), pluginType, target: String(request.target), workflowId: String(request.workflowId || ""), config: deepFreeze(jsonValue(declaration.config || {}, "config")), signal: controller.signal });
   const instance = callback(context);
-  if (!instance || typeof instance !== "object" || Array.isArray(instance) || typeof instance.then === "function") failure("VF_PLUGIN_FACTORY", `${declaration.id} factory must synchronously return an object`);
+  const invalidFactory = `${declaration.id} factory must synchronously return an object`;
+  rejectPendingPluginValue(instance, "VF_PLUGIN_FACTORY", invalidFactory);
+  if (!instance || typeof instance !== "object" || Array.isArray(instance)) failure("VF_PLUGIN_FACTORY", invalidFactory);
   const removed = ["extendPolicy", "validateNode", "validateGraph", "validateNodeset", "validateCompiledGraph"];
   if (removed.some(hook => hook in instance)) failure("VF_PLUGIN_ABI", `${declaration.id} uses removed policy hooks; contribute Rules instead`);
   return { declaration, instance, controller, isRule };
@@ -287,9 +294,12 @@ async function dispatch(request) {
     if (callback === undefined) return { implemented: false, result: null };
     if (typeof callback !== "function") failure("VF_PLUGIN_HOOK_RESULT", `${record.declaration.id}.${hook} is not callable`);
     let returned;
-    try { returned = callback(deepFreeze(jsonValue(request.payload || {}, "payload"))); }
+    try { returned = callback.call(record.instance, deepFreeze(jsonValue(request.payload || {}, "payload"))); }
     catch (cause) { failure("VF_PLUGIN_HOOK_RESULT", `${record.declaration.id}.${hook} failed: ${cause instanceof Error ? cause.message : cause}`); }
-    if (record.declaration.completion !== "suspend" && returned && typeof returned.then === "function") failure("VF_PLUGIN_COMPLETION", `${record.declaration.id}.${hook} returned a Promise with immediate completion`);
+    if (record.declaration.completion !== "suspend") {
+      rejectPendingPluginValue(returned, "VF_PLUGIN_COMPLETION",
+        `${record.declaration.id}.${hook} returned a Promise with immediate completion`);
+    }
     const result = await returned;
     return { implemented: true, result: jsonValue(result, "result") };
   }

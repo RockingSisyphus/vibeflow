@@ -1,7 +1,7 @@
 """Publish portable architecture facts without any graphics dependency."""
 from pathlib import Path
 from datetime import datetime, timezone
-from .catalog import new_record, script_call
+from .catalog import PREVIEW_VERSION, new_record, script_call
 from vibeflow.tooling.architecture.documents import render_architecture_payload
 from vibeflow.tooling.file_io import atomic_write
 
@@ -10,7 +10,7 @@ class PreviewExportError(RuntimeError):
         super().__init__(str(error))
         self.record = record
 
-from vibeflow.tooling.architecture.project import workflow_identity
+from vibeflow.tooling.architecture.project import PROJECT_ARCHITECTURE_FORMAT, workflow_identity
 
 
 def workflow_links(workspace):
@@ -30,11 +30,11 @@ def publish_project(root, workspace):
     from copy import deepcopy
     import os
     epoch=os.environ.get("SOURCE_DATE_EPOCH")
-    payload={"version":5, "name":workspace.root.name,
+    payload={"version":PREVIEW_VERSION, "name":workspace.root.name,
         "updated_at":datetime.fromtimestamp(int(epoch), timezone.utc).isoformat() if epoch is not None else utc_now()}
     try:
         architecture = load_raw_config_document(path).data
-        if architecture.get("format") != "vibeflow.project-architecture.v2":
+        if architecture.get("format") != PROJECT_ARCHITECTURE_FORMAT:
             raise ValueError("旧版项目架构格式")
         roots=deepcopy(architecture["roots"])
         for owner in roots:
@@ -67,7 +67,7 @@ def publish_preview(*, root, workflow, category, status, architecture, links=(),
         for target in (target_graphs or {}).values():
             if target.get("architecture"):
                 declared_links.extend(_operation_links(target["architecture"], target["workflow"]))
-        payload = dict(version=5, id=record.metadata["id"], workflow=workflow,
+        payload = dict(version=PREVIEW_VERSION, id=record.metadata["id"], workflow=workflow,
                        architecture=architecture, links=declared_links, views=views, artifacts={})
         if target_graphs:
             payload["workflow_graphs"] = target_graphs

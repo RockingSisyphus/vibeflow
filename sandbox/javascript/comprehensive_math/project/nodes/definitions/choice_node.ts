@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const choice_node = defineNode({"node_type":"vibeflow.node",
+export const choice_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.choice",
   "display_name": "Choice",
   "description": "Choice in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

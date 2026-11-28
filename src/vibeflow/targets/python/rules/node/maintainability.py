@@ -5,7 +5,7 @@ from dataclasses import replace
 from vibeflow.targets.shared.quality_support.implementation import ImplementationLimits
 from vibeflow.targets.shared.rule_support.implementation import check_node_implementation, check_base_lib_implementation, check_base_lib_dependency_chain
 from vibeflow.core.rules import RuleRecord, RuleResult
-from vibeflow.targets.python.rules.node.definitions import implementation_handlers
+from vibeflow.targets.shared.rule_support.implementation import implementation_handlers
 from vibeflow.targets.python.quality.analysis_metrics import PythonSourceAnalysis
 from vibeflow.targets.python.rules.node.helpers import finding, source_subject, source_info, violation_finding
 from vibeflow.targets.python.quality.policy_parameters import source_policy

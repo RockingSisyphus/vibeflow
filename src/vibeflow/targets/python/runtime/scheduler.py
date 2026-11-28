@@ -1,9 +1,10 @@
 """One ready/dispatch state machine with synchronous and asyncio execution."""
 import asyncio
-from vibeflow.coordination.async_support import cancel_once
 from dataclasses import dataclass
 
-from vibeflow.core.flow import JOIN_POLICY_ALL
+from vibeflow.coordination.async_support import cancel_once
+from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
+from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE
 from .errors import PipelineRuntimeError
 
 
@@ -16,37 +17,50 @@ class _Dispatch:
 class _Schedule:
     def __init__(self, runtime, state):
         self.runtime, self.state = runtime, state
-        self.ready = list(runtime._initial_ready_nodes(state))
-        self.queued = set(self.ready)
-        self.pending, self.active = {}, {}
+        block = runtime._plan.block
+        self.pending: dict[str, set[_Dispatch]] = {name: set() for name in block.entries}
+        self.readiness = block.readiness
+        self.active: dict[str, set[_Dispatch]] = {}
         self.last = ("", {})
+
+    def _inputs_ready(self, frame, policy, tokens):
+        state = self.state
+        if policy == JOIN_POLICY_ALL and not all(token in state.active_edges for token in tokens):
+            return False
+        if policy == JOIN_POLICY_ANY_ACTIVE and not any(token in state.active_edges for token in tokens):
+            return False
+        inbox = state.inboxes[frame.id]
+        return all(
+            requirement.cardinality != CARDINALITY_EXACTLY_ONE
+            or any(envelope.type == requirement.type for envelope in inbox)
+            for requirement in frame.requires
+        )
 
     def admit(self, running):
         runtime, state = self.runtime, self.state
         result = []
-        for _ in range(len(self.ready)):
-            name = self.ready.pop(0)
-            dispatches = self.pending.get(name, ())
+        # A trigger survives until admission. Only a scheduling edge adds a
+        # trigger, and later transfers can satisfy its input requirements.
+        for name, dispatches in tuple(self.pending.items()):
             if name in running or any(d.active >= d.limit for d in dispatches):
-                self.ready.append(name)
                 continue
-            self.queued.discard(name)
-            if not runtime._requirements_available(name, state):
+            frame = runtime._frames[name]
+            check = self.readiness[name]
+            policy, tokens = check.policy, check.tokens
+            if not self._inputs_ready(frame, policy, tokens):
                 continue
-            if runtime.trace.step_count >= runtime._plan.max_steps:
+            if runtime.trace.step_count >= runtime._plan.block.max_steps:
                 runtime.trace.stop_reason = "max_steps"
-                raise PipelineRuntimeError(f"pipeline exceeded max_steps={runtime._plan.max_steps}")
-            self.pending.pop(name, None)
+                raise PipelineRuntimeError(f"pipeline exceeded max_steps={runtime._plan.block.max_steps}")
+            del self.pending[name]
             for dispatch in dispatches:
                 dispatch.active += 1
             self.active[name] = dispatches
-            frame = runtime._frames[name]
             inputs = runtime._resolve_inputs(frame, state)
             state.last_inputs[name] = inputs
             state.inboxes[name] = []
-            if frame.join_policy == JOIN_POLICY_ALL:
-                for edge in frame.incoming:
-                    state.active_edges.discard(edge.pair)
+            if policy == JOIN_POLICY_ALL:
+                state.active_edges.difference_update(tokens)
             runtime.trace.step_count += 1
             result.append((name, inputs))
         return result
@@ -57,27 +71,35 @@ class _Schedule:
             dispatch.active -= 1
         runtime.trace.current_node = name
         self.last = (name, outputs)
-        runtime._record_node_output_candidates(name, outputs, state)
-        runtime._clear_conditional_outgoing(name, state)
-        active = runtime._activated_edges(name, outputs, state)
-        for edge in active:
-            runtime._activate_edge(edge, state)
-        runtime._deliver_transfer_edges(name, outputs, state)
         frame = runtime._frames[name]
-        dispatch = _Dispatch(frame.max_concurrency) if len({e.target for e in frame.outgoing}) > 1 else None
-        for target in runtime._scheduled_targets(name, active):
+        schedule_routes = frame.schedule_outgoing
+        for edge in schedule_routes:
+            if edge.condition is not None:
+                state.active_edges.discard(edge.pair)
+        values = runtime._condition_values(name, outputs, state)
+        scheduled, transfers = {}, set()
+        for edge in frame.outgoing:
+            if edge.condition is not None and not edge.condition.matches(values):
+                continue
+            runtime.trace.record_edge(edge.source, edge.target)
+            if edge.schedule:
+                state.active_edges.add(edge.pair)
+                scheduled[edge.target] = None
+            if edge.transfer:
+                transfers.add(edge.target)
+        runtime._publish_outputs(frame, outputs, transfers, state)
+        dispatch = _Dispatch(frame.max_concurrency) if len({edge.target for edge in schedule_routes}) > 1 else None
+        for target in scheduled:
+            dispatches = self.pending.setdefault(target, set())
             if dispatch is not None:
-                self.pending.setdefault(target, set()).add(dispatch)
-            if target not in self.queued:
-                self.ready.append(target)
-                self.queued.add(target)
-        if runtime._is_end_terminal(name):
+                dispatches.add(dispatch)
+        if frame.is_terminal and not schedule_routes:
             runtime.trace.stop_reason = "completed"
 
 
 def run_graph(runtime, state):
     schedule = _Schedule(runtime, state)
-    while schedule.ready:
+    while schedule.pending:
         runtime._signal.throw_if_aborted()
         admitted = schedule.admit(())
         if not admitted:
@@ -101,7 +123,7 @@ async def run_graph_async(runtime, state):
         loop.call_soon_threadsafe(cancel)
     unsubscribe = runtime._signal.subscribe(stop)
     try:
-        while schedule.ready or running:
+        while schedule.pending or running:
             runtime._signal.throw_if_aborted()
             for name, inputs in schedule.admit(running):
                 running[name] = asyncio.create_task(runtime._execute_frame_async(runtime._frames[name], inputs),

@@ -8,16 +8,12 @@ import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, TYPE_CHECKING
+from typing import Mapping
 from uuid import uuid4
 
 from vibeflow.core.findings import HealthReport
 from vibeflow.targets.python.project.registry import NodeRegistryError
-
-if TYPE_CHECKING:
-    from vibeflow.core.flow import GraphConfig
-    from vibeflow.targets.python.project.registry import NodeRegistry
-    from vibeflow.tooling.application.python.project.resource_bindings import PythonResources
+from vibeflow.targets.python.runtime.summaries import summarize_value
 
 @dataclass(frozen=True)
 class CheckedRunResult:
@@ -29,16 +25,13 @@ class CheckedRunResult:
     public_outputs: Mapping[str, object] = field(default_factory=dict)
 
 
-def checked_result(run_id, run_dir, health, context, graph, entry=None):
-    from vibeflow.core.workflows.entries import choose_entry
+def checked_result(run_id, run_dir, health, context, outputs):
     from vibeflow.targets.python.runtime.values import _public_result_value
-    selected = choose_entry(graph.entries, graph.default_entry, entry)
-    contract = graph.entries[selected].outputs if selected is not None else None
-    outputs = graph.outputs if contract is None else contract
-    public = {spec.public_name: _public_result_value(context.get(spec.public_name))
-        for spec in outputs if context.exists(spec.public_name)}
-    return CheckedRunResult(run_id, run_dir, health, context, bool(outputs), public)
 
+    public = {spec.as_key: _public_result_value(context.get(spec.as_key))
+              for spec in outputs if context.exists(spec.as_key)}
+    _write_json(run_dir / "output_summary.json", _summarize_run_result(context))
+    return CheckedRunResult(run_id, run_dir, health, context, bool(outputs), public)
 
 @dataclass
 class CheckedRunError(RuntimeError):
@@ -83,41 +76,6 @@ def _checked_runtime_binding(factory, *, health, run_dir):
         _write_refused_artifacts(run_dir, failed)
         raise CheckedRunError("run refused: implementation binding failed",
             CheckedRunResult(run_dir.name, run_dir, failed)) from cause
-
-
-def _execute_runtime(
-    graph: GraphConfig,
-    registry: NodeRegistry,
-    plugin_registry,
-    initial: Mapping[str, Any] | None,
-    run_dir: Path,
-    runtime_options: object | None,
-    resources: PythonResources,
-    *,
-    workflow_session: object | None = None,
-    workflow_instance_id: str | None = None,
-    delegate_cli: bool = False,
-    health: HealthReport | None = None,
-    entry: str | None = None,
-    signal=None,
-):
-    from vibeflow.targets.python.runtime.engine import PipelineRuntime
-
-    from vibeflow.targets.python.sdk.loading import source_paths
-
-    with source_paths(getattr(registry, "source_roots", ())):
-        runtime = _checked_runtime_binding(lambda: PipelineRuntime(
-            graph, registry=registry, plugin_registry=plugin_registry, run_dir=run_dir,
-            global_config=resources.global_config, runtime_options=runtime_options,
-            workflow_session=workflow_session, workflow_instance_id=workflow_instance_id,
-            delegate_cli=delegate_cli, entry=entry), health=health, run_dir=run_dir)
-        unsubscribe = signal.subscribe(runtime.request_stop) if signal is not None else lambda: None
-        try:
-            context = runtime.run(initial)
-        finally:
-            unsubscribe()
-            _ensure_trace_files(run_dir)
-        return context
 
 
 def _write_refused_artifacts(run_dir: Path, health: HealthReport, *, include_effective_policy: bool = False) -> None:
@@ -166,30 +124,9 @@ def _summarize_result_item(value: object) -> dict[str, object]:
             "key": str(value.get("key", "")),
             "data_type": str(value.get("type", "")),
             "source_node": str(value.get("source_node", "")),
-            "value": _summarize_shallow_value(value.get("value")),
+            "value": summarize_value(value.get("value"), include_mapping_keys=False, mark_paths=True),
         }
-    return _summarize_shallow_value(value)
-
-
-def _summarize_shallow_value(value: object) -> dict[str, object]:
-    summary: dict[str, object] = {"type": type(value).__name__}
-    if isinstance(value, Mapping):
-        summary["size"] = len(value)
-        return summary
-    if isinstance(value, (list, tuple, set)):
-        summary["size"] = len(value)
-        return summary
-    if isinstance(value, (str, bytes)):
-        summary["size"] = len(value)
-        return summary
-    if value is None or isinstance(value, (int, float, bool)):
-        summary["scalar"] = True
-        return summary
-    if isinstance(value, Path):
-        summary["path"] = True
-        return summary
-    summary["repr_type"] = type(value).__qualname__
-    return summary
+    return summarize_value(value, include_mapping_keys=False, mark_paths=True)
 
 
 def _is_data_envelope_payload(value: object) -> bool:
@@ -201,17 +138,3 @@ def _ensure_trace_files(run_dir: Path) -> None:
         path = run_dir / name
         if not path.exists():
             path.write_text("", encoding="utf-8")
-
-
-async def _execute_runtime_async(graph: GraphConfig, registry: NodeRegistry, plugin_registry, initial: Mapping[str, Any] | None, run_dir: Path, runtime_options: object | None, resources: PythonResources, *, workflow_session: object | None=None, workflow_instance_id: str | None=None, delegate_cli: bool=False, health: HealthReport | None=None, entry: str | None=None, signal=None):
-    from vibeflow.targets.python.runtime.engine import PipelineRuntime
-    from vibeflow.targets.python.sdk.loading import source_paths
-    with source_paths(getattr(registry, 'source_roots', ())):
-        runtime = _checked_runtime_binding(lambda: PipelineRuntime(graph, registry=registry, plugin_registry=plugin_registry, run_dir=run_dir, global_config=resources.global_config, runtime_options=runtime_options, workflow_session=workflow_session, workflow_instance_id=workflow_instance_id, delegate_cli=delegate_cli, entry=entry), health=health, run_dir=run_dir)
-        unsubscribe = signal.subscribe(runtime.request_stop) if signal is not None else lambda: None
-        try:
-            context = await runtime.run_async(initial)
-        finally:
-            unsubscribe()
-            _ensure_trace_files(run_dir)
-        return context

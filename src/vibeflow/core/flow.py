@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
-from vibeflow.core.constants import FLOW_KIND_PREDEFINED
+from vibeflow.core.conditions import Condition, parse_condition
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.contracts import DataProvider, DataRequirement, PipelineInputSpec, PipelineOutputSpec
 from vibeflow.core.planned import PlannedBehavior, blocking_planned_behavior
 from vibeflow.core.workflows.entries import EntrySpec
+
+if TYPE_CHECKING:
+    from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
 
 STATUS_PLANNED = "planned"
 STATUS_IMPLEMENTED = "implemented"
@@ -162,7 +166,8 @@ class NodeCallSpec:
     node_config_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     allow_config_override: bool = False
     status: str = STATUS_IMPLEMENTED
-    flow_kind: str = ""
+    node_type: str = ""
+    resolved_type: NodeTypeDescriptor | None = None
     planned_behavior: PlannedBehavior = field(default_factory=blocking_planned_behavior)
     workflow_operations: tuple = ()
     execution_lock: ExecutionLockSpec | None = None
@@ -172,8 +177,14 @@ class NodeCallSpec:
     def __post_init__(self) -> None:
         from vibeflow.core.rules.selection.models import selection_refs
         from vibeflow.core.config.concurrency import dispatch_limit
-        from vibeflow.core.workflows.operations import normalize_operations
-        object.__setattr__(self, "workflow_operations", normalize_operations(self.workflow_operations))
+        from vibeflow.core.workflows.operations import normalize_operations, require_workflow_operations
+        try:
+            workflow_operations = normalize_operations(self.workflow_operations)
+            if self.resolved_type is not None:
+                require_workflow_operations(self.resolved_type.flow_kind, workflow_operations)
+        except ValueError as exc:
+            raise GraphConfigError(f"Node {self.id!r}: {exc}", "CONFIG.WORKFLOW_OPERATIONS.INVALID") from exc
+        object.__setattr__(self, "workflow_operations", workflow_operations)
         dispatch_limit(self.params)
         object.__setattr__(self, "rulesets", selection_refs(self.rulesets, optional=True))
         if self.execution_lock is not None and not isinstance(
@@ -183,6 +194,10 @@ class NodeCallSpec:
                 "node execution_lock must be an ExecutionLockSpec or None"
             )
 
+    @property
+    def flow_kind(self) -> FlowKind | None:
+        return self.resolved_type.flow_kind if self.resolved_type is not None else None
+
 @dataclass(frozen=True)
 class EdgeSpec:
     source: str
@@ -191,9 +206,51 @@ class EdgeSpec:
     schedule: bool | None = None
     transfer: bool | None = None
 
+    condition: Condition | None = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self):
+        if not isinstance(self.when, str):
+            raise ValueError("edge condition must be a string")
+        object.__setattr__(self, "when", self.when.strip())
+        object.__setattr__(self, "condition", parse_condition(self.when))
+
     @property
     def pair(self) -> tuple[str, str]:
         return (self.source, self.target)
+
+@dataclass(frozen=True)
+class ResolvedEdge:
+    """One route derived from one authored declaration."""
+
+    declaration: EdgeSpec
+    schedule: bool
+    transfer: bool
+
+    @property
+    def source(self) -> str:
+        return self.declaration.source
+
+    @property
+    def target(self) -> str:
+        return self.declaration.target
+
+    @property
+    def pair(self) -> tuple[str, str]:
+        return self.declaration.pair
+
+    @property
+    def when(self) -> str:
+        return self.declaration.when
+
+    @property
+    def condition(self) -> Condition | None:
+        return self.declaration.condition
+
+    def to_dict(self) -> dict[str, object]:
+        return {"from": self.source, "to": self.target, "when": self.when,
+            "schedule": self.schedule, "transfer": self.transfer,
+            **({"condition": self.condition.to_dict()} if self.condition is not None else {})}
+
 
 @dataclass(frozen=True)
 class NodesetTypeSpec:
@@ -205,7 +262,6 @@ class NodesetTypeSpec:
     graph: "GraphConfig"
     global_config: dict[str, Any] = field(default_factory=dict)
     status: str = STATUS_IMPLEMENTED
-    flow_kind: str = FLOW_KIND_PREDEFINED
     planned_behavior: PlannedBehavior = field(default_factory=blocking_planned_behavior)
     root_id: str = ""
     root_path: str = ""
@@ -215,6 +271,8 @@ class NodesetTypeSpec:
     def __post_init__(self) -> None:
         if not isinstance(self.expand, bool):
             raise ValueError("nodeset expand must be a boolean")
+        if self.graph.entries or self.graph.default_entry or self.graph.selected_entry:
+            raise GraphConfigError("named entries belong to the workflow's root pipeline", "CONFIG.ENTRY.INVALID")
 
 @dataclass(frozen=True)
 class GraphConfig:

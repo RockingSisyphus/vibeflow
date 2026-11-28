@@ -10,6 +10,7 @@ from .structure_distance import (
     directory_for_path,
     is_internal_module,
 )
+from .import_sites import first_group_import_location, first_import_location
 from .models import DirectoryQuality, FileQuality, PrefixClusterQuality, QualityFinding, QualityStructureConventions, QualityThresholds
 
 
@@ -282,7 +283,7 @@ def _internal_module_imported_finding(
         object_type="dependency_pair",
         object_id=f"{source} -> {target}",
         message="external module imports a cluster internal module directly",
-        source_location=_first_site_location(import_sites_by_edge.get((source, target), ())),
+        source_location=first_import_location(import_sites_by_edge.get((source, target), ())),
         suggested_fix_type="use_public_entry",
         details={
             "source": source,
@@ -320,7 +321,7 @@ def _public_entry_bypass_findings(
                 object_type="dependency_cluster",
                 object_id=f"{source} -> {cluster_name}",
                 message=f"module imports {len(targets)} internal modules from one cluster",
-                source_location=_first_group_site_location(import_site_groups),
+                source_location=first_group_import_location(import_site_groups),
                 suggested_fix_type="use_public_entry",
                 details={
                     "source": source,
@@ -422,32 +423,6 @@ def _structure_suggestion(rule_id: str, conventions: QualityStructureConventions
         return {
             "suggestion": "consider splitting coordinator responsibilities or moving tightly coupled files closer together",
         }
-    return {}
-
-
-def _first_group_site_location(groups: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    for group in groups:
-        sites = group.get("import_sites")
-        if isinstance(sites, Sequence):
-            location = _first_site_location(sites)
-            if location:
-                return location
-    return {}
-
-
-def _first_site_location(sites: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    for site in sites:
-        if not isinstance(site, Mapping):
-            continue
-        path = str(site.get("path", "")).strip()
-        if not path:
-            continue
-        location: dict[str, object] = {"path": path}
-        if site.get("line"):
-            location["line"] = site["line"]
-        if site.get("column"):
-            location["column"] = site["column"]
-        return location
     return {}
 
 

@@ -1,37 +1,29 @@
 """Prepare node-owned launch declarations for a source service or deployment."""
 import json
 from pathlib import Path
-from vibeflow.core.flow import STATUS_PLANNED
-from vibeflow.core.graph_calls import graph_call_subjects
-from vibeflow.core.workflows.references import workflow_reference, launch_configuration, workflow_node_params
-
-
-def graph_launches(graph, catalogs, *, root, global_config=None, effective_params=None):
-    launches = []
-    caller = {"root":root.id, "path":Path(graph.source_path).resolve().relative_to(root.path).as_posix()}
-    for subject in graph_call_subjects(graph, global_config=global_config):
-        for node in subject.graph.nodes:
-            if node.status == STATUS_PLANNED:
-                continue
-            descriptor = catalogs.nodes.get(node.definition_id)
-            if not any(item["operation"] == "call" for item in getattr(descriptor, "workflow_operations", ())):
-                continue
-            params = (effective_params or {}).get((*subject.call_path, node.id), workflow_node_params(node, descriptor, subject))
-            launches.append({"workflow":workflow_reference(params.get("workflow"), root=root.id),
-                "launch":launch_configuration(params.get("launch")), "base":str(root.path), "caller":caller})
-    return launches
+from vibeflow.core.config.binding import bind_graph_config
+from vibeflow.core.workflows.references import launch_declarations
 
 
 def source_launches(workspace, *, preparation=None, config=None):
     from .preparation import ProjectPreparation
-    preparation = preparation or ProjectPreparation(workspace)
+    selected = Path(config).resolve() if config is not None else None
+    preparation = preparation or ProjectPreparation(workspace,
+        root=workspace.root_for_path(selected) if selected is not None else None, workflow=selected)
+    paths = (selected,) if selected is not None else tuple(item.path for item in preparation.inventory.workflows)
     result = []
-    for document in preparation.inventory.workflows:
-        if config is not None and document.path != Path(config).resolve():
-            continue
-        prepared = preparation.workflow_resources(document.path)
-        result.extend(graph_launches(prepared.graph, prepared.catalogs, root=workspace.root_by_id(document.root_id),
-            global_config=prepared.document.data.get("global_config", {})))
+    for path in paths:
+        prepared = preparation.workflow_resources(path)
+        bound = bind_graph_config(prepared.graph, prepared.catalogs.nodes.get,
+            global_config=prepared.document.data.get("global_config", {}))
+        if bound.findings:
+            from .resources import ResourcePreparationError
+            finding = bound.findings[0]
+            raise ResourcePreparationError(finding.rule_id, finding.message, str(path),
+                                           "/".join(finding.details["call_path"]))
+        root = workspace.root_for_path(path)
+        caller = {"root": root.id, "path": path.relative_to(root.path).as_posix()}
+        result.extend(launch_declarations(bound.operations.values(), base=str(root.path), caller=caller))
     return result
 
 

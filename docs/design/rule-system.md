@@ -23,7 +23,7 @@
 | Node 定义 | NodeType 的局部默认 | 替代类型默认 | 取消类型局部默认 |
 | Node 调用 | 业务 Node 的有效局部默认 | 替代当前调用默认 | 取消当前调用局部选择 |
 
-Workflow 默认由既有 `RulesetDescriptor.workflow_default` 标记贡献，按资源 ID 稳定排序；不新增全局注册表或独立默认文件。NodeType 未选择规则时，其局部默认为空；业务 Node 可以显式替换类型默认规则，再由调用选择替换。
+Workflow 默认由既有 `RulesetDescriptor.workflow_default` 标记贡献，按资源 ID 稳定排序；不新增全局注册表或独立默认文件。NodeType 未选择规则时，其局部默认为空。业务 Node 可以显式替换类型默认规则，调用可以继续替换。规则上下文中的节点声明保留作者的 `rulesets`，已经解析的类型通过 `type_descriptor` 提供。
 
 如果类型默认要求十个 t，调用 Config 改选十个 d，那么该调用只检查 d。整表替代消除“替换后旧默认仍偷偷执行”的歧义。同类型其他调用的默认不变；不能修改 canonical Descriptor 来实现调用覆盖。
 
@@ -123,7 +123,7 @@ src/vibeflow/core/rules/
 
 读取器不执行规则；规划不解析语言源码。Python/JavaScript Target 提供语言事实、局部符号视图及实现绑定，消费相同选择和范围；不能各自再实现继承或接管。Tooling 负责配置、Plugin 装配、命令与报告投影，不增加隐式默认注入。
 
-JavaScript 的公开源码服务对未知路径报 `RULE.SOURCE.UNAVAILABLE`，不回退磁盘读取；有限图引用避免完整注册结构形成循环 JSON。Rule ABI 为 v3，Plugin ABI v5 与 Workflow ABI v12 继续承担各自原生协议。
+JavaScript 的公开源码服务对未知路径报 `RULE.SOURCE.UNAVAILABLE`，不回退磁盘读取；有限图引用避免完整注册结构形成循环 JSON。Rule ABI 为 v5，Plugin ABI v6 与 Workflow ABI v16 继续承担各自原生协议。
 
 ## 复用与可解释报告
 

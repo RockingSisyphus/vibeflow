@@ -12,15 +12,6 @@ def _export(module: str, *names: str) -> None:
     _EXPORTS.update({name: (module, name) for name in names})
 
 
-_export(
-    "vibeflow.targets.python.runtime.block_compiler",
-    "CompiledBlock",
-    "CompiledBlockResult",
-    "PythonCompiledBlock",
-    "compile_blocks",
-    "explain_block_compilation",
-)
-_export("vibeflow.targets.python.runtime.compiled", "run_compiled_steps")
 _export("vibeflow.targets.python.runtime.engine", "PipelineRuntime")
 _export(
     "vibeflow.targets.python.runtime.errors",

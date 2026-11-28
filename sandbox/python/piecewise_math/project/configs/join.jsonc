@@ -96,11 +96,13 @@
       },
       {
         "from": "u",
-        "to": "left"
+        "to": "left",
+        "schedule": false
       },
       {
         "from": "v",
-        "to": "right"
+        "to": "right",
+        "schedule": false
       },
       {
         "from": "compare",
@@ -126,7 +128,8 @@
       },
       {
         "from": "u",
-        "to": "finish"
+        "to": "finish",
+        "schedule": false
       }
     ],
     "outputs": [

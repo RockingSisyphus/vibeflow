@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const affine_node = defineNode({"node_type":"vibeflow.node",
+export const affine_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.affine",
   "display_name": "Affine",
   "description": "Affine in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

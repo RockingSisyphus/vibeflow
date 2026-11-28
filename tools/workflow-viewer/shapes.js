@@ -33,8 +33,10 @@ window.VFShapes=(()=>{
     const contract=(facts.requires??info.contract.requires??[]).length+" 输入 · "+(facts.provides??info.contract.provides??[]).length+" 输出";
     const status=info.status;
     const rows=[...titleLines.map(t=>({text:t,kind:"title"})),...titles.flatMap(t=>wrap(t,260,16).map(text=>({text,kind:"operation"}))),...typeLines.map(t=>({text:t,kind:"type"})),
-      {text:status==="planned"?"计划 · 尚未实现":external?"外部依赖":facts.invokes?(facts.invokes.kind==="loop_body"?"Loop":"Nodeset"):facts.flow_kind||facts.kind||"资源",kind:"status"},
+      {text:status==="planned"?"计划 · 尚未实现":external?"外部依赖":facts.invokes?(facts.invokes.kind==="loop_body"?"Loop":"Nodeset"):facts.node_type_label||facts.kind||"资源",kind:"status"},
       {text:facts.definition_id||facts.kind==="node"?contract:(facts.sources?.length?facts.sources.length+" 个来源":""),kind:"detail"}];
+    if(facts.rule_selection?.origin_kind==="node"||facts.rule_selection?.origin_kind==="call")
+      rows.push({text:facts.rule_selection.references.length?"规则覆盖":"规则覆盖 · 显式清空",kind:"detail"});
     if(facts.invokes)rows.push({text:info.expandable?"可右键展开内部结构":"暂无内部定义",kind:"detail"});
     for(const action of (facts.preview_operations||[])){
       const refs=action.workflow?[action.workflow]:action.expected_workflows||[];

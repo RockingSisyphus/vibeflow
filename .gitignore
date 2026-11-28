@@ -43,6 +43,9 @@ coverage.xml
 /docs/pdfs/
 /vibeflow_distribution-*.zip
 
+# Local promo production and publishing assets.
+/宣传片/
+
 # Large or protected VF-EvoBench assets kept outside normal Git history.
 /experiments/**/sealed-hidden/
 /experiments/**/external_sources/

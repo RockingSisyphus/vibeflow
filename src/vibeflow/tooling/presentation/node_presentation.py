@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from vibeflow.tooling.presentation.shape_semantics import shape_for_flow_kind
-from vibeflow.tooling.presentation.style import SYSTEM_STYLE_COLORS
+from vibeflow.core.workflows.operations import node_operations
+from vibeflow.tooling.presentation.style import SYSTEM_STYLE_COLORS, WORKFLOW_OPERATION_STYLES
 
 
 @dataclass(frozen=True)
@@ -31,27 +31,20 @@ def resolve_presentation(
     native_class: str = "",
     status_class: str = "",
     call_style: object | None = None,
-    flow_kind: str = "",
     resource_kind: str = "node",
     node: object | None = None,
     compiled: object | None = None,
 ) -> EffectivePresentation:
-    """Native → operation → author → health → call; planned is a modifier."""
-    identity = flow_kind or _get(descriptor, "flow_kind", "process")
-    native_class = native_class or ("externalDependency" if _get(descriptor, "external", False)
-                                    else "documentNode" if identity == "document" else "defaultNode")
-    native = SYSTEM_STYLE_COLORS.get(native_class, SYSTEM_STYLE_COLORS["defaultNode"])
-    values = {"fill": native.fill, "stroke": native.stroke, "text": native.text,
-              "shape": "trap-b" if native_class == "loopNode" else shape_for_flow_kind(identity)}
-    if identity == "process" and native_class not in {"loopNode", "nodesetNode"} and _parallel_call(node, compiled):
-        values["shape"] = "dbl-circ"
+    """Apply the declared type, graph and operation facts, and explicit styles."""
+    native_class = native_class or ("externalDependency" if _get(descriptor, "external", False) else "defaultNode")
+    native = SYSTEM_STYLE_COLORS[native_class]
+    native_shape = {"loopNode": "trap-b", "nodesetNode": "fr-rect"}.get(native_class, "rect")
+    values = {"fill": native.fill, "stroke": native.stroke, "text": native.text, "shape": native_shape}
     sources = dict.fromkeys(values, "native")
-    declaration = descriptor if descriptor is not None else node
-    operations = {item["operation"] for item in _get(declaration, "workflow_operations", ())}
+    operations = {item["operation"] for item in node_operations(node, descriptor)}
     primary_operations = operations - {"wait"}
     visible_operations = primary_operations or operations
     operation = next(iter(visible_operations)) if len(visible_operations) == 1 else "multiple" if operations else ""
-    from vibeflow.tooling.presentation.style import WORKFLOW_OPERATION_STYLES
     if operation in WORKFLOW_OPERATION_STYLES:
         values.update(WORKFLOW_OPERATION_STYLES[operation])
         sources.update(dict.fromkeys(WORKFLOW_OPERATION_STYLES[operation], "workflow 操作 · " + operation))
@@ -67,9 +60,15 @@ def resolve_presentation(
 
     if resource_kind != "node":
         values["shape"] = "fr-rect" if resource_kind == "base_lib" else "hex"
-    apply(_get(descriptor, "presentation", {}), resource_kind)
-    if resource_kind == "node":
-        sources.update(_get(descriptor, "presentation_sources", {}))
+    if resource_kind == "node" and native_class not in {"loopNode", "nodesetNode"}:
+        node_type = getattr(node, "resolved_type", None) or getattr(descriptor, "type_descriptor", None)
+        if node_type is not None:
+            type_style = dict(node_type.presentation)
+            parallel_shape = type_style.pop("parallel_shape", None)
+            apply(type_style, "node_type")
+            if parallel_shape and _parallel_call(node, compiled):
+                apply({"shape": parallel_shape}, "node_type.parallel_shape")
+    apply(_get(descriptor, "presentation", {}) if not getattr(node, "resolved_type", None) else {}, resource_kind)
     if status_class in SYSTEM_STYLE_COLORS:
         status = SYSTEM_STYLE_COLORS[status_class]
         apply({"fill": status.fill, "stroke": status.stroke, "text": status.text}, "status")
@@ -82,7 +81,7 @@ def _parallel_call(node: object | None, compiled: object | None) -> bool:
     if node is None or compiled is None:
         return False
     name = _get(node, "id", "")
-    edges = _get(compiled, "resolved_schedule_edges", ())
+    edges = compiled.schedule_edges
     outgoing = {edge.target for edge in edges if edge.source == name}
     incoming = {edge.source for edge in edges if edge.target == name}
     return len(outgoing) > 1 or (_get(node, "join_policy", "") == "all" and len(incoming) > 1)

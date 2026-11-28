@@ -63,7 +63,7 @@ def _update_loop_values(
     for key, item in _iter_result_envelopes(result.to_dict(), prefix=""):
         values[key] = _result_value(item)
     for output in pipeline_outputs:
-        public_name = str(getattr(output, "public_name"))
+        public_name = output.as_key
         if not result.exists(public_name):
             continue
         value = _public_result_value(result.get(public_name))

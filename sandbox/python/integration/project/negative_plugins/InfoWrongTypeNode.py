@@ -1,6 +1,6 @@
 from vibeflow.targets.python.sdk import Plugin, node
 
-invalid = node(**{'node_type': 'vibeflow.node', 'id': 'bad.info_type',
+invalid = node(**{'node_type': 'vibeflow.type.process', 'id': 'bad.info_type',
  'display_name': [],
  'contract': {'requires': [],
               'provides': [{'key': 'bad.out',
@@ -11,7 +11,6 @@ invalid = node(**{'node_type': 'vibeflow.node', 'id': 'bad.info_type',
               'examples': [],
               'params_schema': {},
               'params_defaults': {}},
- 'rulesets': ['vibeflow.process'],
  'implementations': [{'language': 'python',
                       'targets': ['python'],
                       'source': {'kind': 'file',

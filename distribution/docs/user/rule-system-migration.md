@@ -4,16 +4,37 @@
 
 | 接口／产物 | 当前版本 |
 | --- | --- |
-| Workflow ABI | `vibeflow.workflow.v12` |
-| Plugin ABI | `vibeflow.plugin.v5` |
-| Rule ABI | `vibeflow.rule.v3` |
-| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v8` |
+| Workflow ABI | `vibeflow.workflow.v16` |
+| Plugin ABI | `vibeflow.plugin.v6` |
+| Rule ABI | `vibeflow.rule.v5` |
+| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v12` |
 | Workflow 启动清单 | `vibeflow.workflow-launches.v2` |
-| 预览快照 | v5 |
+| 预览快照 | v7 |
 
-旧计划、manifest、启动清单和预览格式通过重新生成升级；当前工具读取当前格式。业务输出、日志、trace 和发布归档按原用途保留。
+旧计划、manifest、启动清单、项目索引和预览格式通过重新生成升级。运行 `vibeflow preview --workspace vibeflow_config.jsonc` 更新 `PROJECT_ARCHITECTURE.jsonc` 至 v3。业务输出、日志、trace 和发布归档按原用途保留。
+
+Workflow ABI v16 将根端口及执行属性保存到 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。通过 Python API 读取的 `WorkflowPlan.inputs`、`outputs` 等属性由根 Block 派生。现有 workflow JSONC 使用相同写法。加载旧计划或用新工具加载旧包前，请从项目重新构建。
 
 JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript 升至 7，并更新对应锁文件。
+
+## 参数与编译图
+
+| 旧写法或字段 | 迁移操作 |
+| --- | --- |
+| 调用对象顶层的业务参数 | 把值移到该调用的 `config`。同时从两处赋值时，核对原先实际生效的值 |
+| 扁平作用域、`global_config.values`、`override_child_config` | 作用域值写到 `global_config.config`，覆盖提示使用 `allow_config_override` |
+| 边对象的 `source`、`target` | 使用 `from`、`to`，简单边可写成 `[from, to]` |
+| 编译图的多组边列表 | 读取 `edges`。每条边有布尔字段 `schedule`、`transfer` 和解析后的条件。Python 编译对象通过 `edge.source`、`edge.target` 访问端点，JSON 使用 `from`、`to` |
+| 便携路线的 `explicit`、`mainline`、`data_bypass` | 便携路线用 `schedule` 和 `transfer` 表达角色 |
+| 主线诊断的 `details.mainline_variant` | 从 `details.mainline_path` 读取原有的节点路径 |
+| Node 实现的固定 `schedule: "inline"` | 删除该字段。边仍可用布尔字段指定调度角色 |
+| 普通调用的架构 `rulesets` 和 `selected_rulesets` | 读取 `rule_selection.references` 及规则来源。Workflow 和 Nodeset 的图级规则声明继续用 `rulesets` |
+
+JavaScript 编译插件的 `afterCompile` 和图规则的编译事实使用相同的边 JSON，`entry_providers` 由 Core 已校验的命名入口结果生成。Python AOT 旧包可用自带的运行器运行，使用新工具加载旧格式时应重新构建。重新构建 JavaScript AOT 后，同步和异步产物都会在通知失败钩子前登记首个错误。重新发布预览即可生成新版快照，现存历史记录可由其配套查看器读取。
+
+跨条件分支的辅助数据边请补写 `schedule: false`。Core 只用无条件调度路径推断旁路。迁移后重新构建 Python 与 JavaScript AOT，使产物包含新的调度与参数隔离逻辑。对同时提供 Node.js 和浏览器实现的 Node，请使两端的 `completion` 声明和实际返回方式一致。
+
+Python AOT 的 `create_runtime(global_config=...)` 和 JavaScript 构建 SDK 的 `global_config` 选项接受平铺的业务值或 `{"config": {...}}`。旧键 `values` 和 `override_child_config` 会报出迁移提示。业务字段也叫 `values` 时，写成 `{"config": {"values": ...}}`。
 
 ## 项目与资源
 
@@ -24,6 +45,8 @@ JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript
 | `structure_roles` / `enforce_role_imports` | 用资源引用 Rule 配置源码依赖政策 |
 | 独立扫描、`--exclude-dir` / `--exclude-path` 与全局质量阈值 | 按对应 layout／源码 Rule 设置目录用途与质量参数 |
 | Plugin 导出业务 Node | Node 移入 `nodes/`，以 `id` 声明、`node_type` 引用类型；Plugin 提供 NodeType |
+| 业务 Node 的 `flow_kind` 和通用 `vibeflow.node` | 选择对应的 `vibeflow.type.*`。旧 `io` 用 `vibeflow.type.io`，宿主 IO 用 `vibeflow.type.host_io`。对照当前有效规则，局部规则有例外时保留显式 `rulesets`，原来为空时用 `[]` |
+| 计划节点的 `flow_kind` | 计划叶节点填写 `node_type`，计划 Nodeset 和 Loop 使用复合块的 `definition_id` |
 | 调用点 `type_used` | 使用 `definition_id` 引用业务定义，保留调用自身的 `id` |
 | Nodeset 定义与调用混用 | 用 `type_key` 标识 NodesetType，调用通过 `definition_id` 引用 |
 | Plugin 实现分散 | 将入口、贡献和支撑源码放入 `plugins/<包名>/`，按整包选择 |
@@ -43,6 +66,8 @@ JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript
 等待消息、等待独立实例的 Python workflow 声明 `entry_mode: "async"`；等待 Node 改为 `async def run_pure` 并 await，SDK 使用 `run_async()`。普通值立即返回的计算流程保持 sync，跨 workflow 同步调用使用 InvokeSync。
 
 进程启动配置使用 `launch.kind: "process"`；同进程使用 `"in_process"` 并显式绑定目标描述与执行方法。底层 Python HTTP Client 使用 `await WorkflowClient.open(...)` 或 `await WorkflowClient.from_environment(...)`；call/wait/receive/kill/flush/finish 均 await，send 立即交接，再由 flush/finish 等待完成。
+
+升级 HTTP 协作时，请一起更新服务与 Python／JavaScript 客户端。直接使用 HTTP 协议的宿主用 `receive_ready` 等待邮箱可读，再用 `receive` 立即取信。带正数 `poll` 的 `receive` 请求会收到 `VF_RECEIVE_WAIT_REQUIRED`。 [HTTP 协议](workflow-coordination.md#外部宿主的-http-接入)
 
 `runtime_dispatch` 推断字段及展示已退役；执行锁、调度、异步所有权与清理继续使用各自接口。
 

@@ -10,16 +10,16 @@ python tools/verify_project.py --full --workers 4
 
 | 功能域 | 真实入口 | 判据与对照 | 退役内容 |
 | --- | --- | --- | --- |
-| 配置与 SDK | test_sdk_configuration.py、test_entries.py；SDK 工程→CLI→应用/tsc | 默认类型、覆盖、空值、命名入口、输入输出与实例隔离；缺失/未知输入诊断 | 内部 Config/注册器构造、模拟导入 |
-| 图执行 | test_execution.py、test_javascript.py、test_comprehensive.py；源码/正常 AOT | 独立数字、分支、汇合、循环、嵌套、活业务对象；错误输入与修正对照 | 手工 IR、内部执行器与计划身份断言 |
+| 配置与 SDK | test_sdk_configuration.py、test_entries.py；SDK 工程→CLI→应用/tsc | 命名入口端口继承、共用 Nodeset 的独立覆盖、搬移 AOT 后的入口结果、嵌套入口诊断、选中入口的执行锁和 planned 范围、planned 定义归属与导入顺序无关；默认类型、空值、实例隔离和输入诊断 | 内部 Config/注册器构造、模拟导入 |
+| 图执行 | test_execution.py、test_javascript.py、test_comprehensive.py；源码/正常 AOT | 独立数字、分支、汇合、循环、嵌套、活业务对象；异步嵌套 Loop 的公开结果与迭代轨迹；共享 Nodeset 的锁继承、冲突诊断和 Mermaid；错误输入与修正对照 | 手工 IR、内部执行器与计划身份断言 |
 | 资源与插件 | test_resources.py、test_session_behaviors.py、test_failure_reporting.py | 多文件修改/恢复输出、正常 Plugin 生命周期、主错误/清理错误及完成输出 | 工厂替身、内部实例/退出栈探针 |
 | Rule | test_source_policies.py、test_rules.py、test_selection.py、test_quality.py；真实声明与检查命令 | 作用域、别名、依赖、覆盖、空选择、误报对照、Node/Library 大小与复杂度、调用链；code/severity/文件/位置 | RuleContext、handler 调用、旧源码检查总包 |
 | 项目治理 | test_governance.py、test_quality.py；多 root 工程的 validate/quality/review/run | 私有/共享资源、局部/全工程范围、文件/函数阈值、依赖链/环、重复建议、声明归属及非法引用诊断 | 内部库存/资源闭包伪造 |
-| Python 部署 | test_deployment.py、test_execution.py；正常 build→删除源码→搬移运行 | Nodeset、plan/block/compiled、独立预期与错误传播 | 私有 AOT 编译调用、手拼部署描述 |
-| JS/TS 构建 | test_javascript.py、test_entries.py、test_resources.py | CLI 构建、原生 Node 应用、TypeScript 正反类型检查、字面文件路径 | 发射器快照、模块加载改写 |
+| Python 部署 | test_deployment.py、test_execution.py；正常 build→删除源码→搬移运行 | Nodeset、plan/block/compiled、开发产物的 planned stub、独立预期与错误传播 | 私有 AOT 编译调用、手拼部署描述 |
+| JS/TS 构建 | test_javascript.py、test_entries.py、test_resources.py | CLI 构建、原生 Node 应用、TypeScript 正反类型检查、字面文件路径、草稿定义的锁可在架构中展示且执行时按 Target 能力校验 | 发射器快照、模块加载改写 |
 | 协作与取消 | test_cooperation*.py、test_session_behaviors.py；真实产物/HTTP/子进程/浏览器按钮 | 并发公式、独立实例、消息、可重复终态、取消/超时/清理及错误对照 | 假描述、替代 runner、私有取消状态 |
 | 中文整数公式 | test_two_workflow_formula.py；三张图的审核与构建、计算应用 | 同步调用返回乘积、三项汇合、复用求差节点与 Nodeset、单独部署独立流程、正负与零值输入 | |
-| 运行观察 | test_observation.py、test_concurrency.py、test_execution.py、test_javascript.py；CLI、实际宿主与页面 | 自然状态/日志、三档 trace 的公开输出、业务开始和清理收据、容量/增量补位、断图拒绝 | 内部活动 frame、缓存和调度计数器 |
+| 运行观察 | test_observation.py、test_concurrency.py、test_execution.py、test_javascript.py；CLI、实际宿主与页面 | 同步和异步失败钩子触发宿主停止时的主错误、三档 trace、业务开始和清理收据、容量/增量补位、断图拒绝 | 内部活动 frame、缓存和调度计数器 |
 | 展示架构 | test_preview.py、test_layout.py、test_web_app.py；正常 review→真实 Chromium | 可见资源/计划状态、折叠、详情、顺序、历史、缩放、消息交互 | 合成页面、VFLayout/VFModel 调用、控件脚本赋值与隐藏 getter |
 | 交付物 | test_delivery.py；wheel/sdist 安装及两 profile 解压搬移 | 脱离仓库构建/执行、正常审查刷新、独立 AOT 运行 | 重复 smoke 壳、内部包内容模型替代安装 |
 | 开发工具 | test_repository_checker.py、test_developer_tools.py、test_process_supervision.py、test_cli.py、test_encoding.py | 实际 CLI 状态/JSON/诊断/文件/进程退出；清理仅在本轮隔离 Git 仓库 | checker 内部 unittest、mock 打印/导入、伪编码补丁 |

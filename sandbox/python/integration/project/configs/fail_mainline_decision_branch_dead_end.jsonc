@@ -18,30 +18,38 @@
       {
         "display_name": "Prepare Value",
         "description": "Produces value.out for the route decision.",
-        "delta": 1,
         "id": "prepare",
-        "definition_id": "sandbox.add"
+        "definition_id": "sandbox.add",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "display_name": "Route",
         "description": "Routes either to the valid end branch or to a dead end.",
-        "threshold": 10,
         "id": "route",
-        "definition_id": "sandbox.route_decision"
+        "definition_id": "sandbox.route_decision",
+        "config": {
+          "threshold": 10
+        }
       },
       {
         "display_name": "Dead Branch",
         "description": "A decision branch that cannot reach an end terminal.",
-        "delta": 1,
         "id": "dead",
-        "definition_id": "sandbox.add_out"
+        "definition_id": "sandbox.add_out",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "display_name": "Dead Sink",
         "description": "Continues the dead branch without ever reaching an end terminal.",
-        "delta": 1,
         "id": "sink",
-        "definition_id": "sandbox.add_final_to_dead"
+        "definition_id": "sandbox.add_final_to_dead",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "display_name": "End",

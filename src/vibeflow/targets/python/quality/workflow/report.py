@@ -19,8 +19,10 @@ def _build_health_report(
     plugin_registry: PluginRegistry | None,
     state: _HealthValidationState,
     rule_phase: str | None = None,
+    *,
+    planned=None,
 ) -> HealthReport:
-    from vibeflow.targets.python.runtime.helpers import has_planned, planned_items
+    from vibeflow.targets.python.runtime.helpers import planned_items
 
     errors: tuple[HealthFinding, ...] = tuple(state.errors)
     warnings: tuple[HealthFinding, ...] = tuple(state.warnings)
@@ -28,24 +30,23 @@ def _build_health_report(
     errors = _aggregate_findings(errors)
     warnings = _aggregate_findings(warnings)
     skipped = _aggregate_findings(skipped)
+    if planned is None:
+        planned = planned_items(graph)
     return HealthReport(
         status=_health_status(list(errors), list(warnings)),
         errors=errors,
         warnings=warnings,
         skipped=skipped,
         info={
-            **({"explicit_edges": [edge.pair for edge in compiled.explicit_edges],
-                "data_edges": [edge.pair for edge in compiled.data_edges],
-                "effective_edges": [edge.pair for edge in compiled.effective_edges]} if compiled is not None else {}),
+            **({"edges": [edge.to_dict() for edge in compiled.edges]} if compiled is not None else {}),
             **({"rule_phase": rule_phase} if rule_phase is not None else {}),
-            "mainline": state.mainline,
             "node_metrics": state.node_metrics,
             "node_effect_scopes": state.node_effect_scopes,
             "call_effect_policies": state.call_effect_policies,
             "nodeset_findings": state.nodeset_findings,
             "plugins": plugin_registry.to_dict() if plugin_registry is not None else {"plugins": []},
-            "planned": [dict(item) for item in planned_items(graph)],
-            "production_ready": not has_planned(graph),
+            "planned": list(planned),
+            "production_ready": not planned,
             "rule_selections":state.rule_selections,
             "rule_executions": [item.to_dict() for item in state.rule_executions],
             "workflow_rulesets": selection_data(graph.rulesets),

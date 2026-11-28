@@ -101,23 +101,16 @@ class _BoundContext:
             raise AotPlanError(
                 f"JavaScript binding params mismatch at '{location}'"
             )
-        if binding.schedule != node.schedule:
-            raise AotPlanError(
-                f"JavaScript binding schedule mismatch at '{location}'"
-            )
+        if binding.completion != node.completion:
+            raise AotPlanError(f"JavaScript binding completion mismatch at '{location}'")
         if self.plan.entry_mode != "sync":
             return
         from vibeflow.core.workflows.coordination import synchronous_violation
-        problem = synchronous_violation(binding.completion)
+        problem = synchronous_violation(node.completion)
         if problem:
             raise AotPlanError(
                 f"sync workflow contains {problem} at '{location}'",
                 code="VF_ENTRY_MODE_SUSPEND_IN_SYNC",
-            )
-        if binding.schedule != "inline":
-            raise AotPlanError(
-                f"sync workflow contains {binding.schedule} task '{location}'",
-                code="VF_ENTRY_MODE_TASK_IN_SYNC",
             )
 
     def ordered_schema(
@@ -167,7 +160,9 @@ class BoundNodeView:
             BoundProviderView(item) for item in source.provides
         )
         self.workflow_operations = source.workflow_operations.to_value()
-        self.params = binding.params.to_value()
+        from vibeflow.core.config.scope import attach_global_config
+        scope = binding.global_config.to_value() if binding.global_config is not None else None
+        self.params = attach_global_config(binding.params.to_value(), scope)
         self.params_schema = _ordered_contract_schemas(
             context, binding, "params_schema"
         )
@@ -187,9 +182,6 @@ class BoundNodeView:
     def definition_id(self) -> str:
         return self._source.definition_id
     @property
-    def flow_kind(self) -> str:
-        return self._source.flow_kind
-    @property
     def join_policy(self) -> str:
         return self._source.join_policy
     @property
@@ -206,10 +198,7 @@ class BoundNodeView:
         return self._source.is_loop
     @property
     def completion(self) -> str:
-        return self._binding.completion
-    @property
-    def schedule(self) -> str:
-        return self._binding.schedule
+        return self._source.completion
     @property
     def executor(self) -> str:
         return self._binding.executor
@@ -221,15 +210,13 @@ class BoundNodeView:
             requires=[item.to_dict() for item in self.requires],
             provides=[item.to_dict() for item in self.provides],
             params=dict(self.params),
-            flow_kind=self.flow_kind,
             join_policy=self.join_policy,
             max_concurrency=self.max_concurrency,
-            is_terminal=self.is_terminal,
+            flow_kind=self._source.flow_kind.value if self._source.flow_kind is not None else None,
             is_nodeset=self.is_nodeset,
             is_loop=self.is_loop,
             loop=self.loop.to_dict(),
             completion=self.completion,
-            schedule=self.schedule,
             executor=self.executor,
             workflow_operations=self.workflow_operations,
         )
@@ -262,24 +249,9 @@ class BoundWorkflowView:
         self.default_entry = context.plan.default_entry
         self.max_steps = block.max_steps
         self.schemas = context.schemas
-        input_specs = (
-            context.plan.inputs
-            if block.id == context.plan.entry_block
-            else block.inputs
-        )
-        output_specs = (
-            context.plan.outputs
-            if block.id == context.plan.entry_block
-            else block.outputs
-        )
-        self.inputs = tuple(
-            BoundInputView(item, self.schemas.get(item.type))
-            for item in input_specs
-        )
-        self.outputs = tuple(
-            BoundOutputView(item, self.schemas.get(item.type))
-            for item in output_specs
-        )
+        self.inputs = tuple(BoundInputView(item, self.schemas.get(item.type)) for item in block.inputs)
+        self.outputs = tuple(BoundOutputView(item, self.schemas.get(item.type)) for item in block.outputs)
+        self._block = block
         self.routes = tuple(BoundRouteView(item) for item in block.routes)
         self.kind = block.kind
         self.order = tuple(block.order)
@@ -308,6 +280,10 @@ class BoundWorkflowView:
                 )
             )
         self.nodes = tuple(nodes)
+
+    @property
+    def readiness(self):
+        return self._block.readiness
 
     @classmethod
     def from_plan(
@@ -362,13 +338,15 @@ def emission_payload(workflow: EmissionWorkflow) -> dict[str, Any]:
 def bound_entry_view(workflow, entry):
     """Project the checked view using the compiler's saved entry membership."""
     from copy import copy
+    from vibeflow.block_compiler.entries import project_block_entry
     result = copy(workflow)
-    active = set(entry.nodes)
+    result._block = project_block_entry(workflow._block, entry)
+    active = set(result._block.order)
     result.nodes = tuple(node for node in workflow.nodes if node.id in active)
-    result.routes = tuple(route for route in workflow.routes if route.source in active and route.target in active)
-    result.order, result.entries = entry.nodes, (entry.start,)
-    result.inputs = tuple(BoundInputView(item, workflow.schemas.get(item.type)) for item in entry.inputs)
-    result.outputs = tuple(BoundOutputView(item, workflow.schemas.get(item.type)) for item in entry.outputs)
+    result.routes = tuple(BoundRouteView(route) for route in result._block.routes)
+    result.order, result.entries = result._block.order, result._block.entries
+    result.inputs = tuple(BoundInputView(item, workflow.schemas.get(item.type)) for item in result._block.inputs)
+    result.outputs = tuple(BoundOutputView(item, workflow.schemas.get(item.type)) for item in result._block.outputs)
     return result
 
 

@@ -16,4 +16,5 @@ const workflow=await import(pathToFileURL(resolve(modulePath)).href);
 const run=workflow.runWorkflowAsync||workflow.runWorkflow;
 if(typeof run!=="function")throw new Error("module must export runWorkflow or runWorkflowAsync");
 await runConnected(run,{url:process.env.VIBEFLOW_COORDINATION_URL,
-  id:process.env.VIBEFLOW_INSTANCE_ID||null,workflow:reference||null,entry:values.entry});
+  id:process.env.VIBEFLOW_INSTANCE_ID||null,workflow:reference||null,entry:values.entry,
+  descriptor:workflow.workflowDescriptor});

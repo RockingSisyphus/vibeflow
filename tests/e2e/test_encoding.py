@@ -15,7 +15,7 @@ MESSAGE="通知服务：中文输入与输出🙂"
 @pytest.mark.parametrize("entry",["cli","application"])
 def test_bundle_text_roundtrip_without_source(tmp_path,utf8_mode,entry):
     app=workspace(tmp_path / "source",'''from vibeflow.targets.python.sdk import node
-@node(id="text.echo",node_type="vibeflow.node",flow_kind="terminal",rulesets=[],contract={
+@node(id="text.echo",node_type="vibeflow.type.terminal",rulesets=[],contract={
  "requires":[{"type":"text","cardinality":"exactly_one","display_name":"输入文字"}],
  "input_semantics":{"text":["UTF-8 文字"]},
  "provides":[{"key":"result","type":"text","display_name":"输出文字"}],

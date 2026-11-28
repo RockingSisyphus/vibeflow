@@ -29,7 +29,7 @@
       },
       {
         "status": "planned",
-        "flow_kind": "process",
+        "node_type": "vibeflow.type.process",
         "requires": [
           {
             "type": "calc.sum",

@@ -3,7 +3,7 @@
 from vibeflow.targets.python.sdk import node
 
 
-@node(id="formula.add_one", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.add_one", node_type="vibeflow.type.process",
       display_name="把 s 加 1", description="算出下一个整数 s + 1，同时把原来的 s 传给乘法节点。",
       contract={
           "requires": [{"type": "formula.sum", "cardinality": "exactly_one", "display_name": "收到的整数 s"}],
@@ -20,7 +20,7 @@ class AddOne:
         return {"original": number, "next": number + 1}
 
 
-@node(id="formula.multiply", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.multiply", node_type="vibeflow.type.process",
       display_name="相邻两数相乘", description="把原来的 s 和刚算出的 s + 1 相乘。",
       contract={
           "requires": [

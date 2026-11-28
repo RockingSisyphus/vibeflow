@@ -20,7 +20,7 @@ class SharedValue:
 
 
 class StaticData:
-    """Pool repeated immutable values without sharing node parameter objects."""
+    """Pool repeated immutable values, including invocation parameter templates."""
 
     def __init__(self):
         self.uses: Counter[str] = Counter()
@@ -68,7 +68,3 @@ def _safe_json(source: str) -> str:
     if '"__proto__":' in source:
         return f"JSON.parse({js(source)})"
     return source
-
-
-def private_params(value: object) -> Expression:
-    return Expression(_safe_json(js(value)))

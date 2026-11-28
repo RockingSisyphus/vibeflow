@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 from typing import Mapping
 
+from vibeflow.core.constants import FlowKind
 from vibeflow.block_compiler import model as m
 
 
@@ -19,7 +20,7 @@ def _lock(value):
 
 
 def _condition(value):
-    return None if value is None else _record(value, m.ConditionPlan)
+    return None if value is None else _record(value, m.Condition)
 
 
 def _output(value):
@@ -42,6 +43,7 @@ def _loop(value):
 
 def _node(value):
     return _record(value, m.NodeCallPlan,
+        flow_kind=FlowKind(value["flow_kind"]) if value["flow_kind"] is not None else None,
         implementation=_record(value["implementation"], m.SourceRef),
         requires=tuple(_record(v, m.DataRequirementPlan) for v in value["requires"]),
         provides=tuple(_record(v, m.DataProviderPlan) for v in value["provides"]),
@@ -64,6 +66,13 @@ def _block(value):
         loop=_loop(value["loop"]), execution_lock=_lock(value["execution_lock"]))
 
 
+def _entry(value):
+    inputs, outputs = value.get("inputs"), value.get("outputs")
+    return _record(value, m.WorkflowEntryPlan, nodes=tuple(value["nodes"]),
+        inputs=tuple(_record(item, m.PipelineInputSpec) for item in inputs) if inputs is not None else None,
+        outputs=tuple(_output(item) for item in outputs) if outputs is not None else None)
+
+
 def workflow_plan_from_dict(value: Mapping[str, object]) -> m.WorkflowPlan:
     """Restore exactly the current ABI; older plans must be rebuilt."""
     try:
@@ -71,13 +80,8 @@ def workflow_plan_from_dict(value: Mapping[str, object]) -> m.WorkflowPlan:
             raise m.PortablePlanError(f"workflow ABI must be '{m.WORKFLOW_ABI_VERSION}'")
         plan = _record(value, m.WorkflowPlan,
             source=_record(value["source"], m.SourceRef),
-            inputs=tuple(_record(v, m.PipelineInputSpec) for v in value["inputs"]),
-            outputs=tuple(_output(v) for v in value["outputs"]),
             blocks=tuple(_block(v) for v in value["blocks"]),
-            named_entries=tuple(_record(v, m.WorkflowEntryPlan, nodes=tuple(v["nodes"]),
-                inputs=tuple(_record(i, m.PipelineInputSpec) for i in v["inputs"]),
-                outputs=tuple(_output(i) for i in v["outputs"])) for v in value.get("named_entries", ())),
-            execution_lock=_lock(value["execution_lock"]))
+            named_entries=tuple(_entry(v) for v in value.get("named_entries", ())))
         blocks = {block.id: block for block in plan.blocks}
         if len(blocks) != len(plan.blocks) or plan.entry_block not in blocks:
             raise m.PortablePlanError("workflow must name distinct blocks and an existing entry block")
@@ -130,8 +134,7 @@ def workflow_subplan(plan: m.WorkflowPlan, entry_block: str) -> m.WorkflowPlan:
             loop=None if block.id == entry_block else block.loop,execution_lock=lock))
     entry = next(block for block in blocks if block.id == ids[entry_block])
     return replace(plan,entry_block=entry.id,blocks=tuple(blocks),source=entry.source,
-        inputs=entry.inputs,outputs=entry.outputs,max_steps=entry.max_steps,
-        execution_lock=entry.execution_lock,contains_global_state=entry.contains_global_state)
+        named_entries=(), default_entry="", selected_entry="")
 
 
 def map_plan_sources(plan: m.WorkflowPlan, transform) -> m.WorkflowPlan:

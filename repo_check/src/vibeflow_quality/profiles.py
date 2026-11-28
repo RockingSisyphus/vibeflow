@@ -248,7 +248,6 @@ _REQUIRED_DIRECTORIES = (
     "src/vibeflow/core/config",
     "src/vibeflow/core/descriptors",
     "src/vibeflow/targets/shared/quality_support",
-    "src/vibeflow/core/inspection",
     "src/vibeflow/block_compiler",
     "src/vibeflow/targets/python/project",
     "src/vibeflow/targets/python/quality",

@@ -3,7 +3,9 @@ from pathlib import Path
 import hashlib
 
 from vibeflow.core.descriptors.source_bundle import source_resources, implementation_sources
+from vibeflow.core.descriptors.models import NodeDescriptor
 from vibeflow.core.rules import compile_ruleset
+from vibeflow.core.rules.selection import resolve_node_selection
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
 
 
@@ -24,8 +26,9 @@ def _resource_annotations(resource_use, catalogs):
 
 
 def _rule_plans(descriptor, catalogs):
+    selected = resolve_node_selection(descriptor).references if isinstance(descriptor, NodeDescriptor) else descriptor.rulesets
     return {phase:[compile_ruleset(rule_id,rules=catalogs.rules,rulesets=catalogs.rulesets,
-                                  entrypoint=phase).to_dict() for rule_id in descriptor.rulesets]
+                                  entrypoint=phase).to_dict() for rule_id in selected]
             for phase in ("import","static","run")}
 
 

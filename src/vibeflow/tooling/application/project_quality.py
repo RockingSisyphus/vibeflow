@@ -33,7 +33,7 @@ def handle_quality_check(args):
     try:
         workspace = load_workspace_config(args.workspace) if args.workspace else load_project_workspace(Path(args.path or "."))
         preparation = ProjectPreparation(workspace, node_command=args.node_command)
-        governance = preparation.review(write_architecture=True)
+        governance = preparation.review()
         reports = []
         for document in governance.inventory.workflows:
             if document.path not in preparation.workflows:
@@ -47,11 +47,13 @@ def handle_quality_check(args):
                 report = {"status": "ERROR", "error": str(error), "code": getattr(error, "code", "WORKFLOW.CHECK"),
                     "diagnostics": list(getattr(error, "diagnostics", ()))}
             reports.append({"config": str(document.path), "root": root.id, **report})
+        governance = preparation.review()
+        architecture_path = preparation.publish_architecture()
         errors = [finding.to_dict() for finding in governance.findings if finding.severity == "error"]
         warnings = [finding.to_dict() for finding in governance.findings if finding.severity != "error"]
         status = "FAIL" if errors or any(item["status"] in {"FAIL", "ERROR"} for item in reports) else "CONCERNS" if warnings or any(item["status"] == "CONCERNS" for item in reports) else "PASS"
         payload = {"status": status, "workspace": str(workspace.path), "errors": errors,
-            "warnings": warnings, "reports": reports, "governance": [item.to_dict() for item in governance.results], "project_architecture": str(governance.architecture_path)}
+            "warnings": warnings, "reports": reports, "governance": [item.to_dict() for item in governance.results], "project_architecture": str(architecture_path)}
     except Exception as error:
         payload = {"status": "ERROR", "code": getattr(error, "rule_id", getattr(error, "code", "PROJECT.CHECK")), "error": str(error)}
     from vibeflow.tooling.application.result_scope import add_result_scope

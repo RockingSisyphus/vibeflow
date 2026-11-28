@@ -33,7 +33,9 @@
         "definition_id": "sandbox.edge_poison",
         "display_name": "Produce sentinel",
         "description": "Produces a same-typed sentinel that must not reach the consumer.",
-        "value": 999
+        "config": {
+          "value": 999
+        }
       },
       {
         "id": "consume",

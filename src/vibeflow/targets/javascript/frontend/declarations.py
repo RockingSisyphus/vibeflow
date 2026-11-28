@@ -4,52 +4,7 @@ import json
 from typing import Any, Mapping
 
 from vibeflow.targets.javascript.frontend.emission_protocol import EmissionWorkflow
-
-
-_ABORT_SIGNAL_DECLARATION = """\
-export interface VibeFlowAbortSignal {
-  readonly aborted: boolean;
-  readonly reason: unknown;
-  readonly onabort: ((event: any) => unknown) | null;
-  throwIfAborted(): void;
-  addEventListener(type: string, listener: any, options?: any): void;
-  removeEventListener(type: string, listener: any, options?: any): void;
-  dispatchEvent(event: any): boolean;
-}
-"""
-
-
-_DECLARATION_PREAMBLE = (
-    """\
-export type WorkflowTraceMode = "off" | "boundary" | "full";
-
-"""
-    + _ABORT_SIGNAL_DECLARATION
-    + """
-export interface WorkflowRunStatus {
-  readonly state: "starting" | "running" | "stopping" | "succeeded" | "failed";
-  readonly error: string | null;
-  readonly updated_at: string;
-  readonly info?: readonly Readonly<Record<string, unknown>>[];
-}
-
-export interface WorkflowTraceEvent {
-  readonly kind: string;
-  readonly workflowId: string;
-  readonly nodeId?: string;
-  readonly nodePath?: string;
-  readonly path?: readonly string[];
-  readonly [key: string]: unknown;
-}
-
-export class VibeFlowWorkflowError extends Error {
-  readonly code: string;
-  readonly workflowId: string;
-  readonly nodePath: string;
-  readonly blockPath: string;
-}
-"""
-)
+from vibeflow.targets.javascript.frontend.templates import DECLARATION_PREAMBLE
 
 
 def declarations(workflow: EmissionWorkflow) -> str:
@@ -94,7 +49,7 @@ def declarations(workflow: EmissionWorkflow) -> str:
             "export type WorkflowInputs = WorkflowEntryInputs[WorkflowEntry];",
             "export type WorkflowOutputs = WorkflowEntryOutputs[WorkflowEntry];"]
     lines = [
-            _DECLARATION_PREAMBLE.rstrip(),
+            DECLARATION_PREAMBLE.rstrip(),
             "",
             *contracts,
             "",
@@ -113,8 +68,8 @@ def declarations(workflow: EmissionWorkflow) -> str:
             "  readonly onStatus?: (status: WorkflowRunStatus) => void;",
             "}",
             "",
-            "export const VIBEFLOW_WORKFLOW_ABI: \"vibeflow.workflow.v12\";",
-            "export const VIBEFLOW_PLUGIN_ABI: \"vibeflow.plugin.v5\";",
+            f"export const VIBEFLOW_WORKFLOW_ABI: {json.dumps(workflow.abi_version)};",
+            "export const VIBEFLOW_PLUGIN_ABI: \"vibeflow.plugin.v6\";",
             _entry_declaration(workflow),
     ]
 

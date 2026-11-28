@@ -1,13 +1,14 @@
 """Native target feasibility and graph contracts for canonical JS plans."""
+from vibeflow.core.constants import FlowKind
 from vibeflow.block_compiler.model import BlockPlan, WorkflowPlan
 from vibeflow.targets.javascript.frontend.errors import AotPlanError
 
 
 def validate_javascript_plan(plan: WorkflowPlan) -> None:
     """Validate executable structure independently of optional review Rules."""
-    _supported(plan, "workflow")
-    _unique((item.key for item in plan.inputs), "pipeline input key")
-    _unique((item.as_key for item in plan.outputs), "pipeline output alias")
+    root = plan.root_block
+    _unique((item.key for item in root.inputs), "pipeline input key")
+    _unique((item.as_key for item in root.outputs), "pipeline output alias")
     for block in plan.blocks:
         _supported(block, block.id)
         _validate_block(block)
@@ -29,7 +30,7 @@ def _supported(value: object, location: str) -> None:
     elif getattr(value, "execution_lock", None) is not None:
         feature = "execution_locks"
     elif (getattr(value, "contains_global_state", False)
-          or getattr(value, "flow_kind", "") == "global_state"
+          or getattr(value, "flow_kind", None) is FlowKind.GLOBAL_STATE
           or getattr(value, "effect_scope", "") == "global_state"):
         feature = "global_state"
     if feature:

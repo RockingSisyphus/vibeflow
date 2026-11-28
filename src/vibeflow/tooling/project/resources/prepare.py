@@ -1,16 +1,16 @@
 """Prepare selected Plugin contributions and independent project/root resources."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path
 from typing import Any, Mapping
 
 from vibeflow.core.descriptors.json_values import freeze_json, thaw_json
-from vibeflow.core.descriptors.models import SourceLocator
 from vibeflow.core.descriptors.contributions import compose_contributions, resource_kind
 from vibeflow.core.descriptors.catalogs import DescriptorCatalogError
+from vibeflow.core.flow import GraphConfigError
 from vibeflow.core.descriptors.plugin_selection import _validate_plugin_config
-from vibeflow.tooling.project.config_loader import load_raw_config_document
+from vibeflow.core.findings import HealthFinding
 
 @dataclass
 class ResourcePreparationError(ValueError):
@@ -52,10 +52,13 @@ class PreparedResources:
     resource_inventory: tuple = ()
     binding_contexts: Mapping = dataclass_field(default_factory=dict, repr=False, compare=False)
     document: object | None = None
+    schema_findings: tuple[HealthFinding, ...] = ()
     graph: object | None = None
+    node_references: Mapping = dataclass_field(default_factory=dict)
     syntax_caches: Mapping = dataclass_field(default_factory=dict, repr=False, compare=False)
     packages: tuple = ()
     resource_use: object | None = None
+    call_config: object | None = dataclass_field(default=None, repr=False, compare=False)
 
 
 def prepare_workflow_resources(workspace, config_path, *, node_command="node", discovery_cache=None, syntax_caches=None, binding_contexts=None) -> PreparedResources:
@@ -102,46 +105,43 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     if root is None:
         raise ResourcePreparationError("PLUGIN.CONFIG.ROOT", "workflow must belong to a registered root", str(config_path))
     from vibeflow.tooling.project.config_loader import load_workspace_config_document
-    from vibeflow.tooling.project.config_schema import collect_config_schema_findings, ConfigSchemaError
+    from vibeflow.tooling.project.config_schema import ConfigSchemaError, inspect_config, parse_plugin_selections
     from vibeflow.tooling.project.graph_config import parse_graph_config
     document = load_workspace_config_document(config_path, workspace=workspace) if include_business else None
     graph = None
+    schema_findings = ()
     if document is not None:
-        errors = tuple(item for item in collect_config_schema_findings(document.data) if item.severity == "error")
+        inspection = inspect_config(document.data)
+        schema_findings = inspection.findings
+        errors = tuple(item for item in schema_findings if item.severity == "error")
         if errors:
             raise ConfigSchemaError(errors)
         graph = parse_graph_config(document.data, project_root=root.path, root_id=root.id,
                                    root_path=root.path, source_path=config_path)
-    raw = document.data if selections is None else {"plugins": list(selections)}
-    selections = raw.get("plugins", [])
-    if not isinstance(selections, list):
-        raise ResourcePreparationError("PLUGIN.SELECTION.SHAPE", "plugins must be a list", str(config_path), "plugins")
-    from vibeflow.tooling.project.config_schema import collect_plugin_selection_findings
-    selection_errors = collect_plugin_selection_findings(selections)
-    if selection_errors:
-        issue = selection_errors[0]
-        raise ResourcePreparationError(issue.rule_id, issue.message, str(config_path), str(issue.source_location.get("field", issue.object_id)), {"selection_errors": [item.to_dict() for item in selection_errors]})
+        plugin_selections = inspection.plugins
+    else:
+        selection_errors = []
+        plugin_selections = parse_plugin_selections(list(selections), selection_errors)
+        if selection_errors:
+            issue = selection_errors[0]
+            raise ResourcePreparationError(
+                issue.rule_id, issue.message, str(config_path),
+                str(issue.source_location.get("field", issue.object_id)),
+                {"selection_errors": [item.to_dict() for item in selection_errors]},
+            )
     from vibeflow.tooling.application.plugin_definitions import load_builtin_definition
     builtin = load_builtin_definition(root.project_target)
     definitions.setdefault(root.project_target, []).append(builtin)
     contributions = [builtin.contributions()]
     bindings = {(builtin.id, *key): value for key, value in builtin.bindings().items()}
     records, lifecycle, load_states, packages = [], [], {}, []
-    for index, spec in enumerate(selections):
-        field = f"plugins[{index}]"
-        if not isinstance(spec, Mapping):
-            raise ResourcePreparationError("PLUGIN.SELECTION.MIGRATION", "select plugins by explicit source; ID-only registration was removed", str(config_path), field)
-        spec = {"scope": "project" if root.project_target == "project" else "root", **spec}
-        if not isinstance(spec.get("enabled", True), bool):
-            raise ResourcePreparationError("PLUGIN.SELECTION.SHAPE", "enabled must be boolean", str(config_path), field)
+    default_scope = "project" if root.project_target == "project" else "root"
+    for selection in plugin_selections:
+        field = f"plugins[{selection.index}]"
+        spec = {"scope": default_scope, **selection.spec}
         if not spec.get("enabled", True):
             continue
-        unknown = set(spec) - {"id", "source", "scope", "language", "config", "enabled", "status", "display_name", "description", "type", "targets", "priority", "version", "style"}
-        if unknown:
-            raise ResourcePreparationError("PLUGIN.SELECTION.MIGRATION", f"unsupported plugin fields: {sorted(unknown)}; use an SDK plugin source", str(config_path), field)
         status = spec.get("status", "implemented")
-        if status not in {"implemented", "planned"}:
-            raise ResourcePreparationError("PLUGIN.SELECTION.STATUS", "status must be implemented or planned", str(config_path), field)
         if status == "planned":
             records.append({**dict(spec), "loaded": False, "status": status})
             continue
@@ -150,11 +150,8 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             owner = selected_plugin_scope(workspace, root, spec)
         except (KeyError, ValueError) as exc:
             raise ResourcePreparationError("PLUGIN.SELECTION.SCOPE", str(exc), str(config_path), field + ".scope") from exc
-        source_data = spec.get("source")
-        if not isinstance(source_data, Mapping) or set(source_data) - {"kind", "ref", "export"}:
-            raise ResourcePreparationError("PLUGIN.SELECTION.SOURCE", "implemented plugins require a source with kind, ref and optional export", str(config_path), field + ".source")
+        source = selection.source
         try:
-            source = SourceLocator(**source_data)
             from vibeflow.tooling.application.plugin_definitions import load_plugin_definition
             plugin = load_plugin_definition(source, owner=owner, workspace=workspace, node_command=node_command, loading_context=binding_contexts.setdefault(owner.project_target, {}))
             definitions.setdefault(owner.project_target, []).append(plugin)
@@ -165,8 +162,6 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             if spec.get("id") and spec["id"] != plugin_id:
                 raise ValueError(f"selected plugin ID '{spec['id']}' does not match exported ID '{plugin_id}'")
             overrides = spec.get("config", {})
-            if not isinstance(overrides, Mapping):
-                raise ValueError("plugin config must be an object")
             config = {**thaw_json(defaults), **dict(overrides)}
             _validate_plugin_config(config, schema, plugin_id=plugin_id)
             package_path = Path(plugin.source).resolve().parent
@@ -178,7 +173,6 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             from vibeflow.tooling.application.plugin_definitions import normalize_contributions
             contribution = normalize_contributions(contribution, plugin_bindings, owner=owner, workspace=workspace)
             if contribution.declaration:
-                from dataclasses import replace
                 export = source.export or "plugin"
                 if any(item["source"].get("export") != export for item in contribution.declaration["implementations"]):
                     declaration = thaw_json(contribution.declaration)
@@ -207,7 +201,7 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
         except ResourcePreparationError:
             raise
         except Exception as exc:
-            details = {"plugin_source": dict(source_data), "root": owner.id}
+            details = {"plugin_source": source.to_dict(), "root": owner.id}
             if getattr(exc, "location", None):
                 details["location"] = dict(exc.location)
             source_details = getattr(exc, "details", {})
@@ -217,25 +211,43 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
                 details.update({"source": exc.source, "previous_source": exc.previous_source, **exc.details})
             code = getattr(exc, "code", "DESCRIPTOR.INVALID" if isinstance(exc, ValueError) else "PLUGIN.DECLARATION.LOAD")
             raise ResourcePreparationError(code, str(exc),
-                                      str((owner.path / source_data.get("ref", "")).resolve()) if source_data.get("kind") == "file" else str(config_path), field, details) from exc
+                                      str((owner.path / source.ref).resolve()) if source.kind == "file" else str(config_path), field, details) from exc
     try:
-        from vibeflow.tooling.project.resources.ownership import standalone_resources, referenced_definition_ids
-        from vibeflow.tooling.project.config_loader import load_workspace_config_document
-        resources, resource_bindings, resource_inventory, discovered_states = (standalone_resources(workspace, root, contributions,
-            node_ids=referenced_definition_ids(graph), node_command=node_command, discovery_cache=discovery_cache,
-            syntax_cache=syntax_caches.setdefault(root.project_target, {}), loading_context=binding_contexts.setdefault(root.project_target, {})) if include_business else ((), {}, (), {}))
+        from vibeflow.core.descriptors.node_types import resolve_node_type, resolve_planned_types, validate_node_type
+        from vibeflow.tooling.project.resources.ownership import standalone_resources, workflow_node_references
+        resource_inventory, resource_bindings, discovered_states = (standalone_resources(workspace, root,
+            node_command=node_command, discovery_cache=discovery_cache,
+            syntax_cache=syntax_caches.setdefault(root.project_target, {}), loading_context=binding_contexts.setdefault(root.project_target, {}))
+            if include_business else ((), {}, {}))
         load_states.update(discovered_states)
-        # Plugin Nodes use the same NodeType application as standalone Nodes.
-        from dataclasses import replace
-        from vibeflow.core.descriptors.node_types import resolve_node_type
         types = {entry.descriptor.id: entry.descriptor for entry in
-                 (*resources, *(entry for contribution in contributions for entry in contribution.resources))
+                 (*resource_inventory, *(entry for contribution in contributions for entry in contribution.resources))
                  if resource_kind(entry.descriptor) == "node_type"}
-        contributions = [replace(contribution, resources=tuple(replace(entry,
-            descriptor=resolve_node_type(entry.descriptor, types))
-            if resource_kind(entry.descriptor) == "node" else entry for entry in contribution.resources))
-            for contribution in contributions]
+        references = workflow_node_references(graph) if graph is not None else {}
+
+        def bind_entry(entry, *, selected):
+            node = entry.descriptor
+            if resource_kind(node) != "node":
+                return entry
+            try:
+                if selected:
+                    return replace(entry, descriptor=resolve_node_type(node, types))
+                if node.node_type in types:
+                    validate_node_type(node, types[node.node_type])
+            except ValueError as exc:
+                raise ResourcePreparationError("DESCRIPTOR.INVALID", str(exc), entry.origin.path,
+                    details={"location": entry.origin.to_dict()}) from exc
+            return None
+
+        resources = tuple(bound for entry in resource_inventory
+                          if (bound := bind_entry(entry, selected=entry.descriptor.id in references)) is not None)
+        contributions = [replace(contribution, resources=tuple(bind_entry(entry, selected=True)
+            for entry in contribution.resources)) for contribution in contributions]
         catalogs = compose_contributions(tuple(contributions), resources=resources)
+        if graph is not None:
+            graph = resolve_planned_types(graph, types)
+    except (ResourcePreparationError, GraphConfigError):
+        raise
     except DescriptorCatalogError as exc:
         raise ResourcePreparationError(exc.code, exc.message, exc.source, details={"resource_id": exc.descriptor_id,
                                   "previous_source": exc.previous_source, **exc.details}) from exc
@@ -247,7 +259,8 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
         location=getattr(exc,"location",{})
         if location:details['location']=dict(location)
         path=details.get('location',{}).get('path',details.get('actual',{}).get('path',str(config_path)))
-        raise ResourcePreparationError(getattr(exc,'code','DESCRIPTOR.INVALID'),str(exc),path,details=details) from exc
+        raise ResourcePreparationError(getattr(exc, 'code', 'DESCRIPTOR.INVALID'),
+                                       str(exc), path, details=details) from exc
     except Exception as exc:
         if not hasattr(exc, "code"):
             raise
@@ -257,7 +270,6 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
         path = details.get("location", {}).get("path", details.get("actual", {}).get("path", str(config_path)))
         raise ResourcePreparationError(exc.code, str(exc), path, details=details) from exc
     lifecycle.extend({key:value for key,value in record.items() if key not in {"source","root","enabled","loaded"}} for record in records if record.get("status") == "planned")
-    from dataclasses import replace
     source_roots = (str(root.path), str(workspace.root))
     for name in ("nodes", "base_libs",  "plugins", "rules"):
         getattr(catalogs, name).source_roots = source_roots
@@ -270,12 +282,11 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     from types import MappingProxyType
     return PreparedResources(catalogs, MappingProxyType(bindings), catalogs.plugin_records, catalogs.lifecycle_selections,
                          MappingProxyType(resource_bindings), resource_inventory, binding_contexts=binding_contexts,
-                         document=document, graph=graph, syntax_caches=syntax_caches,
+                         document=document, schema_findings=schema_findings, graph=graph, node_references=MappingProxyType(references), syntax_caches=syntax_caches,
                          packages=freeze_json(packages, field_name="packages"))
 
 
 def _resolved_contributions(contribution, directory):
-    from dataclasses import replace
     from vibeflow.tooling.project.resources.ownership import resolve_descriptor_sources
     return replace(contribution, resources=tuple(replace(entry,
         descriptor=resolve_descriptor_sources(entry.descriptor, directory)) for entry in contribution.resources))

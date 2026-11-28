@@ -286,8 +286,8 @@ def handle_review(args: argparse.Namespace) -> int:
         workspace = load_workspace_config(Path(args.workspace).resolve())
         from vibeflow.tooling.project.preparation import ProjectPreparation
         args.preparation = ProjectPreparation(workspace, node_command=args.node_command)
-        args.governance = args.preparation.review(write_architecture=True)
-        payload["project_architecture"] = str(args.governance.architecture_path)
+        args.governance = args.preparation.review()
+        payload["project_architecture"] = str(args.preparation.publish_architecture())
         root = workspace.root_for_path(config_path)
         if root is None:
             return _finish_review_failure(

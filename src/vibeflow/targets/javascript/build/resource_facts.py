@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from vibeflow.targets.javascript.resources.identity import business_import_sites
+from vibeflow.targets.javascript.frontend.source_files import SOURCE_SUFFIXES
 
 from vibeflow.targets.javascript.build.toolchain import run_quality_facts_driver
 from vibeflow.targets.shared.quality_support.resource_imports import implementation_import_scopes
@@ -11,7 +12,7 @@ def resource_import_facts(workspace, root, prepared, owners, *, syntax_cache, no
     paths = {item["path"] for item in owners}
     paths.update(path for package in prepared.packages for path in package["source_paths"])
     paths = sorted(path for path in paths if Path(path).is_file() and Path(path).is_relative_to(workspace.root)
-                   and Path(path).suffix in {".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx"})
+                   and Path(path).suffix in SOURCE_SUFFIXES)
     if not paths:
         return {"owners": owners, "imports": ()}
     requests = [{**item, "export": item["symbol"]} for item in owners if item["path"] in paths]

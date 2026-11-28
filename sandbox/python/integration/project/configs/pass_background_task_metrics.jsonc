@@ -22,18 +22,22 @@
         "description": "Executes the declared ordinary workflow node."
       },
       {
-        "value": 4,
         "id": "seed",
         "definition_id": "sandbox.constant",
         "display_name": "Seed",
-        "description": "Runs seed."
+        "description": "Runs seed.",
+        "config": {
+          "value": 4
+        }
       },
       {
-        "delta": 6,
         "id": "add",
         "definition_id": "sandbox.add",
         "display_name": "Add",
-        "description": "Runs add."
+        "description": "Runs add.",
+        "config": {
+          "delta": 6
+        }
       },
       {
         "id": "end",

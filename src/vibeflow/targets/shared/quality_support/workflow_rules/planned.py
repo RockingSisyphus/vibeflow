@@ -6,10 +6,10 @@ from dataclasses import dataclass
 
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.flow import (
-    LOOP_DEFINITION_IDS,
     STATUS_IMPLEMENTED,
     STATUS_PLANNED,
 )
+from vibeflow.core.nodeset_dependencies import referenced_nodeset_keys
 from vibeflow.core.planned import (
     PLANNED_BEHAVIOR_BLOCKING,
     PLANNED_BEHAVIOR_PYTHON_STUB,
@@ -89,7 +89,7 @@ def graph_has_planned(graph, *, visited_nodesets: set[str] | None = None) -> boo
         visited_nodesets = set()
     if any(node.status == STATUS_PLANNED for node in graph.nodes):
         return True
-    for nodeset_name in _referenced_nodeset_names(graph):
+    for nodeset_name in referenced_nodeset_keys(graph):
         nodeset = graph.nodeset_types.get(nodeset_name)
         if nodeset is None or nodeset.type_key in visited_nodesets:
             continue
@@ -117,7 +117,7 @@ def graph_has_blocking_planned(
             == PLANNED_BEHAVIOR_BLOCKING
         ):
             return True
-    for nodeset_name in _referenced_nodeset_names(graph):
+    for nodeset_name in referenced_nodeset_keys(graph):
         nodeset = graph.nodeset_types.get(nodeset_name)
         if nodeset is None or nodeset.type_key in visited_nodesets:
             continue
@@ -212,7 +212,7 @@ def _planned_node_finding(node, *, behavior, owner: str) -> HealthFinding:
         suggested_fix_type="implement_node",
         details={
             "owner": owner,
-            "flow_kind": node.flow_kind,
+            "node_type": node.node_type or None,
             **_behavior_details(behavior),
         },
     )
@@ -227,16 +227,6 @@ def _behavior_details(behavior) -> dict[str, object]:
     if behavior.stub_module:
         details["stub_module"] = behavior.stub_module
     return details
-
-
-def _referenced_nodeset_names(graph) -> tuple[str, ...]:
-    refs: list[str] = []
-    for node in graph.nodes:
-        if node.definition_id in graph.nodeset_types:
-            refs.append(node.definition_id)
-        elif node.definition_id in LOOP_DEFINITION_IDS and node.loop.body:
-            refs.append(node.loop.body)
-    return tuple(sorted(set(refs)))
 
 
 __all__ = [

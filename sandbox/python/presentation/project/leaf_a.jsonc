@@ -16,7 +16,8 @@
         "id": "left",
         "definition_id": "layout.step",
         "display_name": "left",
-        "description": "Layout fixture left"
+        "description": "Layout fixture left",
+        "rulesets": []
       },
       {
         "id": "right",

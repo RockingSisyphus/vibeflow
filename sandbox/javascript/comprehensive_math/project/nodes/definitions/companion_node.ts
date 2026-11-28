@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const companion_node = defineNode({"node_type":"vibeflow.node",
+export const companion_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.companion",
   "display_name": "Companion",
   "description": "Companion in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

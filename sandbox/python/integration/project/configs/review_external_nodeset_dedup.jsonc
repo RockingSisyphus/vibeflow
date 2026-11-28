@@ -16,7 +16,9 @@
         "definition_id": "sandbox.constant",
         "display_name": "Seed Value",
         "description": "Produces the value used by the synchronous mainline.",
-        "value": 4
+        "config": {
+          "value": 4
+        }
       },
       {
         "id": "worker_a",
@@ -133,14 +135,18 @@
         "definition_id": "sandbox.add",
         "display_name": "Mainline Add",
         "description": "Continues the mainline before the repeated worker-body branches fan out.",
-        "delta": 6
+        "config": {
+          "delta": 6
+        }
       },
       {
         "id": "external_boost",
         "definition_id": "sandbox.external_boost",
         "display_name": "External Boost",
         "description": "Calls a trusted implementation maintained outside this project.",
-        "bonus": 5
+        "config": {
+          "bonus": 5
+        }
       },
       {
         "id": "end",

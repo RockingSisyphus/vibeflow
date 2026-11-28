@@ -22,7 +22,7 @@ compiler 阶段保存一次编译产物：创建、before、after、dispose 各�
 
 ## 最终展示快照
 
-`PreparedPythonPresentation` 保存所选规则完成后的有效 Graph、编译结果、源码资料和只读注册器查询。Architecture、Mermaid 文本与 HTML 预览 共用这一快照。子图按定义及同一编译上下文准备，调用级判断已经在审查阶段完成。
+`PreparedPythonPresentation` 保存所选规则完成后的有效 Graph、编译结果、源码资料和只读注册器查询。Architecture、Mermaid 和 HTML 预览共用这一快照。同步与异步源码入口共用运行准备和展示快照，各自使用原生生命周期执行。检查会话在有效图、定义事实、Target 能力和所有者相同的情况下复用子图拓扑。源码运行沿用所选入口的参数和操作事实。
 
 Mermaid 的 `resources` 参数决定本次调用绘制哪些资源：省略、`None` 或空 mapping 只绘制流程，显式传入时绘制所选资源。共享快照提供编译事实，不替调用者选择展示范围。源码归属及导入关系保留在 Architecture JSONC。
 

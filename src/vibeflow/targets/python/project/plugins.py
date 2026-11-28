@@ -9,11 +9,11 @@ from __future__ import annotations
 from vibeflow.core.rules.selection import selection_data
 
 
-from vibeflow.targets.python.runtime.errors import attach_error
+from vibeflow.targets.python.runtime.errors import attach_error, is_cancellation
 from contextlib import contextmanager
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Mapping, Protocol
+from typing import Callable, Mapping, Protocol
 
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.descriptors import PluginDescriptor as ResourceDescriptor
@@ -221,6 +221,37 @@ def create_lifecycle_plugin(registry, descriptor, factory, context, *, owned_ins
     return instance
 
 
+@dataclass(frozen=True)
+class LifecycleBinding:
+    descriptor: ResourceDescriptor
+    resolve_factory: Callable[[], Callable]
+    config: Mapping[str, object]
+    source_path: str = ""
+
+
+def instantiate_lifecycle(bindings, *, workflow_id, config_path, owned=None):
+    from vibeflow.core.descriptors.json_values import freeze_mapping
+
+    result = PluginRegistry()
+    instances = [] if owned is None else owned
+    try:
+        for binding in bindings:
+            descriptor = binding.descriptor
+            context = freeze_mapping({"config": binding.config, "workflow_id": workflow_id,
+                                      "config_path": str(config_path)}, field_name="plugin.context")
+            implementation = descriptor.implementations[0]
+            create_lifecycle_plugin(
+                result, descriptor, binding.resolve_factory(), context, owned_instances=instances,
+                source=implementation.source.ref, class_name=implementation.source.export or "",
+                config_keys=tuple(binding.config), source_path=binding.source_path, rulesets=descriptor.rulesets,
+            )
+    except BaseException as error:
+        if owned is None:
+            dispose_instances(instances, primary=error)
+        raise
+    return result
+
+
 def release_plugins(plugin_registry, *, plugin_type, primary=None):
     instances = plugin_registry.runtime_plugins() if plugin_type == "runtime" else plugin_registry.compiler_plugins()
     dispose_instances(instances, primary=primary)
@@ -231,7 +262,19 @@ def release_runtime_plugins(plugin_registry, *, primary=None):
 
 
 @contextmanager
-def plugin_lifetime(plugin_registry, *, plugin_type="runtime"):
+def _confirm_disposal_outcome(primary, signal):
+    try:
+        yield
+    except BaseException as error:
+        if primary is None and signal is not None and is_cancellation(signal.error):
+            raise signal.record_error(error, cleanup=True) from None
+        raise
+    if primary is None and signal is not None and is_cancellation(signal.error):
+        raise signal.error
+
+
+@contextmanager
+def plugin_lifetime(plugin_registry, *, plugin_type="runtime", signal=None):
     """Release owned plugins without replacing an execution failure."""
     primary = None
     try:
@@ -240,11 +283,12 @@ def plugin_lifetime(plugin_registry, *, plugin_type="runtime"):
         primary = error
         raise
     finally:
-        release_plugins(plugin_registry, plugin_type=plugin_type, primary=primary)
+        with _confirm_disposal_outcome(primary, signal):
+            release_plugins(plugin_registry, plugin_type=plugin_type, primary=primary)
 
 
 @asynccontextmanager
-async def plugin_lifetime_async(plugin_registry):
+async def plugin_lifetime_async(plugin_registry, *, signal=None):
     primary = None
     try:
         yield plugin_registry
@@ -252,7 +296,9 @@ async def plugin_lifetime_async(plugin_registry):
         primary = error
         raise
     finally:
-        await dispose_instances_async(plugin_registry.runtime_plugins(), primary=primary, completion_for=plugin_registry.completion)
+        with _confirm_disposal_outcome(primary, signal):
+            await dispose_instances_async(plugin_registry.runtime_plugins(), primary=primary,
+                                          completion_for=plugin_registry.completion)
 
 
 async def dispose_instances_async(instances, *, primary=None, completion_for=None):

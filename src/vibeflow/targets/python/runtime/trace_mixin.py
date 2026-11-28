@@ -6,7 +6,7 @@ import json
 from vibeflow.core.contracts import DataEnvelope, DataRequirement, RunResult
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, normalize_delegate_cli_system_exit
 from .errors import finish_actions, preserve_failure
-from vibeflow.targets.python.runtime.trace import RuntimeTrace
+
 
 class RuntimeTraceMixin:
     def _record_type_resolution(self, frame: NodeFrame, requirement: DataRequirement, matches: list[DataEnvelope]) -> None:
@@ -78,8 +78,6 @@ class RuntimeTraceMixin:
             actions.append(lambda: self._record_global_state_change_warning(self.trace.exception))
         if lease_started:
             actions.extend((self._end_execution_lease, lambda: self._write_trace(state.result)))
-        if self._owns_run:
-            actions.append(self._signal.raise_callback_errors)
         if owns_trace_sink and self._trace_sink is not None:
             sink = self._trace_sink
             actions.extend((lambda: sink.write_summary(self.trace), sink.close))
@@ -127,9 +125,6 @@ class RuntimeTraceMixin:
     def _record_run_boundary(self, kind: str) -> None:
         if self.runtime_options.trace == "boundary":
             self._record_runtime_event(kind, "pipeline", "pipeline")
-
-    def _merge_child_trace(self, frame: NodeFrame, child_trace: RuntimeTrace) -> None:
-        self.trace.merge_child((frame.id,), child_trace)
 
     def _trace_event_path(self, path: tuple[str, ...]) -> tuple[str, ...]:
         return (*self._trace_path_prefix, *path)

@@ -5,11 +5,9 @@ from base_lib.math_resource import add
 
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.boundary',
+@node(**{'node_type': 'vibeflow.type.terminal', 'id': 'piecewise.boundary',
  'display_name': 'boundary',
  'description': 'boundary',
- 'flow_kind': 'terminal',
- 'rulesets': ['vibeflow.process'],
  'base_libs': [],
  'contract': {'requires': [],
               'provides': [],
@@ -22,11 +20,9 @@ class Boundary:
         return {}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.sum_u',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.sum_u',
  'display_name': 'sum_u',
  'description': 'sum_u',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'a', 'cardinality': 'exactly_one', 'display_name': 'a'},
                            {'type': 'b', 'cardinality': 'exactly_one', 'display_name': 'b'}],
@@ -40,11 +36,9 @@ class SumU:
         return {"u": add(inputs["a"]["value"], inputs["b"]["value"])}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.sum_v',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.sum_v',
  'display_name': 'sum_v',
  'description': 'sum_v',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'c', 'cardinality': 'exactly_one', 'display_name': 'c'},
                            {'type': 'd', 'cardinality': 'exactly_one', 'display_name': 'd'}],
@@ -58,11 +52,9 @@ class SumV:
         return {"v": add(inputs["c"]["value"], inputs["d"]["value"])}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.compare',
+@node(**{'node_type': 'vibeflow.type.decision', 'id': 'piecewise.compare',
  'display_name': 'compare',
  'description': 'compare',
- 'flow_kind': 'decision',
- 'rulesets': ['vibeflow.process'],
  'base_libs': [],
  'contract': {'requires': [{'type': 'u', 'cardinality': 'exactly_one', 'display_name': 'u'},
                            {'type': 'v', 'cardinality': 'exactly_one', 'display_name': 'v'}],
@@ -76,11 +68,9 @@ class Compare:
         return {"route": "left" if inputs["u"]["value"] >= inputs["v"]["value"] else "right"}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.left',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.left',
  'display_name': 'left',
  'description': 'left',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'u', 'cardinality': 'exactly_one', 'display_name': 'u'}],
               'provides': [{'key': 'left.w', 'type': 'selected_w', 'display_name': 'left.w'}],
@@ -93,11 +83,9 @@ class Left:
         return {"left.w": add(inputs["u"]["value"], 1)}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.right',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.right',
  'display_name': 'right',
  'description': 'right',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'v', 'cardinality': 'exactly_one', 'display_name': 'v'}],
               'provides': [{'key': 'right.w',
@@ -112,11 +100,9 @@ class Right:
         return {"right.w": add(inputs["v"]["value"], -1)}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.finish',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.finish',
  'display_name': 'finish',
  'description': 'finish',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'selected_w',
                             'cardinality': 'exactly_one',
@@ -136,11 +122,9 @@ class Finish:
         return {"result": add(selected["value"], inputs["u"]["value"]), "selected.key": selected["key"]}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.left_end',
+@node(**{'node_type': 'vibeflow.type.terminal', 'id': 'piecewise.left_end',
  'display_name': 'left_end',
  'description': 'left_end',
- 'flow_kind': 'terminal',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'selected_w',
                             'cardinality': 'exactly_one',
@@ -158,11 +142,9 @@ class LeftEnd:
         return {"left.result": add(inputs["selected_w"]["value"], inputs["u"]["value"])}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.right_end',
+@node(**{'node_type': 'vibeflow.type.terminal', 'id': 'piecewise.right_end',
  'display_name': 'right_end',
  'description': 'right_end',
- 'flow_kind': 'terminal',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'selected_w',
                             'cardinality': 'exactly_one',
@@ -180,11 +162,9 @@ class RightEnd:
         return {"right.result": add(inputs["selected_w"]["value"], inputs["u"]["value"])}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.copy',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.copy',
  'display_name': 'copy',
  'description': 'copy',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': [],
  'contract': {'requires': [{'type': 'selected_w',
                             'cardinality': 'exactly_one',
@@ -199,11 +179,9 @@ class Copy:
         return {"copied": inputs["selected_w"]["value"]}
 
 
-@node(**{'node_type': 'vibeflow.node', 'id': 'piecewise.linear_finish',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.linear_finish',
  'display_name': 'linear_finish',
  'description': 'linear_finish',
- 'flow_kind': 'process',
- 'rulesets': ['vibeflow.process'],
  'base_libs': ['piecewise.math'],
  'contract': {'requires': [{'type': 'copied',
                             'cardinality': 'exactly_one',

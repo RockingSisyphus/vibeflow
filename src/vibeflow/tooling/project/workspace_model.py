@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import Any, Mapping
+
+from vibeflow.targets.shared.project_target import ProjectTarget
 
 from vibeflow.tooling.project.architecture_types import (
     ArchitectureDocumentSpec,
@@ -16,8 +18,6 @@ from vibeflow.tooling.project.paths import is_relative_to
 WORKSPACE_CONFIG_NAME = "vibeflow_config.jsonc"
 PROJECT_CONFIG_NAME = "vibeflow_project.jsonc"
 WORKSPACE_FORBIDDEN_CONFIG_FIELDS = frozenset({"policy"})
-PROJECT_TARGETS = frozenset({"python", "javascript"})
-ProjectTarget = Literal["python", "javascript"]
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,6 @@ class WorkspaceConfig:
 
 __all__ = [
     "PROJECT_CONFIG_NAME",
-    "PROJECT_TARGETS",
-    "ProjectTarget",
     "WORKSPACE_CONFIG_NAME",
     "WORKSPACE_FORBIDDEN_CONFIG_FIELDS",
     "WorkspaceConfig",

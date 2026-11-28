@@ -12,8 +12,8 @@ from vibeflow.targets.javascript.frontend.build_contracts import (
     runtime_plugin_contract_check as _runtime_plugin_contract_check,
     validate_schema_subset as _validate_schema_subset,
 )
+from vibeflow.targets.javascript.build.manifest import BUILD_MANIFEST_FORMAT, JAVASCRIPT_AOT
 from vibeflow.targets.javascript.build.build_support import (
-    BUILD_MANIFEST_FORMAT,
     WEB_APP_MARKER,
     build_manifest as _manifest,
     driver_import_policy as _driver_import_policy,
@@ -55,7 +55,6 @@ class BuildRequest:
     plugin_manifest: Mapping[str, Any] = field(default_factory=dict)
     resource_use: Mapping[str, Any] | None = None
     audit_sources: tuple[str, ...] = ()
-    workflow_launches: tuple = ()
     workflow_reference: Mapping | None = None
 
 
@@ -95,7 +94,7 @@ def build_aot(request: BuildRequest) -> BuildResult:
         )
     emitted = emit_workflow_module(
         request.plan, javascript_bindings=request.javascript_bindings,
-        workflow_reference=request.workflow_reference, workflow_launches=request.workflow_launches,
+        workflow_reference=request.workflow_reference,
     )
     entry_name = _entry_name(profile, request.entry_name)
     html_template, app_entry = _web_inputs(
@@ -105,7 +104,7 @@ def build_aot(request: BuildRequest) -> BuildResult:
         profile=profile,
     )
     try:
-        with staged_build(out_dir, replace=request.replace) as staging:
+        with staged_build(out_dir, replace=request.replace, contract=JAVASCRIPT_AOT) as staging:
             source_dir = staging.parent / "source"
             source_dir.mkdir()
             workflow_entry = source_dir / "workflow-entry.mjs"
@@ -190,9 +189,11 @@ def build_aot(request: BuildRequest) -> BuildResult:
             )
             if request.resource_use is not None:
                 (staging / "resource-use.json").write_text(json.dumps(dict(request.resource_use)), encoding="utf-8")
-            from vibeflow.core.workflows.references import launch_document
+            from vibeflow.core.workflows.coordination import plan_workflow_operations
+            from vibeflow.core.workflows.references import launch_declarations, launch_document
+            launches = launch_declarations(plan_workflow_operations(request.plan), caller=request.workflow_reference)
             (staging / "workflow-launches.json").write_text(
-                json.dumps(launch_document(request.workflow_launches, workflow=request.workflow_reference), ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+                json.dumps(launch_document(launches, workflow=request.workflow_reference), ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
             manifest_payload = _manifest(
                 workflow,
                 emitted=emitted,

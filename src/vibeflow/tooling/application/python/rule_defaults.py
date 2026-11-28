@@ -1,6 +1,6 @@
 """Read Python Rule defaults without importing business implementations."""
 
-from vibeflow.targets.python.rules.source_quality import bound_source_quality_defaults
+from vibeflow.targets.shared.rule_support.source_quality import bound_source_quality_defaults
 from vibeflow.targets.python.quality.project_context import source_quality_policy
 from vibeflow.targets.python.quality.policy_parameters import source_rule_defaults as configured_source_rules
 from vibeflow.core.rules.models import plain

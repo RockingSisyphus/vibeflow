@@ -23,7 +23,7 @@ def main(argv=None):
         install_page(root.resolve())
         if workspace is not None:
             from vibeflow.tooling.project.preparation import ProjectPreparation
-            ProjectPreparation(workspace).review(write_architecture=True)
+            ProjectPreparation(workspace).publish_architecture()
             from .exporter import publish_project
             publish_project(root, workspace)
         if args.reindex:

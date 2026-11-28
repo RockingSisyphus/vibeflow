@@ -2,193 +2,190 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import Mapping
 
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
 from vibeflow.targets.javascript.build.project_paths import safe_project_path
-from vibeflow.core.compiler import CompiledGraph
+from vibeflow.core.compiler import CompiledGraph, CoreCompilations
+from vibeflow.core.config.binding import GraphConfigBindings
+from vibeflow.core.models import CoreCompileRequest, ImplementationFacts, TargetFeatureSet
 from vibeflow.core.descriptors import (
-    BaseLibCatalog,
+    DescriptorCatalogs,
     ImplementationDescriptor,
-    NodeCatalog,
     NodeDescriptor,
 )
 from vibeflow.core.flow import (
     GraphConfig,
     LOOP_DEFINITION_IDS,
     STATUS_PLANNED,
-    NodeCallSpec,
 )
 from vibeflow.core.planned import effective_planned_behavior
-from vibeflow.core.config.node import (
-    NodeConfigError,
-    normalize_node_config_spec,
-)
-from vibeflow.block_compiler import SourceRef
-from vibeflow.core.config.concurrency import merge_call_config, scheduling_config
-from vibeflow.core.config.scope import (
-    ConfigScope,
-    attach_global_config,
-    normalize_config_scope,
-    scoped_node_params,
+from vibeflow.block_compiler import SourceRef, compile_graph_plan
+from vibeflow.targets.javascript.frontend.facts import (
+    JavascriptImplementationFactsError, apply_call_effect_scopes, implementation_facts_from_catalog,
 )
 
 
-@dataclass
-class PreparationState:
-    target: str
-    project_root: Path
-    catalog: NodeCatalog
-    base_libs: BaseLibCatalog
-    compile_graph: Callable[[GraphConfig, set[str], str], CompiledGraph]
-    compiled_by_path: dict[tuple[str, ...], CompiledGraph]
-    params_by_path: dict[tuple[str, ...], Mapping[str, object]]
-    source_by_definition: dict[str, SourceRef]
-    implementations: dict[str, object]
-    used_nodes: dict[str, NodeDescriptor]
-    used_types: set[str]
-    call_effect_scopes: Mapping = None
+@dataclass(frozen=True)
+class PreparedCallGraph:
+    graph: GraphConfig
+    compiled: CompiledGraph
+    compiled_by_path: Mapping[tuple[str, ...], CompiledGraph]
+    compiled_definitions: Mapping[str, CompiledGraph]
+    configs: GraphConfigBindings
+    implementation_facts: ImplementationFacts
+    node_calls: Mapping[tuple[str, ...], NodeDescriptor]
+    schemas: Mapping[str, Mapping[str, object]]
+
+    @property
+    def used_nodes(self):
+        return {descriptor.id: descriptor for descriptor in self.node_calls.values()}
+
+    def to_plan(self, *, workflow_id=None, source_by_definition=None):
+        plan = compile_graph_plan(
+            self.graph, self.compiled, workflow_id=workflow_id, source_by_definition=source_by_definition,
+            compiled_by_path=self.compiled_by_path, call_configs=self.configs.calls,
+            implementation_facts=self.implementation_facts,
+        )
+        if plan.entry_mode == "sync":
+            from vibeflow.core.workflows.coordination import synchronous_violation
+            for block in plan.blocks:
+                for call in block.nodes:
+                    path = (*block.path, call.id)
+                    problem = synchronous_violation(call.completion) if path in self.node_calls else None
+                    if problem:
+                        raise ProjectBuildError("VF_ENTRY_MODE_SUSPEND_IN_SYNC",
+                            f"sync workflow contains {problem} at '{'.'.join(path)}'", path)
+        return plan
 
 
-def prepare_graph(
+def prepare_call_graph(
     graph: GraphConfig,
-    compiled: CompiledGraph,
+    catalogs: DescriptorCatalogs,
     *,
-    state: PreparationState,
-    path: tuple[str, ...],
-    overrides: Mapping[str, Mapping[str, object]],
-    global_scope: ConfigScope,
-    active_nodesets: tuple[str, ...],
-) -> None:
-    from vibeflow.core.graph_calls import graph_call_subjects
-    from vibeflow.targets.javascript.frontend.facts import apply_call_effect_scopes
-    for subject in graph_call_subjects(graph, global_config=global_scope, node_config_overrides=overrides):
-        call_path = (*path, *subject.call_path)
-        current = subject.graph
-        if subject.call_path:
-            current_compiled = state.compile_graph(current, set(current.nodeset_types), subject.owner)
-            state.compiled_by_path[call_path] = apply_call_effect_scopes(
-                current_compiled, current, state.call_effect_scopes or {}, call_path)
-        _prepare_calls(current, state=state, path=call_path,
-            overrides=subject.overrides, global_scope=normalize_config_scope(subject.global_config))
+    effect_policies,
+    call_effect_scopes,
+    global_config,
+    target: str | None = None,
+    node_config_overrides=None,
+    observe_root=None,
+) -> PreparedCallGraph:
+    """Prepare effective call graphs and definition graphs using one compilation scope."""
+    from vibeflow.targets.javascript.build.project_resources import schemas_for_types
 
+    try:
+        facts = implementation_facts_from_catalog(catalogs.nodes, target=target, effect_policies=effect_policies)
+    except JavascriptImplementationFactsError as error:
+        raise ProjectBuildError(error.code, error.message) from error
+    features = TargetFeatureSet(target=target or "javascript")
+    compilations = CoreCompilations()
 
-def _prepare_calls(graph, *, state, path, overrides, global_scope):
-    state.used_types.update(item.type for item in graph.inputs)
-    state.used_types.update(item.type for item in graph.outputs)
-    for spec in graph.nodes:
-        call_path = (*path, spec.id)
-        state.used_types.update(item.type for item in spec.requires)
-        state.used_types.update(item.type for item in spec.provides)
-        if spec.status == STATUS_PLANNED:
-            raise ProjectBuildError(
-                "VF_AOT_PLANNED_NODE",
-                "planned nodes cannot target JavaScript",
-                call_path,
+    def compile_graph(current, owner, *, declaration_only=False):
+        return compilations.compile(CoreCompileRequest(
+            graph=current, owner=owner, implementation_facts=facts, target_features=features,
+            known_nodeset_types=frozenset(current.nodeset_types),
+            declaration_only=declaration_only,
+        ))
+
+    def compile_root():
+        result = compile_graph(graph, "pipeline")
+        effective = result.workflow.graph
+        return effective, apply_call_effect_scopes(result.compiled_graph, effective, call_effect_scopes)
+
+    graph, compiled = observe_root(graph, compile_root) if observe_root is not None else compile_root()
+    configs = bind_javascript_calls(
+        graph, catalogs.nodes, global_config=global_config, overrides=node_config_overrides,
+    )
+    subjects = {subject.call_path: subject for subject in configs.subjects if not subject.planned}
+    by_path, definitions = {}, {}
+    node_calls = {}
+    types = set()
+    for path, subject in subjects.items():
+        if path:
+            definition = compile_graph(subject.graph, subject.owner)
+            definitions[subject.definition.type_key] = definition.compiled_graph
+            by_path[path] = apply_call_effect_scopes(
+                definition.compiled_graph, definition.workflow.graph, call_effect_scopes, path,
             )
-        is_loop = spec.definition_id in LOOP_DEFINITION_IDS
-        is_nodeset = spec.definition_id in graph.nodeset_types and not is_loop
-        if is_loop or is_nodeset:
-            nodeset_key = spec.loop.body if is_loop else spec.definition_id
-            nodeset = graph.nodeset_types.get(nodeset_key)
-            if nodeset is None:
-                raise ProjectBuildError(
-                    "VF_AOT_NODESET",
-                    f"unknown nodeset '{nodeset_key}'",
-                    call_path,
-                )
-            behavior = effective_planned_behavior(spec, nodeset)
-            if nodeset.status == STATUS_PLANNED or behavior.kind != "blocking":
-                raise ProjectBuildError(
-                    "VF_AOT_PLANNED_NODE",
-                    (
-                        f"nodeset '{nodeset_key}' uses unsupported planned "
-                        f"behavior '{behavior.kind}'"
-                    ),
-                    call_path,
-                )
-            state.params_by_path[call_path] = scheduling_config({**spec.params, **overrides.get(spec.id, {})})
+        _collect_calls(subject, subjects=subjects, catalogs=catalogs, target=target, calls=node_calls, types=types)
+    for key, item in sorted(graph.nodeset_types.items()):
+        if key not in definitions:
+            definitions[key] = compile_graph(item.graph, f"nodeset:{key}", declaration_only=True).compiled_graph
+    return PreparedCallGraph(graph, compiled, by_path, definitions, configs, facts,
+                             node_calls, schemas_for_types(types, catalogs=catalogs))
+
+
+def _collect_calls(subject, *, subjects, catalogs, target, calls, types):
+    graph = subject.graph
+    types.update(item.type for item in (*graph.inputs, *graph.outputs))
+    for entry in graph.entries.values():
+        types.update(item.type for item in (*(entry.inputs or ()), *(entry.outputs or ())))
+    for node in graph.nodes:
+        path = (*subject.call_path, node.id)
+        types.update(item.type for item in (*node.requires, *node.provides))
+        if node.status == STATUS_PLANNED:
+            if target is not None:
+                raise ProjectBuildError("VF_AOT_PLANNED_NODE", "planned nodes cannot target JavaScript", path)
             continue
-
-        descriptor = state.catalog.get(spec.definition_id)
+        is_loop = node.definition_id in LOOP_DEFINITION_IDS
+        key = node.loop.body if is_loop else node.definition_id
+        nodeset = subject.available_nodeset_types.get(key)
+        if is_loop and nodeset is None:
+            raise ProjectBuildError("VF_AOT_NODESET", f"unknown nodeset '{key}'", path)
+        if nodeset is not None:
+            behavior = effective_planned_behavior(node, nodeset)
+            if nodeset.status == STATUS_PLANNED or behavior.kind != "blocking":
+                if target is not None:
+                    raise ProjectBuildError("VF_AOT_PLANNED_NODE",
+                        f"nodeset '{key}' uses unsupported planned behavior '{behavior.kind}'", path)
+            elif path not in subjects:
+                chain = [subjects[path[:depth]].definition.type_key for depth in range(1, len(path))]
+                raise ProjectBuildError("VF_AOT_NODESET_RECURSION",
+                    "recursive nodeset calls cannot target AOT: " + " -> ".join((*chain, key)), path)
+            continue
+        descriptor = catalogs.nodes.get(node.definition_id)
         if descriptor is None:
-            raise ProjectBuildError(
-                "VF_AOT_NODE_UNKNOWN",
-                f"node type '{spec.definition_id}' has no descriptor",
-                call_path,
-            )
-        implementation = select_implementation(
-            descriptor.implementations,
-            target=state.target,
-            subject=f"node '{descriptor.id}'",
-            path=call_path,
-        )
-        source_ref, implementation_mapping = implementation_source(
-            implementation,
-            project_root=state.project_root,
-            source_roots=state.catalog.source_roots,
-            subject=f"node '{descriptor.id}'",
-            path=call_path,
-        )
-        implementation_mapping = {
-            **implementation_mapping,
+            raise ProjectBuildError("VF_AOT_NODE_UNKNOWN", f"node type '{node.definition_id}' has no descriptor", path)
+        for base_lib_id in descriptor.base_libs:
+            if catalogs.base_libs.get(base_lib_id) is None:
+                raise ProjectBuildError("VF_AOT_BASE_LIB_UNKNOWN", f"unknown required base_lib '{base_lib_id}'", path)
+        calls[path] = descriptor
+
+
+def bind_platform_calls(prepared: PreparedCallGraph, *, target, project_root, source_roots):
+    """Bind each used Node declaration to one implementation for this AOT artifact."""
+    sources, implementations = {}, {}
+    for path, descriptor in prepared.node_calls.items():
+        if descriptor.id in implementations:
+            continue
+        subject = f"node '{descriptor.id}'"
+        implementation = select_implementation(descriptor.implementations, target=target, subject=subject, path=path)
+        source, binding = implementation_source(implementation, project_root=project_root, source_roots=source_roots,
+                                                subject=subject, path=path)
+        sources[descriptor.id] = source
+        implementations[descriptor.id] = {
+            **binding,
             "params_schema": dict(descriptor.contract.params_schema),
             "params_defaults": dict(descriptor.contract.params_defaults),
         }
-        previous = state.implementations.get(descriptor.id)
-        if previous is not None and previous != implementation_mapping:
-            raise ProjectBuildError(
-                "VF_AOT_IMPLEMENTATION_CONFLICT",
-                f"node '{descriptor.id}' resolved inconsistently",
-                call_path,
-            )
-        state.source_by_definition[descriptor.id] = source_ref
-        state.implementations[descriptor.id] = implementation_mapping
-        state.used_nodes[descriptor.id] = descriptor
-        state.used_types.update(
-            item.type for item in descriptor.contract.requires
-        )
-        state.used_types.update(
-            item.type for item in descriptor.contract.provides
-        )
-        state.params_by_path[call_path] = _effective_params(
-            spec,
-            descriptor,
-            overrides=overrides,
-            global_scope=global_scope,
-            path=call_path,
-        )
+    return sources, implementations
 
 
-def _effective_params(
-    spec: NodeCallSpec,
-    descriptor: NodeDescriptor,
-    *,
-    overrides: Mapping[str, Mapping[str, object]],
-    global_scope: ConfigScope,
-    path: tuple[str, ...],
-) -> Mapping[str, object]:
+def bind_javascript_calls(graph, catalog, *, global_config=None, overrides=None):
+    from vibeflow.core.config.binding import bind_graph_config
+    from vibeflow.core.config.scope import ConfigBindingError, normalize_node_config_overrides
+
     try:
-        config_spec = normalize_node_config_spec(
-            descriptor.contract.params_schema,
-            descriptor.contract.params_defaults,
-        )
-        local = scoped_node_params(
-            spec.params,
-            global_scope,
-            declared_keys=set(config_spec.schema),
-        )
-        merged = merge_call_config(
-            config_spec,
-            {**local, **dict(overrides.get(spec.id, {}))},
-        )
-        return attach_global_config(merged, global_scope.values)
-    except NodeConfigError as exc:
-        raise ProjectBuildError(
-            "VF_AOT_PARAMS",
-            f"invalid effective params for '{spec.definition_id}': {exc}",
-            path,
-        ) from exc
+        bound = bind_graph_config(graph, catalog.get, global_config=global_config,
+            node_config_overrides=normalize_node_config_overrides(overrides or {}), include_drafts=True)
+    except ConfigBindingError as error:
+        raise ProjectBuildError("VF_AOT_PARAMS", str(error)) from error
+    if bound.findings:
+        first = bound.findings[0]
+        code = first.rule_id if first.rule_id == "NODE.WORKFLOW.OPERATION_CONFIG" else "VF_AOT_PARAMS"
+        raise ProjectBuildError(code, first.message,
+            tuple(first.details["call_path"]), diagnostics=tuple(item.to_dict() for item in bound.findings))
+    return bound
 
 
 def select_implementation(
@@ -273,8 +270,8 @@ def implementation_source(
 
 
 __all__ = [
-    "PreparationState",
     "implementation_source",
-    "prepare_graph",
+    "prepare_call_graph",
+    "bind_platform_calls",
     "select_implementation",
 ]

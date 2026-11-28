@@ -1,16 +1,17 @@
 # Plugin 与宿主 API
 
-Plugin 是一个原子资源包，贡献 NodeType、Rule、Ruleset、DataSchema、私有 BaseLib 及可选 compiler/runtime 扩展。默认项目治理要求业务 Node 在所属 `nodes/` 中独立声明，Plugin 贡献 NodeType。自定义治理的例外见[项目治理](project-governance.md#plugin-的默认整包规则)。NodeType 提供规则和外观默认值。调用契约、实现和调度相关声明由实际业务 Node 提供。
+Plugin 是一个原子资源包，贡献 NodeType、Rule、Ruleset、DataSchema、私有 BaseLib 及可选 compiler/runtime 扩展。默认项目治理要求业务 Node 在所属 `nodes/` 中独立声明，Plugin 贡献 NodeType。自定义治理的例外见[项目治理](project-governance.md#plugin-的默认整包规则)。内置和插件 NodeType 共用同一个目录。NodeType 声明 Core 角色、默认局部规则和默认外观。业务 Node 声明契约、实现及涉及的 Workflow 操作。
 
 ## 声明与选择
 
 ```python
 # plugins/layout/plugin.py
-from vibeflow.targets.python.sdk import Plugin, node_type
+from vibeflow.targets.python.sdk import FlowKind, Plugin, node_type
 
 process = node_type(
     id="layout.process",
     display_name="Process",
+    flow_kind=FlowKind.PROCESS,
     rulesets=["vibeflow.process"],
     presentation={"shape": "hex", "fill": "#f2e6c5", "stroke": "#191919"},
 )
@@ -37,7 +38,7 @@ class Calculate:
 }
 ```
 
-JavaScript/TypeScript 使用相同的分层：包内通过 `defineNodeType`、`defineRule` 等固定声明贡献资源；`nodes/` 通过 `defineNode({id, node_type, contract, run, ...})` 声明业务实现。
+JavaScript/TypeScript 使用相同的分层：包内通过 `defineNodeType`、`defineRule` 等固定声明贡献资源。类型的角色可以写成 `flow_kind: FlowKind.PROCESS`；`nodes/` 通过 `defineNode({id, node_type, contract, run, ...})` 声明业务实现。
 
 文件入口路径相对所选资源作用域：`scope: "project"` 选择项目共享包，缺省为当前 root。`source.kind` 支持 `file`、`module` 或 `package`；默认导出名为 `plugin`，可用 `export` 指定。
 
@@ -52,6 +53,12 @@ Plugin 的安装只使规则可被选择。Ruleset 的 `workflow_default` 可加
 `inspect-resources` 与 `review-rules` 读取声明和选择，不调用业务 `run_pure/run`、检查函数或生命周期工厂。
 
 Plugin 可提供 compiler/runtime 工厂，每个适用操作创建独立实例，并在结束或失败时释放。它们用于受支持的编译与运行生命周期扩展。扩展仍受对应 ABI、校验和编译契约约束。Python 工厂接收只读上下文，包括 `context["config"]`；JS 工厂使用 `context.config`。不要在模块初始化时创建运行实例。
+
+JS 生命周期插件在 Node.js 和浏览器上的实现使用同一个 `completion` 声明。运行插件的工厂直接返回实例。需要在钩子中等待时，插件声明 `completion: "suspend"`，调用它的 workflow 使用异步入口。校验和构建都会检查该契约。
+
+JavaScript 编译期和运行期的钩子作为插件实例的方法调用，可以用 `this` 保存本次实例的状态。编译钩子收到的 `compiled.flow_kinds` 是以调用 ID 为键、以行为名称为值的 JSON 对象。运行期的停止信号在完成钩子和 `dispose` 期间保持有效，停止结果在清理实际结束后返回。
+
+声明 `immediate` 的钩子返回 Promise 会报告插件契约错误。异步运行在报告结果前等这次钩子实际退出，并保留它的拒绝原因。
 
 ```python
 # 仍位于 Plugin 包内

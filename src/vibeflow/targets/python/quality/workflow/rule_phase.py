@@ -9,6 +9,7 @@ from vibeflow.targets.python.quality.policy_parameters import complete_source_po
 from vibeflow.core.descriptors.contributions import contribution_facts
 from vibeflow.targets.python.quality.project_context import project_rule_facts
 from vibeflow.targets.python.quality.rule_adapter import rule_resources, graph_error_finding
+from vibeflow.targets.shared.rule_support.workflow import graph_subject_facts, graph_task_facts
 
 
 from vibeflow.core.rules.planning import GraphRuleSubject as WorkflowInvocation, graph_rule_subjects, graph_rule_tasks, scoped_graph
@@ -20,7 +21,8 @@ def workflow_invocations(graph):
 
 def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
     phase="static", purity_policy=None, quality_policy=None,
-    global_config=None, compiled=None, compilation_findings=(), source_report=None):
+    global_config=None, compiled=None, compilation_findings=(), source_report=None,
+    implementation_facts=None, compilations=None):
     """Import has declaration/source facts; compiled facts exist only afterwards."""
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
     from vibeflow.targets.python.project.registry import NodeRegistryQueries
@@ -55,7 +57,9 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
             return compiled
         if key not in compiled_cache:
             try:
-                compiled_cache[key] = GraphCompiler().compile(item.graph, registry=registry, owner=item.owner, call_path=item.call_path)
+                compiled_cache[key] = GraphCompiler().compile_with_findings(item.graph, registry=registry,
+                    owner=item.owner, call_path=item.call_path, implementation_facts=implementation_facts,
+                    compilations=compilations, declaration_only=item.declaration_only or item.planned).compiled_graph
             except GraphCompileError as exc:
                 compiled_cache[key] = None
                 _append_findings(state, (HealthFinding(rule_id=exc.rule_id, severity="error",
@@ -71,18 +75,12 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
         measured = {spec.id: source_report.call_node_metrics[(item.owner, "/".join((*item.call_path, spec.id)))]
             for spec in current.nodes if source_report is not None
             and (item.owner, "/".join((*item.call_path, spec.id))) in source_report.call_node_metrics}
-        return {"graph": current, "owner":item.owner, "call_path":item.call_path,
-            "declaration_graph":item.graph, "definition":item.definition, "global_config":item.global_config,
-            "overrides":item.overrides, "call_definitions":{spec.id:spec.definition_id for spec in current.nodes},
-            "runtime_flow_kinds":{spec.id:registry.descriptor(spec.definition_id).flow_kind for spec in current.nodes
-                if registry is not None and spec.definition_id in registry.available()},
-            "node_similarities":{spec.id:spec.similar_to.to_dict() for spec in current.nodes if spec.similar_to.node},
-            "node_metrics":measured, "fingerprints":{key:str(value["run_pure_fingerprint"])
-                for key,value in measured.items() if value.get("run_pure_fingerprint")},
+        return {**graph_subject_facts(item, current, measured),
+            "global_config": item.global_config, "overrides": item.overrides,
             **({"compiled":compiled_for(item)} if compiled is not None else {})}
     for task in tasks:
         invocation = task.subject
-        owner, current, path = invocation.owner, scoped_graph(task), invocation.call_path
+        owner, path = invocation.owner, invocation.call_path
         selected = task.reference
         association = {"owner":owner, "phase":phase,
             **({"kind":"nodeset_definition"} if invocation.declaration_only else {"call_path":path})}
@@ -105,18 +103,13 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
             contributions = contribution_facts(registry.prepared_resources.catalogs) if hasattr(registry, "prepared_resources") else {}
             from vibeflow.targets.python.quality.node_context import graph_sources
             responsible_sources = graph_sources(source_context, task.subjects)
-            facts = {**contributions, **project_rule_facts(plan, responsible_sources, project_fact_cache,handlers=handlers), "graph": current, "global_graph": graph,
-                "graphs": tuple(graph_facts(task, item) for item in task.subjects),
-                **graph_facts(task, invocation),
+            facts = {**contributions, **project_rule_facts(plan, responsible_sources, project_fact_cache,handlers=handlers),
+                "global_graph": graph, **graph_task_facts(task, graph_facts),
                 "source_load_states": getattr(registry, "source_load_states", {}),
                 "registry": registry_queries, "source_context": responsible_sources, "global_source_context":source_context,
                 "node_definitions": tuple(registry.descriptor(key) for key in registry.available()) if registry is not None else (),
                 "rule_invocations": {item.id: item.rule for item in plan.invocations},
-                "global_config": global_config, "owner": owner,
-                "call_definitions": {spec.id: spec.definition_id for spec in current.nodes},
-                "runtime_flow_kinds": {spec.id: registry.descriptor(spec.definition_id).flow_kind for spec in current.nodes
-                    if registry is not None and spec.definition_id in registry.available()},
-                "node_similarities": {spec.id: spec.similar_to.to_dict() for spec in current.nodes if spec.similar_to.node},
+                "global_config": global_config,
                 }
             if not invocation.declaration_only:
                 facts["call"] = invocation.call
@@ -147,12 +140,8 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
                         message=f"rule '{invocation_id}' did not complete ({value.state})", failure_layer="rule",
                         definition_id=next(item.rule.id for item in plan.invocations if item.id == invocation_id),
                         details={"state": value.state, **association}),))
-                review = value.records.get("workflow_review")
-                if value.state == "completed" and review is not None:
-                    mainline = review.value.get("mainline", {})
-                    state.mainline.update(mainline)
         except RuleGraphError as exc:
-            item = graph_error_finding(registry, exc, object_type="workflow", object_id=owner, fallback_path=current.source_path)
+            item = graph_error_finding(registry, exc, object_type="workflow", object_id=owner, fallback_path=invocation.graph.source_path)
             _append_findings(state, (replace(item, details={**item.details,**association}),))
         except Exception as exc:
             if not getattr(exc,"findings",()):

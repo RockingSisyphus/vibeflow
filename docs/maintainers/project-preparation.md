@@ -4,7 +4,7 @@
 
 完整审查识别 root 顶层、configs 和 architecture.documents 登记的 workflow。普通输入 JSON 不成为 workflow；显式登记的文件必须满足 workflow 格式，不能因含有 type_key 或架构文档标记而被跳过；声明了 pipeline 的损坏文件必须产生诊断，使项目架构的 inventory_complete 为 false。单 workflow 构建限定检查范围，不覆盖完整项目架构。
 
-资源唯一性基于当前 root 与项目共享声明的完整可见集合，与本次是否调用该 Node 无关。NodeType 解析只针对当前 workflow 声明引用的 Node，不为未使用 Node 隐式加载其他 Plugin。冲突诊断保留两个声明来源及所有者；不同 root 的私有同名声明不互相冲突。
+资源唯一性基于当前 root 与项目共享声明的完整可见集合，与本次是否调用该 Node 无关。准备层解析当前 Workflow 引用的业务 Node 与计划叶节点。独立声明和插件使用同一套类型目录；可见的已知类型声明会检查 Core 约束，即使当前 Workflow 没有引用。未引用声明的未知类型不会导致隐式加载其他插件。冲突诊断保留两个声明来源及所有者；不同 root 的私有同名声明不互相冲突。
 
 治理政策只在普通 Rule 中裁决。root.resources 检查私有资源、子图、实现附属文件和构建 include 的依赖；project.dependencies 检查项目共享代码反向依赖 root 私有代码。root.nodesets 检查跨 Target 子图；project/root.packages 检查 Plugin 包位置及业务 Node 分离，project/root.plugin_ownership 单独检查贡献及项目自有代码的实际归属；project.structure 检查 root 拓扑。显式参数、空选择和自定义规则接管有效，SDK/加载器/AOT 路径解析不得重复强制这些政策。格式、ABI、实际绑定和唯一标识仍是执行契约。
 
@@ -16,7 +16,7 @@
 
 长期验收入口见[开发与验证](development.md)。退役资料直接删除、版本压缩包不覆盖；目录与产物规则见[目录职责](directory-layout.md)。统一错误处理、取消和资源收尾仍按[待实施计划](../design/workflow-error-handling-plan.md)另行设计，现有浏览器包装层收尾在替代机制可用前保留。
 
-治理和资源闭包的端到端回归见 `tests/e2e/test_governance.py` 与 `tests/e2e/test_resources.py`。
+治理和资源闭包的端到端回归见 `tests/e2e/test_governance.py` 与 `tests/e2e/test_resources.py`。一次操作保存一次治理结果。编译钩子改变业务定义引用或其状态时重新检查。发布索引复用治理结果，并读取当前架构文档状态。
 
 ## 资源使用结果与调用链
 
@@ -37,6 +37,6 @@ JavaScript Target 的 `resources/identity.py` 复用现有资源清单与本次�
 
 ## 架构文档与启动声明
 
-`tooling/architecture` 消费本次 inventory、资源使用、规则与 Target 准备结果，统一组装两端的公共 workflow/Nodeset 文档和项目索引。project 索引 v2 仅列项目一级目录的完整相对路径和 root/root 容器标记，按 root 列出 workflow 文件名、路径、宏观用途、入口与 architecture.documents 映射；不递归展示普通子目录。发布后刷新文档存在状态复用本次事实，不重复分析。预览目录由保存的项目索引投影，不重新发现 workflow。
+`tooling/architecture` 消费本次清单、资源使用、规则与 Target 准备结果，统一组装两端的公共 Workflow 和 Nodeset 文档及项目索引。项目索引 v3 记录项目一级目录和 root 容器，按 root 列出 Workflow 文件名、路径、用途、入口、协作引用、参数诊断及 `architecture.documents` 映射。离线预览的项目总览读取这份索引。
 
-Call 的目标、入口和 launch 只在调用节点配置中维护；Kill 声明目标并使用实例 ID；收发可声明预期交互。`workflow_launches` 从准备图提取服务启动声明，构建将其保存为 workflow-launches.json；部署读取声明，不依赖源工程或 architecture 文档。
+参数绑定阶段解析 Call 的目标、入口和 launch，以及 Kill 的目标和消息的预期交互。源码服务读取绑定结果，AOT 从计划里的操作事实生成描述和 `workflow-launches.json`。部署直接读取启动清单。

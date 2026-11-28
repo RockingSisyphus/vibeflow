@@ -32,15 +32,20 @@ BODY = '''        info = [{"metrics": {"loss": 0.125}}, {"message": "正在训�
 def observe(work, case_id):
     root = work / case_id
     write_project(root, "integer", 1)
+    config = root / "workflow.jsonc"
+    workflow = json.loads(config.read_text())
+    inspected_call = next(node for node in workflow["pipeline"]["nodes"] if node["id"] == "inspect")
+    inspected_call["rulesets"] = ["vibeflow.python_io"]
+    config.write_text(json.dumps(workflow, ensure_ascii=False, indent=2) + "\n")
     source = root / "nodes/steps.py"
-    code = source.read_text().replace('rulesets=["vibeflow.process"]', 'rulesets=["vibeflow.python_io"]')
+    code = source.read_text()
     code = 'import os\nimport subprocess\nimport sys\nimport time\nimport threading\nfrom vibeflow.targets.python.sdk import update_run_info\n' + code
     code = code.replace('        value = params["cleanup_record_roots"]', BODY + (
         '        raise RuntimeError("sandbox training failed")\n' if case_id == "runtime_failure" else '') + '        value = params["cleanup_record_roots"]')
     source.write_text(code)
     status = work / "monitor.json"
     run_dir = work / "runs" / case_id
-    argv = [sys.executable, "-B", "-m", "vibeflow", "run", "--config", str(root / "workflow.jsonc"),
+    argv = [sys.executable, "-B", "-m", "vibeflow", "run", "--config", str(config),
             "--workspace", str(root.parent / "vibeflow_config.jsonc"), "--run-root", str(work / "runs"),
             "--run-id", case_id, "--status-interval", ".03", "--status-file", str(status)]
     if case_id == "startup_failure":

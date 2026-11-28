@@ -34,11 +34,13 @@
         "description": "Runs use_scaled."
       },
       {
-        "offset": 5,
         "id": "finalize",
         "definition_id": "semantic.finalize",
         "display_name": "Finalize",
-        "description": "Runs finalize."
+        "description": "Runs finalize.",
+        "config": {
+          "offset": 5
+        }
       },
       {
         "id": "end",

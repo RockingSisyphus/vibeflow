@@ -6,12 +6,11 @@ def _value(inputs, data_type: str):
     return inputs[data_type]["value"]
 
 
-@node(**{'node_type': 'vibeflow.node', 'rulesets': ['vibeflow.process'],
+@node(**{'node_type': 'vibeflow.type.terminal',
  'id': 'minimal.start',
  'display_name': 'Workflow start',
  'description': 'Marks the structural start of the minimal workflow.',
  'version': '0.15.0',
- 'flow_kind': 'terminal',
  'contract': {'requires': [],
               'provides': [],
               'params_schema': {},
@@ -26,12 +25,11 @@ class StartNode:
         return {}
 
 
-@node(**{'node_type': 'vibeflow.node', 'rulesets': ['vibeflow.io'],
+@node(**{'node_type': 'vibeflow.type.io',
  'id': 'minimal.input_boundary',
  'display_name': 'Input boundary',
  'description': "Adapts the public request into the workflow's internal payload.",
  'version': '0.15.0',
- 'flow_kind': 'io',
  'contract': {'requires': [{'type': 'payload.request',
                             'cardinality': 'exactly_one',
                             'display_name': 'Public request'}],
@@ -51,12 +49,11 @@ class InputBoundaryNode:
         return {"internal_payload": _value(inputs, "payload.request")}
 
 
-@node(**{'node_type': 'vibeflow.node', 'rulesets': ['vibeflow.process'],
+@node(**{'node_type': 'vibeflow.type.process',
  'id': 'minimal.process_payload',
  'display_name': 'Process payload',
  'description': 'Contains the project-specific business transformation.',
  'version': '0.15.0',
- 'flow_kind': 'process',
  'contract': {'requires': [{'type': 'payload.internal',
                             'cardinality': 'exactly_one',
                             'display_name': 'Internal payload'}],
@@ -78,12 +75,11 @@ class ProcessPayloadNode:
         return {"processed_payload": _value(inputs, "payload.internal")}
 
 
-@node(**{'node_type': 'vibeflow.node', 'rulesets': ['vibeflow.io'],
+@node(**{'node_type': 'vibeflow.type.io',
  'id': 'minimal.output_boundary',
  'display_name': 'Output boundary',
  'description': 'Adapts the processed payload to the public response.',
  'version': '0.15.0',
- 'flow_kind': 'io',
  'contract': {'requires': [{'type': 'payload.processed',
                             'cardinality': 'exactly_one',
                             'display_name': 'Processed payload'}],
@@ -103,12 +99,11 @@ class OutputBoundaryNode:
         return {"response": _value(inputs, "payload.processed")}
 
 
-@node(**{'node_type': 'vibeflow.node', 'rulesets': ['vibeflow.process'],
+@node(**{'node_type': 'vibeflow.type.terminal',
  'id': 'minimal.end',
  'display_name': 'Workflow end',
  'description': 'Marks the structural end after the response is available.',
  'version': '0.15.0',
- 'flow_kind': 'terminal',
  'contract': {'requires': [],
               'provides': [],
               'params_schema': {},

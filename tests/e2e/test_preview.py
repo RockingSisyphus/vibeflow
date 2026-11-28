@@ -13,7 +13,10 @@ def records(work):
 
 
 def call(name,definition="fixture.work",**fields):
-    if fields.get("status")=="planned":fields.update(flow_kind="process",requires=[],provides=[])
+    if fields.get("status")=="planned":
+        fields={"requires":[],"provides":[],**fields}
+        if definition=="fixture.work":
+            fields.setdefault("node_type","vibeflow.type.process")
     return dict(id=name,definition_id=definition,display_name=name,description="Review "+name,**fields)
 
 
@@ -26,7 +29,7 @@ def definition(key,behavior,body=None):
 def test_planned_calls_in_actual_review(tmp_path,toolchain,browser_runtime,target):
     if target=="python":
         app=workspace(tmp_path,'''from vibeflow.targets.python.sdk import node
-@node(id="fixture.work",node_type="vibeflow.node",rulesets=[],contract={})
+@node(id="fixture.work",node_type="vibeflow.type.process",rulesets=[],contract={})
 class Work:
     def run_pure(self, inputs, params):
         return {}
@@ -36,11 +39,12 @@ class Work:
         work=example(tmp_path / "source","javascript/minimal",toolchain);app=work / "project"
         write(work / "project_rules.jsonc",{"rulesets":[]});write(app / "root_rules.jsonc",{"rulesets":[]})
         write(app / "nodes/work.mjs",'''import {defineNode} from "@vibeflow/plugin";
-export const work=defineNode({id:"fixture.work",node_type:"vibeflow.node",rulesets:[],contract:{},run(){return {};}});
+export const work=defineNode({id:"fixture.work",node_type:"vibeflow.type.process",rulesets:[],contract:{},run(){return {};}});
 ''')
     write(app / "vibeflow_project.jsonc",{"project_target":target,"architecture":{"documents":[{
         "workflow":"configs/planned.jsonc","document":"ARCHITECTURE.jsonc"}]}})
-    calls=[call("future",status="planned"),call("first","draft.body"),call("second","draft.body"),
+    calls=[call("future",status="planned",node_type="vibeflow.type.workflow",workflow_operations=[{"operation":"wait"}]),
+        call("first","draft.body"),call("second","draft.body"),
         call("empty","draft.empty"),call("loop","vibeflow.loop.while",requires=[],provides=[],
             loop={"body":"draft.body","max_iterations":1,"stop_after":1}),
         call("override","draft.blocking",status="planned",planned_behavior="transparent")]

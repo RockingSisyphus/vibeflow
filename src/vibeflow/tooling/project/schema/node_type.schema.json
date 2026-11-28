@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vibeflow.local/schema/node_type.schema.json",
-  "title": "VibeFlow NodeType shell",
+  "title": "VibeFlow NodeType",
   "type": "object",
   "required": [
     "kind",
@@ -20,6 +20,16 @@
     },
     "description": {
       "type": "string"
+    },
+    "flow_kind": {
+      "enum": [
+        "process",
+        "terminal",
+        "decision",
+        "workflow",
+        "global_state"
+      ],
+      "default": "process"
     },
     "rulesets": {
       "type": "array",
@@ -50,7 +60,28 @@
       "uniqueItems": true
     },
     "presentation": {
-      "$ref": "node.schema.json#/$defs/presentation"
+      "type": "object",
+      "properties": {
+        "fill": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/fill"
+        },
+        "stroke": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/stroke"
+        },
+        "text": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/text"
+        },
+        "shape": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/shape"
+        },
+        "icon": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/icon"
+        },
+        "parallel_shape": {
+          "$ref": "node.schema.json#/$defs/presentation/properties/shape"
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false

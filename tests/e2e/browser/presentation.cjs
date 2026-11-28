@@ -17,6 +17,14 @@ const [manifest,entry]=process.argv.slice(2),puppeteer=createRequire(manifest)('
   await toggle('outer_a','outer_a/inner_a');
   await toggle('outer_a/inner_a','outer_a/inner_a/left');
   assert.equal(await page.$eval('[data-call-path="outer_a/inner_a/left"] .card-outline',e=>getComputedStyle(e).fill),'rgb(214, 234, 255)');
+  const left=await page.$('[data-call-path="outer_a/inner_a/left"] > .node-card');
+  assert.match(await left.evaluate(e=>e.textContent),/规则覆盖 · 显式清空/);
+  await page.click('#fit');
+  const leftBox=await left.boundingBox();
+  await page.mouse.click(leftBox.x+leftBox.width/2,leftBox.y+leftBox.height/2);
+  await page.waitForFunction(()=>document.querySelector('#details').textContent.includes('本次调用覆盖'));
+  assert.match(await page.$eval('#details',e=>e.textContent),/类型默认vibeflow\.process/);
+  assert.match(await page.$eval('#details',e=>e.textContent),/生效规则\[\]（空列表）/);
   assert.equal(await page.$('[data-call-path="outer_b/inner_a"]'),null,'expanding one call must leave the other collapsed');
   for(const [tab,label,color] of [[2,'layout.helper','rgb(255, 230, 179)'],[3,'Layout lifecycle','rgb(217, 230, 255)']]){
    await page.click('#tabs button:nth-child('+tab+')');

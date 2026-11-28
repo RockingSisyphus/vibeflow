@@ -5,10 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec
-
-NODESET_WIDTH_WARNING = 10
-
+from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec, NodesetTypeSpec
 
 @dataclass(frozen=True)
 class NodesetDependency:
@@ -54,6 +51,28 @@ class NodesetDepthViolation:
             "calls": tuple(call.to_dict() for call in self.calls),
             "owner": self.owner,
         }
+
+
+def nodeset_call_target(node: NodeCallSpec) -> str:
+    return node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+
+
+def referenced_nodeset_keys(graph: GraphConfig) -> tuple[str, ...]:
+    return tuple(sorted({key for node in graph.nodes if (key := nodeset_call_target(node)) in graph.nodeset_types}))
+
+
+def reachable_nodeset_types(graph: GraphConfig) -> dict[str, NodesetTypeSpec]:
+    """Select from the effective definition table without rebuilding any body."""
+    definitions = graph.nodeset_types
+    pending = list(referenced_nodeset_keys(graph))
+    reachable = {}
+    while pending:
+        key = pending.pop()
+        if key in definitions and key not in reachable:
+            definition = definitions[key]
+            reachable[key] = definition
+            pending.extend(referenced_nodeset_keys(definition.graph))
+    return {key: definitions[key] for key in sorted(reachable)}
 
 
 def analyze_nodeset_dependencies(graph: GraphConfig) -> NodesetDependencyGraph:

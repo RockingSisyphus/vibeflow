@@ -30,9 +30,11 @@
       {
         "display_name": "Done Check",
         "description": "Routes to either repeat or exit.",
-        "target": 2,
         "id": "done",
-        "definition_id": "sandbox.done_check"
+        "definition_id": "sandbox.done_check",
+        "config": {
+          "target": 2
+        }
       },
       {
         "display_name": "Copy Back",

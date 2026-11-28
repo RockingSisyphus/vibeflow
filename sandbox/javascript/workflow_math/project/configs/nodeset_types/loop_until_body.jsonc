@@ -48,7 +48,9 @@
         "definition_id": "sandbox.loop_done",
         "display_name": "Check target",
         "description": "Stops once the incremented value reaches four.",
-        "target": 4
+        "config": {
+          "target": 4
+        }
       },
       {
         "id": "end",

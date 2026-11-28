@@ -5,16 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from vibeflow.core.constants import FlowKind
 from vibeflow.core.contracts import DataProvider, DataRequirement
 from vibeflow.core.flow import GraphConfig
 
 if TYPE_CHECKING:
     from vibeflow.core.compiler import CompiledGraph
-    from vibeflow.core.mainline import MainlineFinding
+    from vibeflow.core.findings import HealthFinding
 
 
 COMPLETIONS = frozenset({"immediate", "suspend"})
-SCHEDULES = frozenset({"inline"})
 EXECUTORS = frozenset({"current", "event_loop", "thread"})
 
 
@@ -23,12 +23,11 @@ class ImplementationFact:
     """Static, target-supplied facts about one node implementation."""
 
     definition_id: str
-    flow_kind: str = ""
+    flow_kind: FlowKind | None = None
     effect_scope: str = ""
     requires: tuple[DataRequirement, ...] = ()
     provides: tuple[DataProvider, ...] = ()
     completion: str = "immediate"
-    schedule: str = "inline"
     executor: str = "current"
     source_kind: str = ""
     source_ref: str = ""
@@ -37,10 +36,8 @@ class ImplementationFact:
     def __post_init__(self) -> None:
         text_fields = (
             self.definition_id,
-            self.flow_kind,
             self.effect_scope,
             self.completion,
-            self.schedule,
             self.executor,
             self.source_kind,
             self.source_ref,
@@ -48,6 +45,8 @@ class ImplementationFact:
         )
         if not all(isinstance(value, str) for value in text_fields):
             raise ValueError("implementation facts must contain only strings")
+        if self.flow_kind is not None and not isinstance(self.flow_kind, FlowKind):
+            raise ValueError("implementation flow_kind must be a FlowKind")
         requires = tuple(self.requires)
         provides = tuple(self.provides)
         if not all(isinstance(item, DataRequirement) for item in requires):
@@ -66,10 +65,6 @@ class ImplementationFact:
             raise ValueError(
                 f"implementation completion must be one of {sorted(COMPLETIONS)}"
             )
-        if self.schedule not in SCHEDULES:
-            raise ValueError(
-                f"implementation schedule must be one of {sorted(SCHEDULES)}"
-            )
         if self.executor not in EXECUTORS:
             raise ValueError(
                 f"implementation executor must be one of {sorted(EXECUTORS)}"
@@ -78,13 +73,12 @@ class ImplementationFact:
     def to_dict(self) -> dict[str, object]:
         return {
             "definition_id": self.definition_id,
-            "flow_kind": self.flow_kind,
+            "flow_kind": self.flow_kind.value if self.flow_kind is not None else None,
             "effect_scope": self.effect_scope,
 
             "requires": [item.to_dict() for item in self.requires],
             "provides": [item.to_dict() for item in self.provides],
             "completion": self.completion,
-            "schedule": self.schedule,
             "executor": self.executor,
             "source_kind": self.source_kind,
             "source_ref": self.source_ref,
@@ -177,6 +171,7 @@ class CoreCompileRequest:
     target_features: TargetFeatureSet = field(default_factory=TargetFeatureSet)
     known_nodeset_types: frozenset[str] = field(default_factory=frozenset)
     owner: str = "pipeline"
+    declaration_only: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.graph, GraphConfig):
@@ -198,7 +193,7 @@ class CoreCompileRequest:
 class CoreCompilation:
     workflow: ValidatedWorkflow
     compiled_graph: "CompiledGraph"
-    findings: tuple["MainlineFinding", ...] = ()
+    findings: tuple["HealthFinding", ...] = ()
 
     @property
     def graph(self) -> "CompiledGraph":
@@ -208,7 +203,6 @@ class CoreCompilation:
 __all__ = [
     "COMPLETIONS",
     "EXECUTORS",
-    "SCHEDULES",
     "CoreCompilation",
     "CoreCompileRequest",
     "ImplementationFact",

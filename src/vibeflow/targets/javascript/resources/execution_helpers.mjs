@@ -1,3 +1,25 @@
+// Lifecycle steps yield only at places where the async execution waits.
+function runLifecycleSync(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next(step.value);
+  return step.value;
+}
+
+async function runLifecycleAsync(steps) {
+  let step = steps.next();
+  while (!step.done) {
+    let result;
+    try {
+      result = await step.value;
+    } catch (error) {
+      step = steps.throw(error);
+      continue;
+    }
+    step = steps.next(result);
+  }
+  return step.value;
+}
+
 // Each actual Node invocation owns SDK operations, including Promise.race losers.
 // This is an execution record, not a public task group or a data value.
 class NodeExecution {
@@ -17,15 +39,20 @@ class NodeExecution {
     promise.then(()=>this.operations.delete(promise),()=>this.operations.delete(promise));
     return promise;
   }
-  exitSync() {
+  stop() {
     this.stopping = true;
     this.controller.abort("Node exiting");
+  }
+  deactivate() {
     this.active = false;
     this.parentSignal.removeEventListener("abort", this.abort);
   }
+  exitSync() {
+    this.stop();
+    this.deactivate();
+  }
   async exit() {
-    this.stopping = true;
-    this.controller.abort("Node exiting");
+    this.stop();
     const failures = [];
     try {
       while (this.operations.size) {
@@ -36,8 +63,7 @@ class NodeExecution {
         }
       }
     } finally {
-      this.active = false;
-      this.parentSignal.removeEventListener("abort",this.abort);
+      this.deactivate();
       this.operations.clear();
     }
     if (failures.length) {

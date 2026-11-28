@@ -14,8 +14,8 @@ from tests.e2e.support import cli
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = '''import {definePlugin, defineNode, defineDataSchema} from "@vibeflow/plugin";
-export const start = defineNode({node_type:"vibeflow.node",id: "monitor.start", flow_kind: "terminal", contract: {}, rulesets: ["vibeflow.io"], run() {return {};}});
-export const calculate = defineNode({node_type:"vibeflow.node",id: "monitor.calculate", rulesets: ["vibeflow.python_io"], contract: {
+export const start = defineNode({node_type:"vibeflow.type.terminal",id: "monitor.start", contract: {}, rulesets: ["vibeflow.io"], run() {return {};}});
+export const calculate = defineNode({node_type:"vibeflow.type.process",id: "monitor.calculate", rulesets: ["vibeflow.python_io"], contract: {
   requires: [{type: "monitor.number", cardinality: "exactly_one", display_name: "Input value"}],
   provides: [{key: "result", type: "monitor.result", display_name: "Result"}],
   input_semantics: {"monitor.number": ["Input number"]}, output_semantics: {result: ["Input plus one"]}
@@ -30,7 +30,7 @@ export const calculate = defineNode({node_type:"vibeflow.node",id: "monitor.calc
   if (inputs["monitor.number"].value < 0) throw new Error("sandbox JS failed");
   return {result: inputs["monitor.number"].value + 1};
 }});
-export const end = defineNode({node_type:"vibeflow.node",id: "monitor.end", flow_kind: "terminal", contract: {}, rulesets: ["vibeflow.io"], run() {return {};}});
+export const end = defineNode({node_type:"vibeflow.type.terminal",id: "monitor.end", contract: {}, rulesets: ["vibeflow.io"], run() {return {};}});
 export const input = defineDataSchema({type_key: "monitor.number", schema: {type: "number"}});
 export const output = defineDataSchema({type_key: "monitor.result", schema: {type: "number"}});
 export const plugin = definePlugin({id: "monitor.plugin", resources: [input, output]});

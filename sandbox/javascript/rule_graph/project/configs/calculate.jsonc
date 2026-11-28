@@ -31,12 +31,12 @@
     ],
     "edges": [
       {
-        "source": "start",
-        "target": "calculate"
+        "from": "start",
+        "to": "calculate"
       },
       {
-        "source": "calculate",
-        "target": "end"
+        "from": "calculate",
+        "to": "end"
       }
     ],
     "outputs": [

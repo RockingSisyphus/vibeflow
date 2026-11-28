@@ -13,6 +13,8 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
+from vibeflow.targets.shared.project_target import PROJECT_TARGET_CHOICES, PROJECT_TARGET_LABEL, PROJECT_TARGETS
+from vibeflow.tooling.application.project_targets import target_application
 from vibeflow.tooling.project.architecture_types import WorkspaceConfigError
 from vibeflow.tooling.project.diagnostic_sink import core_diagnostic_sink
 from vibeflow.tooling.project.workspace_loader import (
@@ -92,16 +94,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             actual=target or "undeclared",
         )
 
-    if target == "javascript":
-        from vibeflow.tooling.application.javascript.cli import main as target_main
-
-        return target_main(raw_args)
     if target == "mixed":
         return _dispatch_mixed_workspace(command, raw_args)
 
-    from vibeflow.tooling.application.python.cli import main as target_main
-
-    return target_main(raw_args)
+    return target_application(target, "cli").main(raw_args)
 
 
 def _observe_startup_failure(args, message):
@@ -181,10 +177,10 @@ def _command_target(command: str, args: list[str]) -> str:
                 )
             return discovered_target
     if explicit_target and command == "quality-check":
-        if explicit_target not in {"python", "javascript"}:
+        if explicit_target not in PROJECT_TARGETS:
             raise WorkspaceConfigError(
                 "WORKSPACE.PROJECT_TARGET.INVALID",
-                "--project-target must be exactly 'python' or 'javascript'",
+                f"--project-target must be exactly {PROJECT_TARGET_LABEL}",
                 {"field": "--project-target", "value": explicit_target},
             )
         return explicit_target
@@ -266,7 +262,7 @@ def _show_shared_command_help(command: str) -> int:
         parser.add_argument("--config", help="workflow JSONC path")
         parser.add_argument(
             "--project-target",
-            choices=("python", "javascript"),
+            choices=PROJECT_TARGET_CHOICES,
             help="required for a path outside a configured project root",
         )
         parser.add_argument("--json", action="store_true")

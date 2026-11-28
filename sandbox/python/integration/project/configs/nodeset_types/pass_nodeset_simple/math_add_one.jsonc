@@ -38,11 +38,13 @@
         "description": "Runs input."
       },
       {
-        "delta": 1,
         "id": "add",
         "definition_id": "sandbox.add",
         "display_name": "Add",
-        "description": "Runs add."
+        "description": "Runs add.",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "id": "end",

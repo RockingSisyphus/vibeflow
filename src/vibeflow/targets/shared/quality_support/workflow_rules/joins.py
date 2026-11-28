@@ -7,8 +7,8 @@ from vibeflow.targets.shared.quality_support.workflow_rules.branch_paths import 
 
 def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline") -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
-    schedule_edges = tuple(compiled.resolved_schedule_edges)
-    transfer_edges = tuple(compiled.resolved_transfer_edges)
+    schedule_edges = tuple(compiled.schedule_edges)
+    transfer_edges = tuple(compiled.transfer_edges)
     incoming_edges: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
     outgoing_targets: dict[str, set[str]] = {}
     transfer_incoming: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
@@ -56,7 +56,7 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
             conditional = _incoming_sources_providing_type(edges, nodes_by_name, requirement.type, conditional=True)
             if not any(left != right for left in unconditional for right in conditional):
                 continue
-            relevant = [edge for edge in edges if edge.source in {*unconditional, *conditional}]
+            relevant = [edge for edge in edges if edge.transfer and edge.source in {*unconditional, *conditional}]
             if all(left.source == right.source or paths.exclusive(left, right)
                    for left in relevant if left.when for right in relevant if not right.when):
                 continue
@@ -142,7 +142,7 @@ def _append_all_join_edge_class_findings(node, schedule_incoming, transfer_incom
 def _incoming_sources_providing_type(edges: list[object], nodes_by_name: Mapping[str, object], data_type: str, *, conditional: bool) -> list[str]:
     sources: list[str] = []
     for edge in edges:
-        if bool(edge.when) != conditional:
+        if not edge.transfer or bool(edge.when) != conditional:
             continue
         source = nodes_by_name.get(edge.source)
         if source is None:

@@ -12,14 +12,18 @@
         "definition_id": "sandbox.constant",
         "display_name": "seed",
         "description": "Executes the declared ordinary workflow node.",
-        "value": 7
+        "config": {
+          "value": 7
+        }
       },
       {
-        "delta": 5,
         "id": "add",
         "definition_id": "sandbox.add",
         "display_name": "Add",
-        "description": "Runs add."
+        "description": "Runs add.",
+        "config": {
+          "delta": 5
+        }
       },
       {
         "id": "end",

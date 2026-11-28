@@ -48,7 +48,7 @@ def test_source_policy_matrix(tmp_path, family, group):
         expected[str((app / relative).resolve())] = case
         kind = group["subject"]
         if kind == "node":
-            declarations.append(f"{symbol}=node(id='example.{symbol}',node_type='vibeflow.node',"
+            declarations.append(f"{symbol}=node(id='example.{symbol}',node_type='vibeflow.type.process',"
                 f"source={{'kind':'file','ref':{relative!r},'export':'Task'}},rulesets=['example.effects'],contract={{}})")
             nodes.append({"id":symbol,"definition_id":f"example.{symbol}", "display_name":symbol,"description":case["name"]})
         else:
@@ -63,7 +63,7 @@ def test_source_policy_matrix(tmp_path, family, group):
         if group["subject"] == "base_lib":
             entry = "\n".join(f"import base_lib.case_{index}" for index in range(len(group["cases"]))) + "\n"
         write(app / "nodes/entry.py", entry + "class Task:\n    def run_pure(self, inputs, params):\n        return {}\n")
-        declarations.append("task=node(id='example.task',node_type='vibeflow.node',rulesets=[],contract={},"
+        declarations.append("task=node(id='example.task',node_type='vibeflow.type.process',rulesets=[],contract={},"
             "source={'kind':'file','ref':'nodes/entry.py','export':'Task'})")
         nodes.append({"id":"task","definition_id":"example.task","display_name":"Task","description":"Select resources"})
     resources.append(f"plugin=Plugin(id='example',resources=[{','.join(contributed)}])")
@@ -98,7 +98,7 @@ def test_source_policy_matrix(tmp_path, family, group):
 def test_source_scope_diagnostic_and_shadowing_control(tmp_path, expression, denied):
     app = workspace(tmp_path, '''import sys
 from vibeflow.targets.python.sdk import node
-@node(id="example.task", node_type="vibeflow.node", rulesets=["vibeflow.process"], contract={})
+@node(id="example.task", node_type="vibeflow.type.process", rulesets=["vibeflow.process"], contract={})
 class Task:
     def run_pure(self, inputs, params):
         value = ''' + expression + '''

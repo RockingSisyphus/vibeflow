@@ -30,12 +30,7 @@ function createRoot(workflow, schemas, normalized) {
   return root;
 }
 
-function prepareWorkflowInvocation(
-  workflow,
-  schemas,
-  options,
-  entryMode,
-) {
+function prepareWorkflowInvocation(workflow, schemas, options) {
   let normalized;
   try {
     normalized = normalizeOptions(workflow, options);
@@ -63,148 +58,101 @@ function assertWorkflowAbi(workflow) {
   }
 }
 
-function createStaticWorkflowSync(
-  workflowMetadata,
-  schemaCatalog,
-  runtimePluginDescriptors,
-  runtimePluginFactories,
-  executeRoot,
-) {
+function recordRunFailure(root, error, {cleanup = false} = {}) {
+  if (!root.failure) {
+    root.failure = root.signal.aborted && error.code !== "VF_ABORTED"
+      ? abortFailure(root.signal, root.workflow) : error;
+    root.controller.abort(root.failure);
+  }
+  const primary = root.failure;
+  if (primary === error) return error;
+  if (error.code === "VF_ABORTED") {
+    for (const item of error.cleanupErrors || []) recordRunFailure(root, item, {cleanup: true});
+    for (const item of error.executionErrors || []) recordRunFailure(root, item);
+  } else if (!primary.cleanupErrors?.includes(error) && !primary.executionErrors?.includes(error)) {
+    const field = cleanup || primary.code === "VF_ABORTED" ? "cleanupErrors" : "executionErrors";
+    (primary[field] ||= []).push(error);
+  }
+  return error;
+}
+
+function recordExecutionFailure(root, cause, workflow = root.workflow, path = [], nodeId = "") {
+  return recordRunFailure(root, ensureErrorLocation(cause, workflow, path, nodeId));
+}
+
+function runtimeFailureDetails(failure, location = {}) {
+  return {...location, code: failure.code, message: failure.message};
+}
+
+function checkRootRun(root) {
+  throwIfAborted(root.signal, root.workflow);
+  if (root.observationFailure) throw root.observationFailure;
+}
+
+function finishRootRun(root, outputs) {
+  if (!root.failure) {
+    try { checkRootRun(root); }
+    catch (cause) { recordExecutionFailure(root, cause); }
+  }
+  const failure = root.failure;
+  if (failure) {
+    if (root.observationFailure && root.observationFailure !== failure.cause) {
+      recordRunFailure(root, ensureErrorLocation(root.observationFailure, root.workflow, []), {cleanup: true});
+    }
+    if (failure.code !== "VF_TRACE_SINK_FAILED") {
+      try { emitTrace(root, "run_failed", {code: failure.code, message: failure.message}, true); }
+      catch (cause) { recordRunFailure(root, ensureErrorLocation(cause, root.workflow, []), {cleanup: true}); }
+    }
+    throw ensureErrorLocation(failure, root.workflow, []);
+  }
+  try { emitTrace(root, "run_end", {}, true); }
+  catch (cause) { throw ensureErrorLocation(cause, root.workflow, []); }
+  return outputs;
+}
+
+function* staticWorkflowLifecycle(workflow, schemas, plugins, factories, executeRoot, hook, dispose, inputs, options) {
+  const root = prepareWorkflowInvocation(workflow, schemas, options);
+  let outputs, pluginsReady = false;
+  try {
+    try {
+      createRuntimePlugins(root, plugins, factories);
+      pluginsReady = true;
+      checkRootRun(root);
+      yield hook(root, "beforeRun", {inputKeys: Object.keys(inputs || {}).sort()});
+      checkRootRun(root);
+      outputs = (yield executeRoot(inputs, root, [])).publicOutputs;
+      checkRootRun(root);
+      yield hook(root, "afterRun", {outputKeys: Object.keys(outputs).sort()});
+      checkRootRun(root);
+    } catch (cause) {
+      recordExecutionFailure(root, cause);
+      if (pluginsReady) {
+        yield hook(root, "runFailed", runtimeFailureDetails(root.failure), true);
+      }
+    } finally {
+      yield dispose(root);
+    }
+    return finishRootRun(root, outputs);
+  } finally {
+    root.unsubscribeSignal();
+  }
+}
+
+function createStaticWorkflow(run, hook, dispose, workflowMetadata, schemaCatalog, descriptors, factories, executeRoot) {
   const workflow = deepFreeze(workflowMetadata);
-  const plugins = deepFreeze(runtimePluginDescriptors);
+  const plugins = deepFreeze(descriptors);
   assertWorkflowAbi(workflow);
   return function invokeWorkflow(inputs, options) {
-    const root = prepareWorkflowInvocation(
-      workflow,
-      schemaCatalog,
-      options,
-      "sync",
-    );
-    let failed = false;
-    let primaryFailure;
-    try {
-    root.runtimePlugins = createRuntimePluginsSync(
-      workflow,
-      plugins,
-      runtimePluginFactories,
-      root,
-    );
-
-      invokeRuntimeHookSync(root, "beforeRun", {
-        inputKeys: Object.keys(inputs || {}).sort(),
-      });
-      const result = executeRoot(inputs, root, []);
-      throwIfAborted(root.signal, workflow);
-      invokeRuntimeHookSync(root, "afterRun", {
-        outputKeys: Object.keys(result.publicOutputs || {}).sort(),
-      });
-      emitTrace(root, "run_end", {}, true);
-      return result.publicOutputs;
-    } catch (cause) {
-      failed = true;
-      const failure = cause instanceof VibeFlowWorkflowError
-        ? cause
-        : vfError("VF_INTERNAL", "generated workflow failed internally", workflow, { cause });
-      primaryFailure = failure;
-      if (failure.code !== "VF_TRACE_SINK_FAILED") {
-        try {
-          emitTrace(root, "run_failed", {
-            code: failure.code,
-            message: failure.message,
-          }, true);
-        } catch {
-          // Preserve the primary workflow failure.
-        }
-      }
-      invokeRuntimeHookSync(root, "runFailed", {
-        code: failure.code,
-        message: failure.message,
-      }, true);
-      throw ensureErrorLocation(failure, workflow, []);
-    } finally {
-      try { disposeRuntimePluginsSync(root, failed); }
-      finally {
-        if(primaryFailure && root.cleanupErrors?.length)(primaryFailure.cleanupErrors ||= []).push(...root.cleanupErrors);
-        root.unsubscribeSignal();
-      }
-    }
+    return run(staticWorkflowLifecycle(
+      workflow, schemaCatalog, plugins, factories, executeRoot, hook, dispose, inputs, options,
+    ));
   };
 }
 
-function createStaticWorkflowAsync(
-  workflowMetadata,
-  schemaCatalog,
-  runtimePluginDescriptors,
-  runtimePluginFactories,
-  executeRoot,
-) {
-  const workflow = deepFreeze(workflowMetadata);
-  const plugins = deepFreeze(runtimePluginDescriptors);
-  assertWorkflowAbi(workflow);
-  return async function invokeWorkflow(inputs, options) {
-    const root = prepareWorkflowInvocation(
-      workflow,
-      schemaCatalog,
-      options,
-      "async",
-    );
-    let result;
-    let failure = null;
-    try {
-    root.runtimePlugins = await createRuntimePluginsAsync(
-      workflow,
-      plugins,
-      runtimePluginFactories,
-      root,
-    );
+function createStaticWorkflowSync(...setup) {
+  return createStaticWorkflow(runLifecycleSync, invokeRuntimeHookSync, disposeRuntimePluginsSync, ...setup);
+}
 
-      await invokeRuntimeHookAsync(root, "beforeRun", {
-        inputKeys: Object.keys(inputs || {}).sort(),
-      });
-      result = await executeRoot(inputs, root, []);
-      throwIfAborted(root.signal, workflow);
-    } catch (cause) {
-      failure = cause instanceof VibeFlowWorkflowError
-        ? cause
-        : vfError("VF_INTERNAL", "generated workflow failed internally", workflow, { cause });
-    }
-    if (root.observationFailure && !failure) failure = root.observationFailure;
-    root.unsubscribeSignal();
-    if (failure) {
-      if (failure.code !== "VF_TRACE_SINK_FAILED") {
-        try {
-          emitTrace(root, "run_failed", {
-            code: failure.code,
-            message: failure.message,
-          }, true);
-        } catch {
-          // Cleanup is complete; preserve the primary failure.
-        }
-      }
-      await invokeRuntimeHookAsync(root, "runFailed", {
-        code: failure.code,
-        message: failure.message,
-      }, true);
-      await disposeRuntimePluginsAsync(root, true);
-      if(root.cleanupErrors?.length)(failure.cleanupErrors ||= []).push(...root.cleanupErrors);
-      throw ensureErrorLocation(failure, workflow, []);
-    }
-    try {
-      await invokeRuntimeHookAsync(root, "afterRun", {
-        outputKeys: Object.keys(result.publicOutputs || {}).sort(),
-      });
-      emitTrace(root, "run_end", {}, true);
-    } catch (cause) {
-      failure = ensureErrorLocation(cause, workflow, []);
-      await invokeRuntimeHookAsync(root, "runFailed", {
-        code: failure.code,
-        message: failure.message,
-      }, true);
-      await disposeRuntimePluginsAsync(root, true);
-      if(root.cleanupErrors?.length)(failure.cleanupErrors ||= []).push(...root.cleanupErrors);
-      throw failure;
-    }
-    await disposeRuntimePluginsAsync(root);
-    return result.publicOutputs;
-  };
+function createStaticWorkflowAsync(...setup) {
+  return createStaticWorkflow(runLifecycleAsync, invokeRuntimeHookAsync, disposeRuntimePluginsAsync, ...setup);
 }

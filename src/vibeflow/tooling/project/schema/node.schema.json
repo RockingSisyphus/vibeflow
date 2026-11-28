@@ -9,7 +9,6 @@
     "display_name",
     "description",
     "version",
-    "flow_kind",
     "contract",
     "node_type"
   ],
@@ -28,19 +27,6 @@
     "version": {
       "type": "string",
       "minLength": 1
-    },
-    "flow_kind": {
-      "enum": [
-        "terminal",
-        "process",
-        "decision",
-        "io",
-        "predefined",
-        "data_store",
-        "document",
-        "preparation",
-        "global_state"
-      ]
     },
     "author": {
       "type": [

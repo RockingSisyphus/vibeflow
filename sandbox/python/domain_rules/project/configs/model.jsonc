@@ -40,16 +40,16 @@
     ],
     "edges": [
       {
-        "source": "start",
-        "target": "model"
+        "from": "start",
+        "to": "model"
       },
       {
-        "source": "model",
-        "target": "transform"
+        "from": "model",
+        "to": "transform"
       },
       {
-        "source": "transform",
-        "target": "end"
+        "from": "transform",
+        "to": "end"
       }
     ],
     "outputs": [

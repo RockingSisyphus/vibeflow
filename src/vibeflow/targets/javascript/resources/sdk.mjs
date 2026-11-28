@@ -1,7 +1,14 @@
 import {nodeDefinition} from "./node_declarations.mjs";
 /** Pure declarations: importing a resource does not register it. */
-const ABI = "vibeflow.plugin.v5";
+const ABI = "vibeflow.plugin.v6";
 const directBindings = new WeakMap();
+export const FlowKind = Object.freeze({
+  PROCESS: "process",
+  TERMINAL: "terminal",
+  DECISION: "decision",
+  WORKFLOW: "workflow",
+  GLOBAL_STATE: "global_state",
+});
 // Source references are literal filesystem paths, including %, # and spaces.
 function resolveFileReference(ref, base) {
   const windows = /^[A-Za-z]:[\\/]/.test(base) || base.startsWith("\\\\");

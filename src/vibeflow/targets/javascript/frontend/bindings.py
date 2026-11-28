@@ -13,7 +13,7 @@ from vibeflow.block_compiler.model import (
     WorkflowPlan,
     freeze_json_object,
 )
-from vibeflow.targets.javascript.frontend.contracts import COMPLETIONS, EXECUTORS, SCHEDULES
+from vibeflow.targets.javascript.frontend.contracts import COMPLETIONS, EXECUTORS
 
 
 PLUGIN_TYPES = frozenset({"compiler", "runtime"})
@@ -174,10 +174,10 @@ class JavascriptCallBinding:
     params: Mapping[str, object] | PortableObject = field(default_factory=dict)
     base_libs: tuple[str, ...] = ()
     completion: str = "immediate"
-    schedule: str = "inline"
     executor: str = "current"
     language: str = "javascript"
     params_schema: Mapping[str, object] | PortableObject = field(default_factory=dict)
+    global_config: Mapping[str, object] | PortableObject | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "path", _binding_path(self.path))
@@ -185,11 +185,11 @@ class JavascriptCallBinding:
         if not isinstance(self.implementation, SourceRef):
             raise TypeError("implementation must be a SourceRef")
         object.__setattr__(self, "params", _portable_object(self.params, "params"))
+        if self.global_config is not None:
+            object.__setattr__(self, "global_config", _portable_object(self.global_config, "global_config"))
         object.__setattr__(self, "base_libs", _unique_text_tuple(self.base_libs, "base_libs"))
         if self.completion not in COMPLETIONS:
             raise ValueError(f"completion must be one of {sorted(COMPLETIONS)}")
-        if self.schedule not in SCHEDULES:
-            raise ValueError(f"schedule must be one of {sorted(SCHEDULES)}")
         if self.executor not in EXECUTORS:
             raise ValueError(f"executor must be one of {sorted(EXECUTORS)}")
         language = str(self.language).strip().lower()
@@ -207,9 +207,9 @@ class JavascriptCallBinding:
             "definition_id": self.definition_id,
             "implementation": self.implementation.to_dict(),
             "params": self.params.to_value(),
+            "global_config": self.global_config.to_value() if self.global_config is not None else None,
             "base_libs": list(self.base_libs),
             "completion": self.completion,
-            "schedule": self.schedule,
             "executor": self.executor,
             "language": self.language,
             "params_schema": self.params_schema.to_value(),
@@ -331,7 +331,7 @@ class JavascriptBindingPlan:
             separators=(",", ":"),
         )
 
-def build_javascript_binding_plan(plan: WorkflowPlan, *, implementations: Mapping[str, Mapping[str, object]] | None=None, base_libs_by_definition: Mapping[str, Sequence[str]] | None=None, schemas: Mapping[str, object] | None=None, base_libs: Mapping[str, object] | None=None, runtime_plugins: Sequence[JavascriptPluginBinding]=(), import_policy: Mapping[str, object] | None=None) -> JavascriptBindingPlan:
+def build_javascript_binding_plan(plan: WorkflowPlan, *, global_scopes: Mapping[tuple[str, ...], Mapping[str, object]] | None=None, implementations: Mapping[str, Mapping[str, object]] | None=None, base_libs_by_definition: Mapping[str, Sequence[str]] | None=None, schemas: Mapping[str, object] | None=None, base_libs: Mapping[str, object] | None=None, runtime_plugins: Sequence[JavascriptPluginBinding]=(), import_policy: Mapping[str, object] | None=None) -> JavascriptBindingPlan:
     """Build a JavaScript sidecar from plain, in-memory Target facts."""
 
     if not isinstance(plan, WorkflowPlan):
@@ -344,7 +344,7 @@ def build_javascript_binding_plan(plan: WorkflowPlan, *, implementations: Mappin
         for node in block.nodes:
             path = (*block.path, node.id)
             metadata = implementation_facts.get(node.definition_id, {})
-            completion = _completion(node, metadata)
+            completion = node.completion
             executor = _javascript_executor(completion)
             params_schema = _mapping_fact(metadata, "params_schema")
             schema_orders.extend(_contract_schema_orders(
@@ -356,9 +356,9 @@ def build_javascript_binding_plan(plan: WorkflowPlan, *, implementations: Mappin
                     definition_id=node.definition_id,
                     implementation=node.implementation,
                     params=node.params,
+                    global_config=None if node.is_nodeset or node.is_loop else (global_scopes or {}).get(block.path),
                     base_libs=_base_lib_ids(node.definition_id, base_lib_facts),
                     completion=completion,
-                    schedule=node.schedule,
                     executor=executor,
                     language=_implementation_language(
                         metadata, node.implementation.ref
@@ -484,11 +484,6 @@ def _schema_member_order_key(
         ensure_ascii=False,
         separators=(",", ":"),
     )
-
-
-def _completion(node: object, metadata: Mapping[str, object]) -> str:
-    value = metadata.get("completion", getattr(node, "completion", "immediate"))
-    return str(value or "immediate")
 
 
 def _javascript_executor(completion: str) -> str:

@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from vibeflow.targets.shared.quality_support.implementation import ImplementationLimits
+
+
+_IMPLEMENTATION_DEFAULTS = ImplementationLimits()
 
 
 BANNED_IMPORT_ROOTS = {
@@ -72,8 +76,8 @@ IMMUTABLE_CONSTANT_TYPES = (str, int, float, bool, type(None), tuple)
 
 @dataclass(frozen=True)
 class PurityPolicy:
-    max_source_lines: int = 500
-    max_source_bytes: int = 60000
+    max_source_lines: int = _IMPLEMENTATION_DEFAULTS.max_source_lines
+    max_source_bytes: int = _IMPLEMENTATION_DEFAULTS.max_source_bytes
     warn_source_lines: int | None = None
     warn_source_bytes: int | None = None
     allowed_import_roots: tuple[str, ...] = ()
@@ -81,12 +85,12 @@ class PurityPolicy:
     allowed_import_modules: tuple[str, ...] = ("urllib.parse", "vibeflow")
     banned_import_modules: tuple[str, ...] = ()
     configured_import_fields: frozenset[str] | None = field(default=None, compare=False, repr=False)
-    max_functions: int | None = None
-    max_branches: int | None = None
-    max_nesting_depth: int | None = None
-    max_params: int | None = None
-    max_contract_keys: int | None = None
-    warn_call_chain_length: int = 4
-    max_call_chain_length: int = 4
-    warn_dependency_chain_length: int = 4
-    max_dependency_chain_length: int = 6
+    max_functions: int | None = _IMPLEMENTATION_DEFAULTS.max_functions
+    max_branches: int | None = _IMPLEMENTATION_DEFAULTS.max_branches
+    max_nesting_depth: int | None = _IMPLEMENTATION_DEFAULTS.max_nesting_depth
+    max_params: int | None = _IMPLEMENTATION_DEFAULTS.max_params
+    max_contract_keys: int | None = _IMPLEMENTATION_DEFAULTS.max_contract_keys
+    warn_call_chain_length: int = _IMPLEMENTATION_DEFAULTS.warn_call_chain_length
+    max_call_chain_length: int = _IMPLEMENTATION_DEFAULTS.max_call_chain_length
+    warn_dependency_chain_length: int = _IMPLEMENTATION_DEFAULTS.warn_dependency_chain_length
+    max_dependency_chain_length: int = _IMPLEMENTATION_DEFAULTS.max_dependency_chain_length

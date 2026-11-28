@@ -39,16 +39,20 @@
       {
         "display_name": "Increment",
         "description": "Moves the nested retry value toward the target.",
-        "step": 2,
         "id": "increment",
-        "definition_id": "semantic.increment_until"
+        "definition_id": "semantic.increment_until",
+        "config": {
+          "step": 2
+        }
       },
       {
         "display_name": "Done Check",
         "description": "Checks whether loop.next has reached the nested retry target.",
-        "target": 7,
         "id": "done",
-        "definition_id": "semantic.loop_done_value"
+        "definition_id": "semantic.loop_done_value",
+        "config": {
+          "target": 7
+        }
       },
       {
         "display_name": "Body End",

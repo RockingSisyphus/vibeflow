@@ -3,7 +3,6 @@
     "nodes": [
       {
         "status": "planned",
-        "flow_kind": "predefined",
         "id": "a",
         "definition_id": "a",
         "display_name": "A",

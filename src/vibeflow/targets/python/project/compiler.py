@@ -80,6 +80,8 @@ class GraphCompiler:
         owner: str = "pipeline",
         call_path: tuple[str, ...] = (),
         implementation_facts: ImplementationFacts | None = None,
+        compilations=None,
+        declaration_only: bool = False,
     ) -> CoreCompilation:
         """Compile and retain advisory Core findings for health/report callers."""
 
@@ -94,26 +96,30 @@ class GraphCompiler:
             implementation_facts = _adapt_implementation_facts(graph, source=type_source, nodeset_types=nodeset_types)
         elif not isinstance(implementation_facts, ImplementationFacts):
             raise GraphCompileError("implementation_facts must be an ImplementationFacts snapshot")
-        compilation = compile_core(
-            CoreCompileRequest(
-                graph=graph,
-                implementation_facts=implementation_facts,
-                target_features=TargetFeatureSet(
-                    target="python",
-                    features=frozenset(
-                        {
-                            TARGET_FEATURE_EXECUTION_LOCKS,
-                            TARGET_FEATURE_GLOBAL_STATE,
-                        }
-                    ),
+        request = CoreCompileRequest(
+            graph=graph,
+            implementation_facts=implementation_facts,
+            target_features=TargetFeatureSet(
+                target="python",
+                features=frozenset(
+                    {
+                        TARGET_FEATURE_EXECUTION_LOCKS,
+                        TARGET_FEATURE_GLOBAL_STATE,
+                    }
                 ),
-                known_nodeset_types=frozenset(nodeset_types),
-                owner=owner,
             ),
+            known_nodeset_types=frozenset(nodeset_types),
+            owner=owner,
+            declaration_only=declaration_only,
         )
+        from vibeflow.targets.python.project.check_session import current_python_check
+        session = current_python_check(registry) if registry is not None else None
+        if compilations is None:
+            compilations = session.core_compilations if session is not None else None
+        compilation = compilations.compile(request) if compilations is not None else compile_core(request)
         call_scopes = getattr(registry, "call_effect_scopes", {})
         if call_scopes:
-            compilation = replace(compilation, compiled_graph=replace(compilation.compiled_graph, effect_scopes={
+            compilation = replace(compilation, compiled_graph=compilation.compiled_graph.with_effect_scopes({
                 **compilation.compiled_graph.effect_scopes, **{node.id:call_scopes[(*call_path, node.id)]
                     for node in graph.nodes if (*call_path, node.id) in call_scopes}}))
         _call_compiler_plugins(
@@ -122,11 +128,8 @@ class GraphCompiler:
             graph,
             compilation.compiled_graph,
         )
-        if registry is not None and plugin_registry is not None:
-            from vibeflow.targets.python.project.check_session import current_python_check
-            session = current_python_check(registry)
-            if session is not None:
-                session.remember_compiler_stage(graph, compilation)
+        if session is not None and plugin_registry is not None:
+            session.remember_compiler_stage(graph, compilation)
         return compilation
 
     def prepare_implementation_facts(self, graph: GraphConfig, *, registry=None, catalog=None) -> ImplementationFacts:
@@ -156,7 +159,7 @@ class GraphCompiler:
             if node.status != STATUS_PLANNED and fact is not None:
                 scopes[node.id] = getattr(registry, "call_effect_scopes", {}).get((*call_path, node.id), fact.effect_scope or "unconstrained")
         return replace(compilation, workflow=replace(compilation.workflow, implementation_facts=facts),
-                       compiled_graph=replace(compiled, effect_scopes=scopes))
+                       compiled_graph=compiled.with_effect_scopes(scopes))
 
 
 def _adapt_implementation_facts(
@@ -167,6 +170,18 @@ def _adapt_implementation_facts(
 ) -> ImplementationFacts:
     if source is None:
         return ImplementationFacts()
+    relevant = _implementation_ids(graph, nodeset_types)
+    facts: list[ImplementationFact] = []
+    for type_key in sorted(relevant):
+        try:
+            registered = source.descriptor(type_key) if callable(getattr(source, "descriptor", None)) else _require_registered_type(source, type_key)
+        except Exception:
+            continue
+        facts.append(_implementation_fact(type_key, registered, effect_scope=source.effect_scope(type_key) if callable(getattr(source, "effect_scope", None)) else "unconstrained", entry_mode=graph.entry_mode))
+    return ImplementationFacts(tuple(facts), strict=True)
+
+
+def _implementation_ids(graph: GraphConfig, nodeset_types) -> set[str]:
     nodeset_types = set(nodeset_types)
     nodeset_types.update(graph.nodeset_types)
     relevant: set[str] = set()
@@ -189,18 +204,11 @@ def _adapt_implementation_facts(
             collect(nodeset.graph)
 
     collect(graph)
-    facts: list[ImplementationFact] = []
-    for type_key in sorted(relevant):
-        try:
-            registered = source.descriptor(type_key) if callable(getattr(source, "descriptor", None)) else _require_registered_type(source, type_key)
-        except Exception:
-            continue
-        facts.append(_implementation_fact(type_key, registered, effect_scope=source.effect_scope(type_key) if callable(getattr(source, "effect_scope", None)) else "unconstrained", entry_mode=graph.entry_mode))
-    return ImplementationFacts(tuple(facts), strict=True)
+    return relevant
 
 
 def _implementation_fact(type_key: str, registered: Any, *, effect_scope: str = "unconstrained", entry_mode: str = "sync") -> ImplementationFact:
-    flow_kind = _text_attribute(registered, "flow_kind")
+    flow_kind = registered.flow_kind
     contract = getattr(registered, "contract", None)
     completion = _text_attribute(registered, "completion")
     source_kind = ""

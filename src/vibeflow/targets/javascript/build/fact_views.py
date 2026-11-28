@@ -31,7 +31,7 @@ def closure_import_policy(policy: Mapping[str, Any], catalogs: Any, sources: lis
                     continue
                 owner = {"path":path, "kind":kind, "id":resource_id, "role":role,
                          "export":(locator.export or ("run" if kind == "node" else "")) if role == "entry" else "",
-                         "completion":implementation.completion, "flowKind":getattr(descriptor,"flow_kind","")}
+                         "completion":implementation.completion}
                 if owner_key(owner) not in known:
                     origin = catalogs.origins.get(({"node":"nodes","base_lib":"base_libs","plugin":"plugins"}.get(kind, kind), resource_id))
                     if origin is not None:

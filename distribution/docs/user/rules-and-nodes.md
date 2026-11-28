@@ -1,6 +1,22 @@
 # Rule、Ruleset 与业务 Node
 
-NodeType 提供默认局部规则，业务 Node 与调用点可以分别选择适合自身的规则。Rule 定义检查逻辑，Ruleset 将检查组织成可复用的规则图。
+NodeType 将 Core 角色、默认局部规则和流程图外观放在同一份声明里。业务 Node 选择 `node_type`，然后声明自己的契约和实现。业务 Node 与调用点都可以显式替换局部规则。Rule 定义检查逻辑，Ruleset 将检查组织成可复用的规则图。
+
+## 内置 NodeType
+
+| `node_type` | Core 角色 | 默认局部 Ruleset |
+| --- | --- | --- |
+| `vibeflow.type.process`、`vibeflow.type.preparation` | Process | `vibeflow.process` |
+| `vibeflow.type.io` | Process | `vibeflow.io` |
+| `vibeflow.type.host_io` | Process | `vibeflow.python_io` |
+| `vibeflow.type.document` | Process | `vibeflow.document` |
+| `vibeflow.type.data_store` | Process | `vibeflow.data_store` |
+| `vibeflow.type.terminal` | Terminal | `vibeflow.process` |
+| `vibeflow.type.decision` | Decision | `vibeflow.process` |
+| `vibeflow.type.workflow` | Workflow | `vibeflow.process` |
+| `vibeflow.type.global_state` | Global State | `vibeflow.global_state` |
+
+NodeType 的 `presentation` 可以指定形状、颜色和图标，也可以用 `parallel_shape` 指定有多路分发或多前驱 `all` 汇合时的形状。流程图会显示类型，本次局部规则有显式覆盖时会标在卡片上。
 
 ## 规则如何选择
 

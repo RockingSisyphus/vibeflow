@@ -37,10 +37,8 @@ def workflow_resource_facts(workspace, path, prepared):
     raw = document.get("base_lib", {})
     selections = tuple({"id": item} if isinstance(item, str) else dict(item)
                        for item in raw.get("modules", ())) if raw else ()
-    from vibeflow.core.rules.planning import graph_rule_subjects
-    nodes = {node.definition_id for subject in graph_rule_subjects(prepared.graph) for node in subject.graph.nodes
-             if node.status != "planned"}
-    entries = [("node", item.id) for item in catalogs.nodes if item.id in nodes]
+    entries = [("node", item.id) for item in catalogs.nodes
+               if "implemented" in prepared.node_references.get(item.id, ())]
     entries.extend(("plugin", item.id) for item in catalogs.plugins)
     entries.extend(("plugin_declaration", item["id"]) for item in prepared.records if item.get("loaded"))
     return {"workflow": workflow_identity(workspace, path), "path": str(path), "root_id": root.id,

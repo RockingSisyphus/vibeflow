@@ -5,12 +5,14 @@ local graph overrides use the same precedence as every other review Rule.
 """
 
 from dataclasses import asdict, fields
+from inspect import unwrap
 
 from vibeflow.core.findings import HealthFinding
 from vibeflow.targets.shared.quality_support.models import (
     SourceQualityFacts, QualityPolicy, QualityStructureConventions,
     QualityStructureLimits, QualityThresholds,
 )
+from vibeflow.core.rules import RuleCall, RuleDescriptor, RuleRelation, RulesetDescriptor
 from vibeflow.core.rules.models import RuleRecord, RuleResult, plain
 
 
@@ -151,4 +153,48 @@ def _schema(defaults):
     return {name: {"type": kind(value)} for name, value in defaults.items()}
 
 
-__all__ = ["source_quality_defaults"]
+def source_quality_resources(policy: QualityPolicy | None = None):
+    defaults = source_quality_rule_defaults(policy)
+    return (
+        RuleDescriptor("vibeflow.quality.files", params_schema=_schema(defaults["vibeflow.quality.files"]), params_defaults=defaults["vibeflow.quality.files"]),
+        RuleDescriptor("vibeflow.quality.dependencies", params_schema=_schema(defaults["vibeflow.quality.dependencies"]), params_defaults=defaults["vibeflow.quality.dependencies"],
+                       outputs={"graph": "vibeflow.module_graph.v1", "import_sites": "vibeflow.import_sites.v1", "chain": "vibeflow.module_chain.v1"}),
+        RuleDescriptor("vibeflow.quality.structure", params_schema=_schema(defaults["vibeflow.quality.structure"]), params_defaults=defaults["vibeflow.quality.structure"],
+                       inputs={"graph": "vibeflow.module_graph.v1", "import_sites": "vibeflow.import_sites.v1"},
+                       outputs={"directories": "vibeflow.directories.v1", "clusters": "vibeflow.clusters.v1", "summary": "vibeflow.structure_summary.v1"}),
+        RuleDescriptor("vibeflow.quality.duplicates"),
+    )
+
+
+def bound_source_quality_defaults(handlers, policy: QualityPolicy | None = None, *, rules, origins):
+    """Configure only bindings that actually execute the standard project checks."""
+    from vibeflow.targets.shared.rule_support.plugin import configured_rule_defaults
+    defaults = source_quality_rule_defaults(policy)
+    checks = tuple((check, defaults[resource_id])
+                   for resource_id, check in source_quality_handlers().items())
+    result = {}
+    for resource_id, handler in handlers.items():
+        check = unwrap(handler) if handler is not None else None
+        for native, parameters in checks:
+            if check is native and resource_id in rules:
+                configured = configured_rule_defaults(rules[resource_id], parameters,
+                    origins.get(("rules", resource_id)), factory=source_quality_resources)
+                if configured:
+                    result[resource_id] = configured
+                break
+    return result
+
+
+def source_quality_rule_defaults(policy=None):
+    return {"vibeflow.quality." + name: params for name, params in source_quality_defaults(policy).items()}
+
+
+def source_quality_handlers():
+    return {"vibeflow.quality.files": _files, "vibeflow.quality.dependencies": _dependencies,
+            "vibeflow.quality.structure": _structure, "vibeflow.quality.duplicates": _duplicates}
+
+
+def source_quality_ruleset():
+    return RulesetDescriptor("vibeflow.quality.source",
+        tuple(RuleCall(name, "vibeflow.quality." + name) for name in ("files", "dependencies", "structure", "duplicates")),
+        (RuleRelation("structure", "dependencies", "requires", bindings={"graph": "graph", "import_sites": "import_sites"}),))

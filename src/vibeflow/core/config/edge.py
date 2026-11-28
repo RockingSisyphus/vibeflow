@@ -1,85 +1,59 @@
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
 
 from vibeflow.core.flow import EdgeSpec, GraphConfigError
 
 
-def parse_edge(item: Any, *, index: int) -> EdgeSpec:
-    if isinstance(item, (list, tuple)) and len(item) == 2:
-        return EdgeSpec(
-            source=str(item[0]).strip(),
-            target=str(item[1]).strip(),
-        )
-    if not isinstance(item, Mapping):
-        raise GraphConfigError(
-            f"pipeline.edges[{index}] must be [from, to] or object"
-        )
-    source = str(item.get("from", item.get("source", ""))).strip()
-    target = str(item.get("to", item.get("target", ""))).strip()
-    if not source or not target:
-        raise GraphConfigError(f"pipeline.edges[{index}] requires from/to")
-    for field in ("max_executions", "max", "loop"):
-        if field in item:
-            raise GraphConfigError(
-                f"pipeline.edges[{index}].{field} is removed; "
-                "use when/max_steps"
-            )
-    when = str(item.get("when", "")).strip()
-    if when:
-        _validate_when_expression(
-            when,
-            field=f"pipeline.edges[{index}].when",
-        )
-    schedule = _edge_role(item, "schedule", index=index)
-    transfer = _edge_role(item, "transfer", index=index)
-    if schedule is False and transfer is False:
-        raise GraphConfigError(
-            f"pipeline.edges[{index}] must schedule, transfer, or both"
-        )
-    return EdgeSpec(
-        source=source,
-        target=target,
-        when=when,
-        schedule=schedule,
-        transfer=transfer,
-    )
+def edge_shape_issues(value, prefix):
+    """Share the authoring contract between the diagnostic and parsing entry points."""
+    def issue(code, field, message):
+        path = f"{prefix}.{field}" if field else prefix
+        return code, path, f"{path} {message}"
 
-
-def _edge_role(
-    item: Mapping[str, Any],
-    role: str,
-    *,
-    index: int,
-) -> bool | None:
-    value = item.get(role)
-    if role in item and not isinstance(value, bool):
-        raise GraphConfigError(
-            f"pipeline.edges[{index}].{role} must be a boolean"
-        )
-    return value if isinstance(value, bool) else None
-
-
-def _validate_when_expression(value: str, *, field: str) -> None:
-    operators = [operator for operator in ("==", "!=") if operator in value]
-    if len(operators) != 1:
-        raise GraphConfigError(f"{field} must use == or !=")
-    left, right = (
-        part.strip() for part in value.split(operators[0], 1)
-    )
-    if not left or not right:
-        raise GraphConfigError(f"{field} must compare a key to a literal")
-    if right in {"true", "false"}:
+    if isinstance(value, (list, tuple)):
+        if len(value) != 2 or not all(isinstance(item, str) and item.strip() for item in value):
+            yield issue("CONFIG.SCHEMA.EDGE_PAIR", "", "must be [from, to] with non-empty strings")
         return
-    if (
-        len(right) >= 2
-        and right[0] == right[-1]
-        and right[0] in {"'", '"'}
-    ):
+    if not isinstance(value, Mapping):
+        yield issue("CONFIG.SCHEMA.EDGE_OBJECT", "", "must be [from, to] or an object")
         return
-    raise GraphConfigError(
-        f"{field} literal must be true, false, or quoted string"
-    )
+    deprecated = {
+        "source": ("CONFIG.SCHEMA.EDGE_ENDPOINT_REMOVED", "use from"),
+        "target": ("CONFIG.SCHEMA.EDGE_ENDPOINT_REMOVED", "use to"),
+        "max": ("CONFIG.LOOP_LIMITS.REMOVED", "use pipeline.max_steps"),
+        "max_executions": ("CONFIG.LOOP_LIMITS.REMOVED", "use pipeline.max_steps"),
+        "loop": ("CONFIG.LOOPS.REMOVED", "use vibeflow.loop.while nodes"),
+    }
+    for field in sorted(set(value).intersection(deprecated)):
+        code, replacement = deprecated[field]
+        yield issue(code, field, f"is removed; {replacement}")
+    for field, alias in (("from", "source"), ("to", "target")):
+        endpoint = value.get(field)
+        if alias not in value and not (isinstance(endpoint, str) and endpoint.strip()):
+            yield issue(f"CONFIG.SCHEMA.EDGE_{field.upper()}", field, "must be a non-empty string")
+    for field, expected in (("when", str), ("schedule", bool), ("transfer", bool)):
+        if field in value and not isinstance(value[field], expected):
+            description = "a string" if expected is str else "a boolean"
+            yield issue(f"CONFIG.SCHEMA.EDGE_{field.upper()}", field, f"must be {description}")
+    if value.get("schedule") is False and value.get("transfer") is False:
+        yield issue("CONFIG.SCHEMA.EDGE_ROLES", "", "must schedule, transfer, or both")
+    fields = {"from", "to", "when", "schedule", "transfer", *deprecated}
+    for field in sorted(set(value) - fields):
+        yield issue("CONFIG.SCHEMA.EDGE_FIELD", field, "is not an edge field")
 
 
-__all__ = ["parse_edge"]
+def parse_edge(item, *, index: int) -> EdgeSpec:
+    prefix = f"pipeline.edges[{index}]"
+    for code, _, message in edge_shape_issues(item, prefix):
+        raise GraphConfigError(message, code)
+    if isinstance(item, (list, tuple)):
+        return EdgeSpec(item[0].strip(), item[1].strip())
+    try:
+        return EdgeSpec(item["from"].strip(), item["to"].strip(), when=item.get("when", ""),
+            schedule=item.get("schedule"), transfer=item.get("transfer"))
+    except ValueError as error:
+        raise GraphConfigError(f"{prefix}.when {error}", "CONFIG.SCHEMA.EDGE_WHEN") from error
+
+
+__all__ = ["edge_shape_issues", "parse_edge"]

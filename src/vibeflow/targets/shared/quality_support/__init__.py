@@ -2,7 +2,6 @@
 
 from vibeflow.core.findings import Finding
 from vibeflow.targets.shared.quality_support.evaluator import evaluate_source_quality
-from vibeflow.targets.shared.quality_support.nodeset_types import nodeset_quality_findings
 from vibeflow.targets.shared.quality_support.models import (
     DirectoryQuality,
     FileQuality,
@@ -51,7 +50,6 @@ __all__ = [
     "append_join_policy_health",
     "duplicate_logic_findings",
     "evaluate_source_quality",
-    "nodeset_quality_findings",
     "schema_finding",
     "validate_workflow_quality",
 ]

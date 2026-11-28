@@ -6,6 +6,8 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
+当前源码使用 Workflow ABI v16、Plugin ABI v6、Python AOT v11、Rule ABI v5 和预览快照 v7。新版加载器需要重新构建旧格式产物。NodeType、调用参数和编译边的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。以下 1.5.6 记录对应已分发的旧格式。
+
 ## 1.5.6 本地构建
 
 JS AOT 的 `all` 汇合执行时消费本轮的入边信号。JavaScript 工具链统一使用 TypeScript 7 原生分析入口。现有 AOT 目录通过 `--replace` 重建时，在原子替换前完成一次完整核验。

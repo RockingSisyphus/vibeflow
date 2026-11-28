@@ -1,11 +1,13 @@
 from __future__ import annotations
 from vibeflow.tooling.presentation.mermaid.style import mermaid_style, mermaid_shape
+from vibeflow.tooling.presentation.mermaid.edges import edge_contract_label, mermaid_edge_style
+from vibeflow.tooling.architecture.graph_facts import execution_lock_label
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
-from vibeflow.core.constants import FLOW_KIND_DOCUMENT
+from vibeflow.core.rules.selection import resolve_node_selection
 from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec, NodesetTypeSpec, STATUS_PLANNED
 from vibeflow.core.planned import effective_planned_behavior, planned_behavior_label
 from vibeflow.tooling.presentation.mermaid.style import MERMAID_MAIN_CLASS_ORDER, mermaid_class_def_lines
@@ -32,7 +34,7 @@ def render_mermaid(
     text = _graph_mermaid(
         result,
         graph,
-        result.compiled,
+        result.architecture["workflow"],
         direction="TD",
         show_contract=show_contract,
         show_semantics=show_semantics,
@@ -49,7 +51,7 @@ def render_mermaid(
             + _graph_mermaid(
                 result,
                 group.nodeset.graph,
-                result.compiled_nodeset_types[group.target],
+                result.architecture["nodeset_types"][group.target]["body"],
                 direction=_body_direction(group.nodeset.graph),
                 show_contract=show_contract,
                 show_semantics=show_semantics,
@@ -61,7 +63,7 @@ def render_mermaid(
 def _graph_mermaid(
     result: object,
     graph: GraphConfig,
-    compiled: object,
+    document: Mapping[str, object] | None,
     *,
     direction: str,
     show_contract: bool,
@@ -71,7 +73,11 @@ def _graph_mermaid(
         f"flowchart {direction}",
         *(f"  {line}" for line in mermaid_class_def_lines(MERMAID_MAIN_CLASS_ORDER)),
     ]
+    if document is None:
+        return "\n".join(lines) + "\n"
+    by_id = {row["id"]: row for row in document["nodes"]}
     for node in graph.nodes:
+        fact = by_id[node.id]
         descriptor = _node_descriptor(result, node)
         nodeset = _nodeset_for_node(graph, node)
         is_planned = node.status == STATUS_PLANNED or (
@@ -93,17 +99,19 @@ def _graph_mermaid(
             node.metadata.description
             or str(getattr(descriptor, "description", "") or "")
         )
-        flow_kind = compiled.flow_kinds.get(node.id, node.flow_kind)
-        node_class = _node_class(node, nodeset=nodeset, flow_kind=flow_kind, is_external=is_external)
-        presentation = _node_presentation_fact(result, graph, node) or resolve_presentation(descriptor, flow_kind=flow_kind,
-            native_class="externalDependency" if descriptor is not None and bool(getattr(descriptor, "external", False)) and nodeset is None else "loopNode" if node.definition_id in LOOP_DEFINITION_IDS else "nodesetNode" if nodeset is not None else "documentNode" if flow_kind == FLOW_KIND_DOCUMENT else "defaultNode",
-            status_class=node_class if node_class == "plannedNode" else "", call_style=node.style, node=node, compiled=compiled)
+        flow_kind = fact["flow_kind"]
+        node_class = _node_class(node, nodeset=nodeset, is_external=is_external)
+        style = fact["presentation"]
+        presentation = EffectivePresentation(style["values"], style["sources"], style["modifiers"].get("planned", False))
         label = [display_name, "", f"id: {node.id}", f"definition_id: {node.definition_id}"]
         if presentation.values.get("icon"):
             label[0] = f"{presentation.values['icon']} {label[0]}"
-        if descriptor is not None:
-            selection = node.rulesets if node.rulesets is not None else descriptor.rulesets
-            label.append(f"rulesets: {', '.join(str(getattr(ref, 'rule_id', ref)) for ref in selection) or 'unconstrained'}")
+        if (descriptor is not None or node.resolved_type is not None) and nodeset is None:
+            choice = resolve_node_selection(descriptor, node)
+            selection = choice.references
+            label.append(f'node_type: {fact["node_type"]}')
+            selections = ', '.join(str(getattr(ref, 'rule_id', ref)) for ref in selection)
+            label.append(f"rulesets: {selections or '[]'} ({choice.origin_kind}: {choice.origin})")
             if getattr(descriptor, "tags", ()):
                 label.append(f"tags: {', '.join(descriptor.tags)}")
         if node.definition_id in LOOP_DEFINITION_IDS:
@@ -126,9 +134,9 @@ def _graph_mermaid(
         if show_semantics:
             label.extend(
                 (
-                    f"flow_kind: {flow_kind or 'process'}",
-                    f"effect_scope: {'unavailable' if is_planned else _effect_scope(compiled, node.id, flow_kind)}",
-                    f"execution_lock: {_lock_text(graph, node) or 'none'}",
+                    *((f"flow_kind: {flow_kind}",) if flow_kind is not None else ()),
+                    f'effect_scope: {fact["effect_scope"]}',
+                    f'execution_lock: {execution_lock_label(fact["effective_execution_lock"]) or "none"}',
                 )
             )
             if is_external:
@@ -139,47 +147,25 @@ def _graph_mermaid(
         lines.append(f'  {node_id}@{{ shape: {shape}, label: "{escaped}" }}')
         lines.append(
             f"  class {node_id} "
-            f"{_node_class(node, nodeset=nodeset, flow_kind=flow_kind, is_external=is_external)};"
+            f"{_node_class(node, nodeset=nodeset, is_external=is_external)};"
         )
         if is_external:
             lines.append(f"  class {node_id} externalBoundary;")
         custom_style = mermaid_style(presentation)
         if custom_style:
             lines.append(f"  style {node_id} {custom_style};")
-    for index, edge in enumerate(compiled.effective_edges):
-        edge_labels: list[str] = []
-        if edge.when:
-            edge_labels.append(edge.when)
+    for index, edge in enumerate(document["edges"]):
+        labels = [edge["when"]] if edge["when"] else []
         if show_contract:
-            contract = _edge_contract_text(graph, edge)
+            contract = edge_contract_label(edge, connector=" to ")
             if contract:
-                edge_labels.append(contract)
-        label = (
-            f'|"{_escape_label(" / ".join(edge_labels))}"|'
-            if edge_labels
-            else ""
-        )
-        lines.append(f"  {_safe_id(edge.source)} -->{label} {_safe_id(edge.target)}")
-        if edge in compiled.data_bypass_edges:
-            lines.append(f"  linkStyle {index} stroke-dasharray:6 4,stroke-width:2px;")
-        elif edge in compiled.mainline_edges:
-            lines.append(f"  linkStyle {index} stroke-width:4px;")
+                labels.append(contract)
+        label = f'|"{_escape_label(" / ".join(labels))}"|' if labels else ""
+        source_id, target_id = _safe_id(edge["from"]), _safe_id(edge["to"])
+        lines.append(f"  {source_id} -->{label} {target_id}")
+        if style := mermaid_edge_style(edge):
+            lines.append(f"  linkStyle {index} {style};")
     return "\n".join(lines) + "\n"
-
-
-def _node_presentation_fact(result, graph, node):
-    """Render the same checked presentation that the Architecture records."""
-    architecture = getattr(result, "architecture", None) or {}
-    document = architecture.get("workflow", {}) if graph is result.graph else next((
-        architecture.get("nodeset_types", {}).get(definition.type_key, {}).get("body") or {}
-        for definition in result.graph.nodeset_types.values() if definition.graph is graph), {})
-    for record in document.get("nodes", ()):
-        if record.get("id") == node.id and record.get("definition_id") == node.definition_id:
-            presentation = record.get("presentation", {})
-            values = presentation.get("values", {})
-            if "shape" in values:
-                return EffectivePresentation(values, presentation.get("sources", {}), presentation.get("modifiers", {}).get("planned", False))
-    return None
 
 
 def _node_descriptor(result: object, node: NodeCallSpec) -> object | None:
@@ -206,7 +192,6 @@ def _node_class(
     node: NodeCallSpec,
     *,
     nodeset: NodesetTypeSpec | None,
-    flow_kind: str,
     is_external: bool,
 ) -> str:
     if node.status == STATUS_PLANNED or (
@@ -219,8 +204,6 @@ def _node_class(
         return "loopNode"
     if nodeset is not None:
         return "nodesetNode"
-    if flow_kind == FLOW_KIND_DOCUMENT:
-        return "documentNode"
     return "defaultNode"
 
 
@@ -325,37 +308,6 @@ def _mapping_records(value: object) -> tuple[Mapping[str, object], ...]:
     )
 
 
-def _edge_contract_text(graph: GraphConfig, edge: object, *, max_items: int = 2) -> str:
-    nodes = {node.id: node for node in graph.nodes}
-    source = nodes.get(str(getattr(edge, "source", "")))
-    target = nodes.get(str(getattr(edge, "target", "")))
-    if source is None or target is None:
-        return ""
-    required_types = {requirement.type for requirement in target.requires}
-    items = [
-        _provider_edge_text(provider)
-        for provider in source.provides
-        if provider.type in required_types
-    ]
-    if len(items) > max_items:
-        items = [*items[:max_items], f"+{len(items) - max_items} more"]
-    return ", ".join(items)
-
-
-def _provider_edge_text(provider: object) -> str:
-    key = str(getattr(provider, "key", "")).strip()
-    data_type = str(getattr(provider, "type", "")).strip()
-    display_name = str(getattr(provider, "display_name", "")).strip()
-    identity = (
-        f"{key} to {data_type}"
-        if key and data_type and key != data_type
-        else data_type or key
-    )
-    if display_name and identity:
-        return f"{display_name} (id: {identity})"
-    return display_name or identity
-
-
 def _resource_mermaid(kind: str, records: tuple[Mapping[str, object], ...]) -> str:
     root = _safe_id(f"resource_{kind}")
     lines = ["flowchart LR", f'  {root}@{{ shape: hex, label: "{_escape_label(kind)}" }}']
@@ -385,22 +337,6 @@ def _safe_id(value: str) -> str:
 
 def _escape_label(value: str) -> str:
     return value.replace('"', "'").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def _effect_scope(compiled: object, node_id: str, flow_kind: str) -> str:
-    return getattr(compiled, "effect_scopes", {}).get(
-        node_id,
-        "unconstrained",
-    )
-
-
-def _lock_text(graph: GraphConfig, node: NodeCallSpec) -> str:
-    if node.execution_lock is not None:
-        scope = "block" if node.definition_id in LOOP_DEFINITION_IDS or node.definition_id in graph.nodeset_types else "node"
-        return f"{node.execution_lock.key} ({scope})"
-    if graph.execution_lock is not None:
-        return f"{graph.execution_lock.key} (root, inherited)"
-    return ""
 
 
 __all__ = ["render_mermaid"]

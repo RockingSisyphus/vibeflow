@@ -38,28 +38,34 @@ def blocking_planned_behavior() -> PlannedBehavior:
     return PlannedBehavior()
 
 
-def parse_planned_behavior(value: Any, *, field: str) -> PlannedBehavior:
-    if value in (None, ""):
+class PlannedBehaviorError(ValueError):
+    def __init__(self, code: str, field: str, message: str):
+        self.code = code
+        self.field = field
+        super().__init__(f"{field} {message}")
+
+
+def parse_planned_behavior(config: Mapping[str, Any], *, field: str, status: str) -> PlannedBehavior:
+    if "planned_behavior" not in config:
         return blocking_planned_behavior()
-    if isinstance(value, str):
-        kind = value.strip()
-        if kind in {PLANNED_BEHAVIOR_BLOCKING, PLANNED_BEHAVIOR_TRANSPARENT}:
-            return PlannedBehavior(kind=kind)
-        raise ValueError(
-            f"{field} must be 'blocking', 'transparent', or a python_stub object"
-        )
+    if status != "planned":
+        raise PlannedBehaviorError("GRAPH.PLANNED.BEHAVIOR_IMPLEMENTED", field,
+                                   "is only allowed for planned nodes/nodeset_types")
+    value = config["planned_behavior"]
+    if isinstance(value, str) and value in (PLANNED_BEHAVIOR_BLOCKING, PLANNED_BEHAVIOR_TRANSPARENT):
+        return PlannedBehavior(kind=value)
     if not isinstance(value, Mapping):
-        raise ValueError(f"{field} must be a string or object")
-    kind = str(value.get("kind", "")).strip()
-    if kind != PLANNED_BEHAVIOR_PYTHON_STUB:
-        raise ValueError(f"{field}.kind must be 'python_stub'")
-    stub_module = str(value.get("stub_module", "")).strip()
-    if not stub_module:
-        raise ValueError(f"{field}.stub_module is required for python_stub")
+        raise PlannedBehaviorError("GRAPH.PLANNED.BEHAVIOR_INVALID", field,
+                                   "must be blocking, transparent, or a python_stub object")
+    if str(value.get("kind", "")).strip() != PLANNED_BEHAVIOR_PYTHON_STUB:
+        raise PlannedBehaviorError("GRAPH.PLANNED.BEHAVIOR_INVALID", f"{field}.kind", "must be python_stub")
+    stub_module = value.get("stub_module")
+    if not isinstance(stub_module, str) or not stub_module.strip():
+        raise PlannedBehaviorError("GRAPH.PLANNED.STUB_MODULE", f"{field}.stub_module", "is required")
     path_error = validate_stub_module_ref(stub_module)
     if path_error:
-        raise ValueError(f"{field}.stub_module {path_error}")
-    return PlannedBehavior(kind=kind, stub_module=stub_module)
+        raise PlannedBehaviorError("GRAPH.PLANNED.STUB_MODULE", f"{field}.stub_module", path_error)
+    return PlannedBehavior(kind=PLANNED_BEHAVIOR_PYTHON_STUB, stub_module=stub_module.strip())
 
 
 def validate_stub_module_ref(value: str) -> str:

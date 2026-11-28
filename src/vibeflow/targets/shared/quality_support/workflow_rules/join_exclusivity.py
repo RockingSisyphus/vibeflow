@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
-from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _parse_when
-from vibeflow.core.constants import FLOW_KIND_DECISION, FLOW_KIND_TERMINAL
+from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding
+from vibeflow.core.constants import FlowKind
 
 
 def append_all_join_mutual_exclusion_finding(
@@ -76,7 +76,7 @@ def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_b
     starts = {
         name
         for name in node_names
-        if flow_kinds.get(name) == FLOW_KIND_TERMINAL and not incoming.get(name)
+        if flow_kinds.get(name) == FlowKind.TERMINAL and not incoming.get(name)
     }
     dominators = _schedule_dominators(starts, incoming, outgoing)
     if not dominators:
@@ -86,7 +86,7 @@ def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_b
     decision_nodes = sorted(
         name
         for name in node_names
-        if flow_kinds.get(name) == FLOW_KIND_DECISION
+        if flow_kinds.get(name) == FlowKind.DECISION
     )
     evidence: list[dict[str, object]] = []
     for left_index, left_edge in enumerate(schedule_incoming):
@@ -178,15 +178,15 @@ def _decision_branch_restriction(
     ]
     if not relevant:
         return None
-    parsed = [_parse_when(str(getattr(edge, "when", ""))) for edge in relevant]
+    parsed = [edge.condition for edge in relevant]
     if any(item is None for item in parsed):
         return None
     conditions = tuple(
-        (str(item[1]), item[2], edge)
+        (item.operator, item.literal, edge)
         for edge, item in zip(relevant, parsed)
         if item is not None
     )
-    keys = {str(item[0]) for item in parsed if item is not None}
+    keys = {item.key for item in parsed if item is not None}
     if len(keys) != 1 or not conditions:
         return None
     return next(iter(keys)), conditions

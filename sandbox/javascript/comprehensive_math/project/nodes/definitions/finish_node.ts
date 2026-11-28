@@ -1,10 +1,9 @@
 import {defineNode} from "@vibeflow/plugin";
-export const finish_node = defineNode({"node_type":"vibeflow.node",
+export const finish_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.finish",
   "display_name": "Finish",
   "description": "Finish in the composite formula.",
   "version": "1.0.0",
-  "flow_kind": "process",
   "contract": {
     "requires": [
       {

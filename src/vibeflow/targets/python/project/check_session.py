@@ -4,8 +4,19 @@ A session belongs to one explicit check/run boundary. Its caches are discarded
 at that boundary; a bare registry lookup never creates persistent eligibility.
 """
 from contextlib import contextmanager
+from dataclasses import dataclass
+
+from vibeflow.core.config.binding import GraphConfigBindings
+from vibeflow.core.models import CoreCompilation
 from vibeflow.targets.shared.facts import fact_key
 from vibeflow.targets.python.project.fact_views import PythonFacts
+
+
+@dataclass(frozen=True)
+class CheckedPythonScope:
+    compilation: CoreCompilation
+    config: GraphConfigBindings
+    planned: tuple[dict[str, object], ...]
 
 
 class PythonCheckSession:
@@ -26,6 +37,9 @@ class PythonCheckSession:
         self.compilation = None
         self.compilation_input = None
         self.compilation_stages = {}
+        from vibeflow.core.compiler import CoreCompilations
+        self.core_compilations = CoreCompilations()
+        self.call_configs = {}
         self.sources = None
 
     def remember_compiler_stage(self, graph, compilation):
@@ -35,6 +49,13 @@ class PythonCheckSession:
     def compiler_stage(self, graph):
         stage = self.compilation_stages.get(id(graph))
         return stage[1] if stage is not None and stage[0] is graph else None
+
+    def remember_call_config(self, graph, selection, global_config, application):
+        self.call_configs[(id(graph), selection)] = graph, global_config, application
+
+    def checked_call_config(self, graph, selection, global_config):
+        saved = self.call_configs.get((id(graph), selection))
+        return saved[2] if saved is not None and saved[0] is graph and saved[1] is global_config else None
 
     def checked_compilation(self, graph):
         if self.compilation is not None and (self.compilation_input is graph or self.compilation.workflow.graph is graph):

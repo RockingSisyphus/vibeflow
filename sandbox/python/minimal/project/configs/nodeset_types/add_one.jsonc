@@ -34,11 +34,11 @@
       {
         "display_name": "Add One",
         "description": "Adds one to the incoming value.",
-
-
-        "delta": 1,
         "id": "add_one",
-        "definition_id": "example.add"
+        "definition_id": "example.add",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "display_name": "End",

@@ -29,18 +29,13 @@
       },
       {
         "id": "direct",
-        "definition_id": "selection.node",
+        "definition_id": "selection.inheriting",
         "display_name": "direct",
-        "description": "direct",
-        "rulesets": [
-          {
-            "rule_id": "selection.local_check"
-          }
-        ]
+        "description": "direct"
       },
       {
         "id": "disabled",
-        "definition_id": "selection.node",
+        "definition_id": "selection.inheriting",
         "display_name": "disabled",
         "description": "disabled",
         "rulesets": []

@@ -10,7 +10,9 @@ from vibeflow.targets.javascript.frontend.emission_protocol import EmissionWorkf
 from vibeflow.targets.javascript.build.toolchain import DriverBuildResult
 
 
-from vibeflow.targets.shared.aot import BUILD_MANIFEST_FORMAT, artifact_manifest
+from vibeflow.targets.javascript.build.manifest import JAVASCRIPT_AOT
+from vibeflow.targets.javascript.frontend.plugin_descriptors import PLUGIN_ABI_VERSION
+from vibeflow.targets.shared.aot import artifact_manifest
 WEB_APP_MARKER = "<!-- VIBEFLOW_APP_ENTRY -->"
 SOURCEMAP_MODES = frozenset({"none", "external", "inline"})
 
@@ -236,11 +238,11 @@ def build_manifest(
     staging: Path,
     plugin_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return artifact_manifest(staging, workflow=workflow, project_target="javascript",
+    return artifact_manifest(staging, workflow=workflow, contract=JAVASCRIPT_AOT,
         entry="index.html" if profile == "web-app" else entry_name,plan_sha256=emitted.plan_sha256,
         target_metadata=dict(target=target,profile=profile,toolchain=driver_result.toolchain.to_dict(),
             external_packages=sorted(set(external_packages)),
-            plugin_abi_version="vibeflow.plugin.v5",
+            plugin_abi_version=PLUGIN_ABI_VERSION,
             plugins=_plain_json_value(plugin_manifest) if plugin_manifest else dict(active=[],annotations=[],declared=[],planned=[])))
 
 
@@ -256,7 +258,6 @@ def _plain_json_value(value: Any) -> Any:
 
 
 __all__ = [
-    "BUILD_MANIFEST_FORMAT",
     "SOURCEMAP_MODES",
     "WEB_APP_MARKER",
     "build_manifest",

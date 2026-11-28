@@ -28,7 +28,8 @@
       "nodes": 3,
       "nodeset_types": 0,
       "explicit_edges": 2,
-      "data_edges": 0,
+      "schedule_edges": 2,
+      "transfer_edges": 2,
       "reported_edges": 2,
       "contains_global_state": false
     },
@@ -53,8 +54,22 @@
           "description_source": "call"
         },
         "flow_kind": "terminal",
-        "rulesets": [],
-        "selected_rulesets": [],
+        "node_type": "vibeflow.type.terminal",
+        "node_type_label": "Terminal",
+        "rule_selection": {
+          "references": [],
+          "source": "static",
+          "origin": "demo.start",
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
+        },
         "tags": [],
         "metadata": {},
         "presentation": {
@@ -68,7 +83,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false
@@ -118,12 +133,22 @@
           "description_source": "call"
         },
         "flow_kind": "process",
-        "rulesets": [
-          "vibeflow.process"
-        ],
-        "selected_rulesets": [
-          "vibeflow.process"
-        ],
+        "node_type": "vibeflow.type.process",
+        "node_type_label": "Process",
+        "rule_selection": {
+          "references": [
+            "vibeflow.process"
+          ],
+          "source": "static",
+          "origin": "vibeflow.type.process",
+          "replaced": [],
+          "origin_kind": "node_type",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": null,
+          "call_override": null
+        },
         "tags": [
           "model_block"
         ],
@@ -197,8 +222,22 @@
           "description_source": "call"
         },
         "flow_kind": "terminal",
-        "rulesets": [],
-        "selected_rulesets": [],
+        "node_type": "vibeflow.type.terminal",
+        "node_type_label": "Terminal",
+        "rule_selection": {
+          "references": [],
+          "source": "static",
+          "origin": "demo.start",
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
+        },
         "tags": [],
         "metadata": {},
         "presentation": {
@@ -212,7 +251,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false
@@ -255,22 +294,18 @@
         "from": "start",
         "to": "model",
         "when": "",
-        "roles": [
-          "mainline",
-          "schedule",
-          "transfer"
-        ],
+        "schedule": true,
+        "transfer": true,
+        "decision_branch": false,
         "transfers": []
       },
       {
         "from": "model",
         "to": "end",
         "when": "",
-        "roles": [
-          "mainline",
-          "schedule",
-          "transfer"
-        ],
+        "schedule": true,
+        "transfer": true,
+        "decision_branch": false,
         "transfers": []
       }
     ],
@@ -286,12 +321,11 @@
   "node_definitions": {
     "demo.model": {
       "kind": "node",
-      "node_type": "vibeflow.node",
+      "node_type": "vibeflow.type.process",
       "id": "demo.model",
       "display_name": "demo.model",
       "description": "demo.model",
       "version": "1.0.0",
-      "flow_kind": "process",
       "tags": [
         "model_block"
       ],
@@ -340,9 +374,6 @@
         "demo.math"
       ],
       "workflow_operations": [],
-      "rulesets": [
-        "vibeflow.process"
-      ],
       "presentation": {
         "fill": "#add8e6",
         "stroke": "#1a5276",
@@ -351,73 +382,20 @@
         "icon": "M"
       },
       "metadata": {},
-      "declaration": {
-        "kind": "node",
-        "node_type": "vibeflow.node",
-        "id": "demo.model",
-        "display_name": "demo.model",
-        "description": "demo.model",
-        "version": "1.0.0",
-        "flow_kind": "process",
-        "tags": [
-          "model_block"
-        ],
-        "external": false,
-        "contract": {
-          "requires": [],
-          "provides": [
-            {
-              "key": "result",
-              "type": "number",
-              "display_name": "Result"
-            }
-          ],
-          "input_semantics": {},
-          "output_semantics": {
-            "result": [
-              "Computed value"
-            ]
-          },
-          "params_schema": {},
-          "params_defaults": {},
-          "examples": []
-        },
-        "implementations": [
-          {
-            "language": "typescript",
-            "targets": [
-              "node",
-              "browser"
-            ],
-            "source": {
-              "kind": "file",
-              "ref": "nodes/node.ts",
-              "export": "model.run"
-            },
-            "completion": "immediate",
-            "implementation_files": [
-              {
-                "kind": "file",
-                "ref": "nodes/node_support.ts"
-              }
-            ]
-          }
-        ],
-        "base_libs": [
-          "demo.math"
-        ],
-        "workflow_operations": [],
-        "rulesets": [
+      "flow_kind": "process",
+      "rule_selection": {
+        "references": [
           "vibeflow.process"
         ],
-        "presentation": {
-          "fill": "#add8e6",
-          "stroke": "#1a5276",
-          "text": "#123456",
-          "shape": "rounded",
-          "icon": "M"
-        },
-        "metadata": {}
+        "source": "static",
+        "origin": "vibeflow.type.process",
+        "replaced": [],
+        "origin_kind": "node_type",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": null,
+        "call_override": null
       },
       "effective_presentation": {
         "values": {
@@ -441,12 +419,11 @@
     },
     "demo.start": {
       "kind": "node",
-      "node_type": "vibeflow.node",
+      "node_type": "vibeflow.type.terminal",
       "id": "demo.start",
       "display_name": "demo.start",
       "description": "demo.start",
       "version": "1.0.0",
-      "flow_kind": "terminal",
       "tags": [],
       "external": false,
       "contract": {
@@ -478,45 +455,20 @@
       "rulesets": [],
       "presentation": {},
       "metadata": {},
-      "declaration": {
-        "kind": "node",
-        "node_type": "vibeflow.node",
-        "id": "demo.start",
-        "display_name": "demo.start",
-        "description": "demo.start",
-        "version": "1.0.0",
-        "flow_kind": "terminal",
-        "tags": [],
-        "external": false,
-        "contract": {
-          "requires": [],
-          "provides": [],
-          "input_semantics": {},
-          "output_semantics": {},
-          "params_schema": {},
-          "params_defaults": {},
-          "examples": []
-        },
-        "implementations": [
-          {
-            "language": "typescript",
-            "targets": [
-              "node",
-              "browser"
-            ],
-            "source": {
-              "kind": "file",
-              "ref": "nodes/node.ts",
-              "export": "start.run"
-            },
-            "completion": "immediate"
-          }
+      "flow_kind": "terminal",
+      "rule_selection": {
+        "references": [],
+        "source": "static",
+        "origin": "demo.start",
+        "replaced": [
+          "vibeflow.process"
         ],
-        "base_libs": [],
-        "workflow_operations": [],
-        "rulesets": [],
-        "presentation": {},
-        "metadata": {}
+        "origin_kind": "node",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": [],
+        "call_override": null
       },
       "effective_presentation": {
         "values": {
@@ -529,7 +481,7 @@
           "fill": "native",
           "stroke": "native",
           "text": "native",
-          "shape": "native"
+          "shape": "node_type"
         },
         "modifiers": {
           "planned": false
@@ -538,13 +490,139 @@
     }
   },
   "node_types": {
-    "vibeflow.node": {
+    "vibeflow.type.data_store": {
       "kind": "node_type",
-      "id": "vibeflow.node",
-      "display_name": "Node",
+      "id": "vibeflow.type.data_store",
+      "display_name": "Data Store",
       "description": "",
-      "rulesets": [],
-      "presentation": {}
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.data_store"
+      ],
+      "presentation": {
+        "shape": "cyl"
+      }
+    },
+    "vibeflow.type.decision": {
+      "kind": "node_type",
+      "id": "vibeflow.type.decision",
+      "display_name": "Decision",
+      "description": "",
+      "flow_kind": "decision",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "diamond"
+      }
+    },
+    "vibeflow.type.document": {
+      "kind": "node_type",
+      "id": "vibeflow.type.document",
+      "display_name": "Document",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.document"
+      ],
+      "presentation": {
+        "shape": "doc",
+        "fill": "#f0fdf4",
+        "stroke": "#16a34a",
+        "text": "#14532d"
+      }
+    },
+    "vibeflow.type.global_state": {
+      "kind": "node_type",
+      "id": "vibeflow.type.global_state",
+      "display_name": "Global State",
+      "description": "",
+      "flow_kind": "global_state",
+      "rulesets": [
+        "vibeflow.global_state"
+      ],
+      "presentation": {
+        "shape": "cloud"
+      }
+    },
+    "vibeflow.type.host_io": {
+      "kind": "node_type",
+      "id": "vibeflow.type.host_io",
+      "display_name": "Host IO",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.python_io"
+      ],
+      "presentation": {
+        "shape": "lean-r"
+      }
+    },
+    "vibeflow.type.io": {
+      "kind": "node_type",
+      "id": "vibeflow.type.io",
+      "display_name": "IO",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.io"
+      ],
+      "presentation": {
+        "shape": "lean-r"
+      }
+    },
+    "vibeflow.type.preparation": {
+      "kind": "node_type",
+      "id": "vibeflow.type.preparation",
+      "display_name": "Preparation",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "hex"
+      }
+    },
+    "vibeflow.type.process": {
+      "kind": "node_type",
+      "id": "vibeflow.type.process",
+      "display_name": "Process",
+      "description": "",
+      "flow_kind": "process",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "rect",
+        "parallel_shape": "dbl-circ"
+      }
+    },
+    "vibeflow.type.terminal": {
+      "kind": "node_type",
+      "id": "vibeflow.type.terminal",
+      "display_name": "Terminal",
+      "description": "",
+      "flow_kind": "terminal",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "stadium"
+      }
+    },
+    "vibeflow.type.workflow": {
+      "kind": "node_type",
+      "id": "vibeflow.type.workflow",
+      "display_name": "Workflow",
+      "description": "",
+      "flow_kind": "workflow",
+      "rulesets": [
+        "vibeflow.process"
+      ],
+      "presentation": {
+        "shape": "notch-rect"
+      }
     }
   },
   "resources": {
@@ -655,7 +733,52 @@
       },
       {
         "kind": "node_type",
-        "id": "vibeflow.node",
+        "id": "vibeflow.type.data_store",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.decision",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.document",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.global_state",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.host_io",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.io",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.preparation",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.process",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.terminal",
+        "reason": "builtin"
+      },
+      {
+        "kind": "node_type",
+        "id": "vibeflow.type.workflow",
         "reason": "builtin"
       },
       {
@@ -1027,7 +1150,7 @@
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.start",
+      "definition_id": "demo.start",
       "call_path": [
         "start"
       ],
@@ -1036,13 +1159,21 @@
         "references": [],
         "source": "static",
         "origin": "demo.start",
-        "replaced": []
+        "replaced": [
+          "vibeflow.process"
+        ],
+        "origin_kind": "node",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": [],
+        "call_override": null
       }
     },
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.model",
+      "definition_id": "demo.model",
       "call_path": [
         "model"
       ],
@@ -1052,14 +1183,20 @@
           "vibeflow.process"
         ],
         "source": "static",
-        "origin": "demo.model",
-        "replaced": []
+        "origin": "vibeflow.type.process",
+        "replaced": [],
+        "origin_kind": "node_type",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": null,
+        "call_override": null
       }
     },
     {
       "kind": "node",
       "owner": "pipeline",
-      "type_key": "demo.start",
+      "definition_id": "demo.start",
       "call_path": [
         "end"
       ],
@@ -1068,7 +1205,15 @@
         "references": [],
         "source": "static",
         "origin": "demo.start",
-        "replaced": []
+        "replaced": [
+          "vibeflow.process"
+        ],
+        "origin_kind": "node",
+        "type_defaults": [
+          "vibeflow.process"
+        ],
+        "node_override": [],
+        "call_override": null
       }
     }
   ],
@@ -1142,8 +1287,14 @@
               "vibeflow.process"
             ],
             "source": "static",
-            "origin": "demo.model",
-            "replaced": []
+            "origin": "vibeflow.type.process",
+            "replaced": [],
+            "origin_kind": "node_type",
+            "type_defaults": [
+              "vibeflow.process"
+            ],
+            "node_override": null,
+            "call_override": null
           },
           "scope": {
             "files": [
@@ -1274,264 +1425,7 @@
             },
             "maintainability": {
               "state": "completed",
-              "records": {
-                "metrics": {
-                  "type_id": "vibeflow.node_metrics.v1",
-                  "value": {
-                    "files": [
-                      {
-                        "path": "base_lib/math_support.ts",
-                        "module": "base_lib/math_support.ts",
-                        "lines": 1,
-                        "bytes": 73,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [],
-                        "functions": [
-                          {
-                            "qualname": "add",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 2,
-                            "ast_fingerprint": "242,254,227,79,39,79"
-                          }
-                        ],
-                        "import_sites": []
-                      },
-                      {
-                        "path": "base_lib/math.ts",
-                        "module": "base_lib/math.ts",
-                        "lines": 3,
-                        "bytes": 323,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [
-                          "base_lib/math_support.ts",
-                          "external:@vibeflow/plugin"
-                        ],
-                        "functions": [
-                          {
-                            "qualname": "library.implementation",
-                            "line_start": 3,
-                            "line_end": 3,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 1,
-                            "ast_fingerprint": "242,254,214,79,79,8"
-                          }
-                        ],
-                        "import_sites": [
-                          {
-                            "source_module": "base_lib/math.ts",
-                            "imported": "external:@vibeflow/plugin",
-                            "raw_import": "@vibeflow/plugin",
-                            "resolved_path": "@vibeflow/javascript/sdk.d.ts",
-                            "symbols": [
-                              "defineBaseLib"
-                            ],
-                            "path": "base_lib/math.ts",
-                            "line": 1,
-                            "column": 29,
-                            "framework_resource": "javascript/sdk.d.ts"
-                          },
-                          {
-                            "source_module": "base_lib/math.ts",
-                            "imported": "base_lib/math_support.ts",
-                            "raw_import": "./math_support.ts",
-                            "resolved_path": "base_lib/math_support.ts",
-                            "symbols": [
-                              "add"
-                            ],
-                            "path": "base_lib/math.ts",
-                            "line": 2,
-                            "column": 19,
-                            "framework_resource": ""
-                          }
-                        ]
-                      },
-                      {
-                        "path": "nodes/node_support.ts",
-                        "module": "nodes/node_support.ts",
-                        "lines": 1,
-                        "bytes": 78,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [],
-                        "functions": [
-                          {
-                            "qualname": "multiply",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 2,
-                            "ast_fingerprint": "242,254,227,79,41,79"
-                          }
-                        ],
-                        "import_sites": []
-                      },
-                      {
-                        "path": "nodes/node.ts",
-                        "module": "nodes/node.ts",
-                        "lines": 5,
-                        "bytes": 736,
-                        "function_count": 2,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [
-                          "external:../base_lib/math.ts",
-                          "external:@vibeflow/plugin",
-                          "nodes/node_support.ts"
-                        ],
-                        "functions": [
-                          {
-                            "qualname": "model.run",
-                            "line_start": 4,
-                            "line_end": 4,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,211,303,79,214,79,214,212,79,79,8,8"
-                          },
-                          {
-                            "qualname": "start.run",
-                            "line_start": 5,
-                            "line_end": 5,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,211"
-                          }
-                        ],
-                        "import_sites": [
-                          {
-                            "source_module": "nodes/node.ts",
-                            "imported": "external:@vibeflow/plugin",
-                            "raw_import": "@vibeflow/plugin",
-                            "resolved_path": "@vibeflow/javascript/sdk.d.ts",
-                            "symbols": [
-                              "defineNode"
-                            ],
-                            "path": "nodes/node.ts",
-                            "line": 1,
-                            "column": 26,
-                            "framework_resource": "javascript/sdk.d.ts"
-                          },
-                          {
-                            "source_module": "nodes/node.ts",
-                            "imported": "external:../base_lib/math.ts",
-                            "raw_import": "../base_lib/math.ts",
-                            "resolved_path": "base_lib/math.ts",
-                            "symbols": [
-                              "library"
-                            ],
-                            "path": "nodes/node.ts",
-                            "line": 2,
-                            "column": 23,
-                            "framework_resource": ""
-                          },
-                          {
-                            "source_module": "nodes/node.ts",
-                            "imported": "nodes/node_support.ts",
-                            "raw_import": "./node_support.ts",
-                            "resolved_path": "nodes/node_support.ts",
-                            "symbols": [
-                              "multiply"
-                            ],
-                            "path": "nodes/node.ts",
-                            "line": 3,
-                            "column": 24,
-                            "framework_resource": ""
-                          }
-                        ]
-                      }
-                    ],
-                    "implementations": [
-                      {
-                        "path": "base_lib/math_support.ts",
-                        "id": "demo.math",
-                        "kind": "base_lib",
-                        "export": "",
-                        "entry_import_lines": [],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [],
-                        "entry": "",
-                        "calls": {
-                          "add": []
-                        }
-                      },
-                      {
-                        "path": "base_lib/math.ts",
-                        "id": "demo.math",
-                        "kind": "base_lib",
-                        "export": "library.implementation",
-                        "entry_import_lines": [
-                          2
-                        ],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [
-                          2
-                        ],
-                        "entry": "library.implementation",
-                        "calls": {
-                          "library.implementation": []
-                        }
-                      },
-                      {
-                        "path": "nodes/node_support.ts",
-                        "id": "demo.model",
-                        "kind": "node",
-                        "export": "",
-                        "entry_import_lines": [],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [],
-                        "entry": "",
-                        "calls": {
-                          "multiply": []
-                        }
-                      },
-                      {
-                        "path": "nodes/node.ts",
-                        "id": "demo.model",
-                        "kind": "node",
-                        "export": "model.run",
-                        "entry_import_lines": [
-                          2,
-                          3
-                        ],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [
-                          2,
-                          3
-                        ],
-                        "entry": "model.run",
-                        "calls": {
-                          "model.run": [],
-                          "start.run": []
-                        }
-                      }
-                    ]
-                  }
-                }
-              },
+              "records": {},
               "findings": []
             }
           },
@@ -1549,8 +1443,14 @@
               "vibeflow.process"
             ],
             "source": "static",
-            "origin": "demo.model",
-            "replaced": []
+            "origin": "vibeflow.type.process",
+            "replaced": [],
+            "origin_kind": "node_type",
+            "type_defaults": [
+              "vibeflow.process"
+            ],
+            "node_override": null,
+            "call_override": null
           },
           "scope": {
             "files": [
@@ -1714,127 +1614,7 @@
             },
             "maintainability": {
               "state": "completed",
-              "records": {
-                "metrics": {
-                  "type_id": "vibeflow.node_metrics.v1",
-                  "value": {
-                    "files": [
-                      {
-                        "path": "base_lib/math_support.ts",
-                        "module": "base_lib/math_support.ts",
-                        "lines": 1,
-                        "bytes": 73,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [],
-                        "functions": [
-                          {
-                            "qualname": "add",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 2,
-                            "ast_fingerprint": "242,254,227,79,39,79"
-                          }
-                        ],
-                        "import_sites": []
-                      },
-                      {
-                        "path": "base_lib/math.ts",
-                        "module": "base_lib/math.ts",
-                        "lines": 3,
-                        "bytes": 323,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [
-                          "base_lib/math_support.ts",
-                          "external:@vibeflow/plugin"
-                        ],
-                        "functions": [
-                          {
-                            "qualname": "library.implementation",
-                            "line_start": 3,
-                            "line_end": 3,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 1,
-                            "ast_fingerprint": "242,254,214,79,79,8"
-                          }
-                        ],
-                        "import_sites": [
-                          {
-                            "source_module": "base_lib/math.ts",
-                            "imported": "external:@vibeflow/plugin",
-                            "raw_import": "@vibeflow/plugin",
-                            "resolved_path": "@vibeflow/javascript/sdk.d.ts",
-                            "symbols": [
-                              "defineBaseLib"
-                            ],
-                            "path": "base_lib/math.ts",
-                            "line": 1,
-                            "column": 29,
-                            "framework_resource": "javascript/sdk.d.ts"
-                          },
-                          {
-                            "source_module": "base_lib/math.ts",
-                            "imported": "base_lib/math_support.ts",
-                            "raw_import": "./math_support.ts",
-                            "resolved_path": "base_lib/math_support.ts",
-                            "symbols": [
-                              "add"
-                            ],
-                            "path": "base_lib/math.ts",
-                            "line": 2,
-                            "column": 19,
-                            "framework_resource": ""
-                          }
-                        ]
-                      }
-                    ],
-                    "implementations": [
-                      {
-                        "path": "base_lib/math_support.ts",
-                        "id": "demo.math",
-                        "kind": "base_lib",
-                        "export": "",
-                        "entry_import_lines": [],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [],
-                        "entry": "",
-                        "calls": {
-                          "add": []
-                        }
-                      },
-                      {
-                        "path": "base_lib/math.ts",
-                        "id": "demo.math",
-                        "kind": "base_lib",
-                        "export": "library.implementation",
-                        "entry_import_lines": [
-                          2
-                        ],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [
-                          2
-                        ],
-                        "entry": "library.implementation",
-                        "calls": {
-                          "library.implementation": []
-                        }
-                      }
-                    ]
-                  }
-                }
-              },
+              "records": {},
               "findings": []
             }
           },
@@ -2047,161 +1827,7 @@
             },
             "maintainability": {
               "state": "completed",
-              "records": {
-                "metrics": {
-                  "type_id": "vibeflow.node_metrics.v1",
-                  "value": {
-                    "files": [
-                      {
-                        "path": "plugins/demo/plugin_support.ts",
-                        "module": "plugins/demo/plugin_support.ts",
-                        "lines": 1,
-                        "bytes": 80,
-                        "function_count": 4,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [],
-                        "functions": [
-                          {
-                            "qualname": "lifecycle",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,211,175,79,242,175,79,242,175,79,242"
-                          },
-                          {
-                            "qualname": "lifecycle.beforeNode",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          },
-                          {
-                            "qualname": "lifecycle.afterNode",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          },
-                          {
-                            "qualname": "lifecycle.dispose",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          }
-                        ],
-                        "import_sites": []
-                      },
-                      {
-                        "path": "plugins/demo/plugin.ts",
-                        "module": "plugins/demo/plugin.ts",
-                        "lines": 4,
-                        "bytes": 468,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 2,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [
-                          "external:@vibeflow/plugin",
-                          "plugins/demo/plugin_support.ts"
-                        ],
-                        "functions": [
-                          {
-                            "qualname": "plugin.runtime",
-                            "line_start": 4,
-                            "line_end": 4,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,214,79"
-                          }
-                        ],
-                        "import_sites": [
-                          {
-                            "source_module": "plugins/demo/plugin.ts",
-                            "imported": "external:@vibeflow/plugin",
-                            "raw_import": "@vibeflow/plugin",
-                            "resolved_path": "@vibeflow/javascript/sdk.d.ts",
-                            "symbols": [
-                              "definePlugin",
-                              "defineDataSchema"
-                            ],
-                            "path": "plugins/demo/plugin.ts",
-                            "line": 1,
-                            "column": 45,
-                            "framework_resource": "javascript/sdk.d.ts"
-                          },
-                          {
-                            "source_module": "plugins/demo/plugin.ts",
-                            "imported": "plugins/demo/plugin_support.ts",
-                            "raw_import": "./plugin_support.ts",
-                            "resolved_path": "plugins/demo/plugin_support.ts",
-                            "symbols": [
-                              "lifecycle"
-                            ],
-                            "path": "plugins/demo/plugin.ts",
-                            "line": 2,
-                            "column": 25,
-                            "framework_resource": ""
-                          }
-                        ]
-                      }
-                    ],
-                    "implementations": [
-                      {
-                        "path": "plugins/demo/plugin_support.ts",
-                        "id": "demo.runtime",
-                        "kind": "plugin",
-                        "export": "",
-                        "entry_import_lines": [],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [],
-                        "entry": "",
-                        "calls": {
-                          "lifecycle": [],
-                          "beforeNode": [],
-                          "afterNode": [],
-                          "dispose": []
-                        }
-                      },
-                      {
-                        "path": "plugins/demo/plugin.ts",
-                        "id": "demo.runtime",
-                        "kind": "plugin",
-                        "export": "plugin.runtime",
-                        "entry_import_lines": [
-                          2
-                        ],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [
-                          2
-                        ],
-                        "entry": "plugin.runtime",
-                        "calls": {
-                          "plugin.runtime": []
-                        }
-                      }
-                    ]
-                  }
-                }
-              },
+              "records": {},
               "findings": []
             }
           },
@@ -2307,163 +1933,7 @@
           "results": {
             "maintainability": {
               "state": "completed",
-              "records": {
-                "metrics": {
-                  "type_id": "vibeflow.node_metrics.v1",
-                  "value": {
-                    "files": [
-                      {
-                        "path": "plugins/demo/plugin_support.ts",
-                        "module": "plugins/demo/plugin_support.ts",
-                        "lines": 1,
-                        "bytes": 80,
-                        "function_count": 4,
-                        "class_count": 0,
-                        "public_api_count": 1,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [],
-                        "functions": [
-                          {
-                            "qualname": "lifecycle",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,211,175,79,242,175,79,242,175,79,242"
-                          },
-                          {
-                            "qualname": "lifecycle.beforeNode",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          },
-                          {
-                            "qualname": "lifecycle.afterNode",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          },
-                          {
-                            "qualname": "lifecycle.dispose",
-                            "line_start": 1,
-                            "line_end": 1,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242"
-                          }
-                        ],
-                        "import_sites": []
-                      },
-                      {
-                        "path": "plugins/demo/plugin.ts",
-                        "module": "plugins/demo/plugin.ts",
-                        "lines": 4,
-                        "bytes": 468,
-                        "function_count": 1,
-                        "class_count": 0,
-                        "public_api_count": 2,
-                        "branch_count": 0,
-                        "max_nesting_depth": 0,
-                        "imports": [
-                          "external:@vibeflow/plugin",
-                          "plugins/demo/plugin_support.ts"
-                        ],
-                        "functions": [
-                          {
-                            "qualname": "plugin.runtime",
-                            "line_start": 4,
-                            "line_end": 4,
-                            "lines": 1,
-                            "branches": 0,
-                            "max_nesting_depth": 0,
-                            "param_count": 0,
-                            "ast_fingerprint": "242,254,214,79"
-                          }
-                        ],
-                        "import_sites": [
-                          {
-                            "source_module": "plugins/demo/plugin.ts",
-                            "imported": "external:@vibeflow/plugin",
-                            "raw_import": "@vibeflow/plugin",
-                            "resolved_path": "@vibeflow/javascript/sdk.d.ts",
-                            "symbols": [
-                              "definePlugin",
-                              "defineDataSchema"
-                            ],
-                            "path": "plugins/demo/plugin.ts",
-                            "line": 1,
-                            "column": 45,
-                            "framework_resource": "javascript/sdk.d.ts"
-                          },
-                          {
-                            "source_module": "plugins/demo/plugin.ts",
-                            "imported": "plugins/demo/plugin_support.ts",
-                            "raw_import": "./plugin_support.ts",
-                            "resolved_path": "plugins/demo/plugin_support.ts",
-                            "symbols": [
-                              "lifecycle"
-                            ],
-                            "path": "plugins/demo/plugin.ts",
-                            "line": 2,
-                            "column": 25,
-                            "framework_resource": ""
-                          }
-                        ]
-                      }
-                    ],
-                    "implementations": [
-                      {
-                        "path": "plugins/demo/plugin_support.ts",
-                        "id": "demo",
-                        "kind": "plugin_declaration",
-                        "export": "",
-                        "entry_import_lines": [],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [],
-                        "entry": "",
-                        "calls": {
-                          "lifecycle": [],
-                          "beforeNode": [],
-                          "afterNode": [],
-                          "dispose": []
-                        }
-                      },
-                      {
-                        "path": "plugins/demo/plugin.ts",
-                        "id": "demo",
-                        "kind": "plugin_declaration",
-                        "export": "plugin",
-                        "entry_import_lines": [
-                          1,
-                          2
-                        ],
-                        "module_initialization_import_lines": [],
-                        "import_lines": [
-                          1,
-                          2
-                        ],
-                        "entry": "",
-                        "calls": {
-                          "plugin.runtime": []
-                        }
-                      }
-                    ]
-                  }
-                }
-              },
+              "records": {},
               "findings": []
             }
           },
@@ -3129,8 +2599,14 @@
             "vibeflow.process"
           ],
           "source": "static",
-          "origin": "demo.model",
-          "replaced": []
+          "origin": "vibeflow.type.process",
+          "replaced": [],
+          "origin_kind": "node_type",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": null,
+          "call_override": null
         }
       },
       {
@@ -3143,7 +2619,15 @@
           "references": [],
           "source": "static",
           "origin": "demo.start",
-          "replaced": []
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
         }
       },
       {
@@ -3156,7 +2640,15 @@
           "references": [],
           "source": "static",
           "origin": "demo.start",
-          "replaced": []
+          "replaced": [
+            "vibeflow.process"
+          ],
+          "origin_kind": "node",
+          "type_defaults": [
+            "vibeflow.process"
+          ],
+          "node_override": [],
+          "call_override": null
         }
       },
       {
@@ -3404,14 +2896,266 @@
       "declarations": [
         {
           "kind": "node_type",
-          "id": "vibeflow.node",
+          "id": "vibeflow.type.data_store",
           "descriptor": {
             "kind": "node_type",
-            "id": "vibeflow.node",
-            "display_name": "Node",
+            "id": "vibeflow.type.data_store",
+            "display_name": "Data Store",
             "description": "",
-            "rulesets": [],
-            "presentation": {}
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.data_store"
+            ],
+            "presentation": {
+              "shape": "cyl"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.decision",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.decision",
+            "display_name": "Decision",
+            "description": "",
+            "flow_kind": "decision",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "diamond"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.document",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.document",
+            "display_name": "Document",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.document"
+            ],
+            "presentation": {
+              "shape": "doc",
+              "fill": "#f0fdf4",
+              "stroke": "#16a34a",
+              "text": "#14532d"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.global_state",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.global_state",
+            "display_name": "Global State",
+            "description": "",
+            "flow_kind": "global_state",
+            "rulesets": [
+              "vibeflow.global_state"
+            ],
+            "presentation": {
+              "shape": "cloud"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.host_io",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.host_io",
+            "display_name": "Host IO",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.python_io"
+            ],
+            "presentation": {
+              "shape": "lean-r"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.io",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.io",
+            "display_name": "IO",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.io"
+            ],
+            "presentation": {
+              "shape": "lean-r"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.preparation",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.preparation",
+            "display_name": "Preparation",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "hex"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.process",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.process",
+            "display_name": "Process",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "rect",
+              "parallel_shape": "dbl-circ"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.terminal",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.terminal",
+            "display_name": "Terminal",
+            "description": "",
+            "flow_kind": "terminal",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "stadium"
+            }
+          },
+          "origin": {
+            "owner": {
+              "kind": "plugin",
+              "id": "vibeflow.core",
+              "root_id": "",
+              "path": ""
+            },
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "symbol": ""
+          }
+        },
+        {
+          "kind": "node_type",
+          "id": "vibeflow.type.workflow",
+          "descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.workflow",
+            "display_name": "Workflow",
+            "description": "",
+            "flow_kind": "workflow",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "notch-rect"
+            }
           },
           "origin": {
             "owner": {
@@ -3429,12 +3173,11 @@
           "id": "demo.model",
           "descriptor": {
             "kind": "node",
-            "node_type": "vibeflow.node",
+            "node_type": "vibeflow.type.process",
             "id": "demo.model",
             "display_name": "demo.model",
             "description": "demo.model",
             "version": "1.0.0",
-            "flow_kind": "process",
             "tags": [
               "model_block"
             ],
@@ -3483,9 +3226,6 @@
               "demo.math"
             ],
             "workflow_operations": [],
-            "rulesets": [
-              "vibeflow.process"
-            ],
             "presentation": {
               "fill": "#add8e6",
               "stroke": "#1a5276",
@@ -3512,12 +3252,11 @@
           "id": "demo.start",
           "descriptor": {
             "kind": "node",
-            "node_type": "vibeflow.node",
+            "node_type": "vibeflow.type.terminal",
             "id": "demo.start",
             "display_name": "demo.start",
             "description": "demo.start",
             "version": "1.0.0",
-            "flow_kind": "terminal",
             "tags": [],
             "external": false,
             "contract": {
@@ -3595,8 +3334,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -3633,8 +3372,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/topics.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/graph.py",
+            "line": 19,
             "symbol": "workflow_topic_resources"
           }
         },
@@ -3671,8 +3410,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/topics.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/graph.py",
+            "line": 19,
             "symbol": "workflow_topic_resources"
           }
         },
@@ -3709,8 +3448,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/topics.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/graph.py",
+            "line": 19,
             "symbol": "workflow_topic_resources"
           }
         },
@@ -3758,8 +3497,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/topics.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/graph.py",
+            "line": 19,
             "symbol": "workflow_topic_resources"
           }
         },
@@ -3798,8 +3537,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/topics.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/graph.py",
+            "line": 19,
             "symbol": "workflow_topic_resources"
           }
         },
@@ -4184,8 +3923,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 31,
+            "path": "@kernel/targets/shared/rule_support/implementation.py",
+            "line": 12,
             "symbol": "implementation_resources"
           }
         },
@@ -4230,8 +3969,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 31,
+            "path": "@kernel/targets/shared/rule_support/implementation.py",
+            "line": 12,
             "symbol": "implementation_resources"
           }
         },
@@ -4276,8 +4015,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 31,
+            "path": "@kernel/targets/shared/rule_support/implementation.py",
+            "line": 12,
             "symbol": "implementation_resources"
           }
         },
@@ -4361,8 +4100,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4419,8 +4158,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4465,8 +4204,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4552,8 +4291,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4590,8 +4329,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4637,8 +4376,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/node/definitions.py",
-            "line": 8,
+            "path": "@kernel/targets/shared/rule_support/node.py",
+            "line": 7,
             "symbol": "source_rule_resources"
           }
         },
@@ -4929,8 +4668,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/source_quality.py",
-            "line": 12,
+            "path": "@kernel/targets/shared/rule_support/source_quality.py",
+            "line": 156,
             "symbol": "source_quality_resources"
           }
         },
@@ -4967,8 +4706,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/source_quality.py",
-            "line": 12,
+            "path": "@kernel/targets/shared/rule_support/source_quality.py",
+            "line": 156,
             "symbol": "source_quality_resources"
           }
         },
@@ -5051,8 +4790,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/source_quality.py",
-            "line": 12,
+            "path": "@kernel/targets/shared/rule_support/source_quality.py",
+            "line": 156,
             "symbol": "source_quality_resources"
           }
         },
@@ -5217,8 +4956,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/source_quality.py",
-            "line": 12,
+            "path": "@kernel/targets/shared/rule_support/source_quality.py",
+            "line": 156,
             "symbol": "source_quality_resources"
           }
         },
@@ -6045,8 +5784,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6085,8 +5824,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6125,8 +5864,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6165,8 +5904,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6205,8 +5944,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6245,8 +5984,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6296,8 +6035,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6338,8 +6077,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6380,8 +6119,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rules/graph/workflow.py",
-            "line": 6,
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 14,
             "symbol": "workflow_plan_resources"
           }
         },
@@ -6457,7 +6196,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6537,7 +6276,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6617,7 +6356,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6697,7 +6436,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6777,7 +6516,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6855,7 +6594,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -6901,9 +6640,9 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
-            "symbol": "standard_rulesets"
+            "path": "@kernel/targets/shared/rule_support/plugin.py",
+            "line": 33,
+            "symbol": "plugin_declaration_ruleset"
           }
         },
         {
@@ -6982,7 +6721,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -7119,7 +6858,7 @@
               "path": ""
             },
             "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
+            "line": 5,
             "symbol": "standard_rulesets"
           }
         },
@@ -7177,8 +6916,8 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rulesets/source_quality.py",
-            "line": 5,
+            "path": "@kernel/targets/shared/rule_support/source_quality.py",
+            "line": 197,
             "symbol": "source_quality_ruleset"
           }
         },
@@ -7644,9 +7383,9 @@
               "root_id": "",
               "path": ""
             },
-            "path": "@kernel/targets/javascript/rulesets/standard.py",
-            "line": 6,
-            "symbol": "standard_rulesets"
+            "path": "@kernel/targets/shared/rule_support/workflow.py",
+            "line": 36,
+            "symbol": "workflow_ruleset"
           }
         },
         {
@@ -7799,12 +7538,11 @@
       "node_definitions": {
         "demo.model": {
           "kind": "node",
-          "node_type": "vibeflow.node",
+          "node_type": "vibeflow.type.process",
           "id": "demo.model",
           "display_name": "demo.model",
           "description": "demo.model",
           "version": "1.0.0",
-          "flow_kind": "process",
           "tags": [
             "model_block"
           ],
@@ -7853,9 +7591,6 @@
             "demo.math"
           ],
           "workflow_operations": [],
-          "rulesets": [
-            "vibeflow.process"
-          ],
           "presentation": {
             "fill": "#add8e6",
             "stroke": "#1a5276",
@@ -7863,16 +7598,29 @@
             "shape": "rounded",
             "icon": "M"
           },
-          "metadata": {}
+          "metadata": {},
+          "type_descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.process",
+            "display_name": "Process",
+            "description": "",
+            "flow_kind": "process",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "rect",
+              "parallel_shape": "dbl-circ"
+            }
+          }
         },
         "demo.start": {
           "kind": "node",
-          "node_type": "vibeflow.node",
+          "node_type": "vibeflow.type.terminal",
           "id": "demo.start",
           "display_name": "demo.start",
           "description": "demo.start",
           "version": "1.0.0",
-          "flow_kind": "terminal",
           "tags": [],
           "external": false,
           "contract": {
@@ -7903,7 +7651,20 @@
           "workflow_operations": [],
           "rulesets": [],
           "presentation": {},
-          "metadata": {}
+          "metadata": {},
+          "type_descriptor": {
+            "kind": "node_type",
+            "id": "vibeflow.type.terminal",
+            "display_name": "Terminal",
+            "description": "",
+            "flow_kind": "terminal",
+            "rulesets": [
+              "vibeflow.process"
+            ],
+            "presentation": {
+              "shape": "stadium"
+            }
+          }
         }
       },
       "import_policy": {
@@ -7914,7 +7675,6 @@
             "id": "demo.math",
             "export": "library.implementation",
             "role": "entry",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "",
             "packagePath": ""
@@ -7925,7 +7685,6 @@
             "id": "demo.math",
             "export": "",
             "role": "support",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "",
             "packagePath": ""
@@ -7936,7 +7695,6 @@
             "id": "demo.model",
             "export": "model.run",
             "role": "entry",
-            "flowKind": "process",
             "completion": "immediate",
             "pluginId": "",
             "packagePath": ""
@@ -7947,7 +7705,6 @@
             "id": "demo.start",
             "export": "start.run",
             "role": "entry",
-            "flowKind": "terminal",
             "completion": "immediate",
             "pluginId": "",
             "packagePath": ""
@@ -7958,7 +7715,6 @@
             "id": "demo.model",
             "export": "",
             "role": "support",
-            "flowKind": "process",
             "completion": "immediate",
             "pluginId": "",
             "packagePath": ""
@@ -7969,7 +7725,6 @@
             "id": "demo.runtime",
             "export": "plugin.runtime",
             "role": "entry",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "demo",
             "packagePath": "plugins/demo"
@@ -7980,7 +7735,6 @@
             "id": "demo",
             "export": "plugin",
             "role": "entry",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "demo",
             "packagePath": "plugins/demo"
@@ -7991,7 +7745,6 @@
             "id": "demo.runtime",
             "export": "",
             "role": "support",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "demo",
             "packagePath": "plugins/demo"
@@ -8002,7 +7755,6 @@
             "id": "demo",
             "export": "",
             "role": "support",
-            "flowKind": "",
             "completion": "immediate",
             "pluginId": "demo",
             "packagePath": "plugins/demo"
@@ -8073,12 +7825,11 @@
     "resources": {
       "node:demo.model": {
         "kind": "node",
-        "node_type": "vibeflow.node",
+        "node_type": "vibeflow.type.process",
         "id": "demo.model",
         "display_name": "demo.model",
         "description": "demo.model",
         "version": "1.0.0",
-        "flow_kind": "process",
         "tags": [
           "model_block"
         ],
@@ -8127,9 +7878,6 @@
           "demo.math"
         ],
         "workflow_operations": [],
-        "rulesets": [
-          "vibeflow.process"
-        ],
         "presentation": {
           "fill": "#add8e6",
           "stroke": "#1a5276",
@@ -8427,12 +8175,11 @@
       },
       "node:demo.start": {
         "kind": "node",
-        "node_type": "vibeflow.node",
+        "node_type": "vibeflow.type.terminal",
         "id": "demo.start",
         "display_name": "demo.start",
         "description": "demo.start",
         "version": "1.0.0",
-        "flow_kind": "terminal",
         "tags": [],
         "external": false,
         "contract": {
@@ -8501,7 +8248,7 @@
             "fill": "native",
             "stroke": "native",
             "text": "native",
-            "shape": "native"
+            "shape": "node_type"
           },
           "modifiers": {
             "planned": false

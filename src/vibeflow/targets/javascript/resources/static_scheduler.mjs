@@ -12,12 +12,16 @@ function openStaticBlock(program, callIndex, initial, root, path, entry, workflo
     if (seed !== null && seed !== undefined) seedInbox(state, node.id, seed);
   }
   return {
-    nodes, params, children, checks, state, ready: [...starts], queued: new Set(starts),
-    pendingDispatches: new Map(), activeDispatches: new Map(), completed: false,
+    nodes, params, children, checks, state,
+    pending: new Map(starts.map(index => [index, new Set()])),
+    activeDispatches: new Map(), completed: false,
   };
 }
 
-function staticNodeAvailable(block, index) {
+function canStartStaticNode(block, index, dispatches) {
+  for (const dispatch of dispatches) {
+    if (dispatch.active >= dispatch.limit) return false;
+  }
   const check = block.checks[index];
   if (check === undefined) return false;
   const [, policy, edges, required] = check;
@@ -29,13 +33,7 @@ function staticNodeAvailable(block, index) {
 }
 
 function startStaticNode(block, index, node) {
-  const {state, pendingDispatches, activeDispatches} = block;
-  const dispatches = pendingDispatches.get(index);
-  pendingDispatches.delete(index);
-  if (dispatches) {
-    for (const dispatch of dispatches) dispatch.active += 1;
-    activeDispatches.set(index, dispatches);
-  }
+  const {state, pending, activeDispatches} = block;
   if (state.stepCount >= state.workflow.max_steps) {
     throw vfError("VF_MAX_STEPS", "workflow exceeded max_steps", state.workflow);
   }
@@ -45,6 +43,10 @@ function startStaticNode(block, index, node) {
   if (policy === "all") {
     for (const edge of edges) state.activeEdges.delete(edge);
   }
+  const dispatches = pending.get(index);
+  for (const dispatch of dispatches) dispatch.active += 1;
+  activeDispatches.set(index, dispatches);
+  pending.delete(index);
   return inputs;
 }
 
@@ -55,137 +57,121 @@ function releaseStaticDispatch(block, index) {
 
 function activateStaticRoutes(block, index, outputs, inputs) {
   const [node, , routes, terminal, limit] = block.nodes[index];
-  const {state, pendingDispatches, ready, queued} = block;
+  const {state, pending} = block;
   const values = conditionValues(inputs, outputs);
   const envelopes = outputEnvelopes(node, outputs);
   for (const envelope of envelopes) recordCandidate(state, envelope);
-  const targets = [];
+  for (const [, edge, , condition] of routes) {
+    if (edge !== null && condition !== null) state.activeEdges.delete(edge);
+  }
+  const targets = new Set();
+  const transfers = new Map();
   for (const [target, edge, accepts, condition] of routes) {
+    if (block.checks[target] === undefined) continue;
     if (condition !== null && !conditionMatches(condition, values)) continue;
     const targetId = block.nodes[target][0].id;
     if (edge !== null) {
       state.activeEdges.add(edge);
-      targets.push(target);
+      targets.add(target);
       emitTrace(state.root, "edge_activated", {source: node.id, target: targetId, path: state.path});
     }
-    if (accepts !== null) deliverStatic(envelopes, state, targetId, accepts);
+    if (accepts !== null) transfers.set(targetId, accepts);
   }
-  if (terminal) {
-    block.completed = true;
-    return;
+  for (const [targetId, accepts] of transfers) {
+    deliverStatic(envelopes, state, targetId, accepts);
   }
-  if (limit !== null) {
-    const dispatch = {limit, active: 0};
-    for (const target of targets) {
-      if (!pendingDispatches.has(target)) pendingDispatches.set(target, new Set());
-      pendingDispatches.get(target).add(dispatch);
-    }
+  // Only scheduling routes create triggers. A blocked trigger remains pending
+  // so an independent transfer can satisfy its requirements on a later turn.
+  const dispatch = limit === null ? null : {limit, active: 0};
+  for (const target of targets) {
+    if (!pending.has(target)) pending.set(target, new Set());
+    if (dispatch !== null) pending.get(target).add(dispatch);
   }
-  enqueueStaticTargets(targets, ready, queued);
+  if (terminal) block.completed = true;
 }
 
 function staticNodeLocation(node, state) {
   return {nodeId: node.id, nodePath: nodePath(state, node.id), blockPath: formatBlockPath(state.path)};
 }
 
-function staticFailureDetails(location, failure) {
-  return {...location, code: failure.code, message: failure.message};
+function* staticNodeLifecycle(program, block, index, hook, asynchronous) {
+  const {state} = block;
+  const [node, [execute, target]] = block.nodes[index];
+  const location = staticNodeLocation(node, state);
+  const event = {...location, type: node.definition_id};
+  try {
+    const inputs = startStaticNode(block, index, node);
+    yield hook(state.root, "beforeNode", event);
+    if (asynchronous) throwIfAborted(state.root.signal, state.workflow, event.nodePath, event.blockPath);
+    const outputs = yield execute(program, block, index, node, target, inputs);
+    finishStaticNode(node, state);
+    yield hook(state.root, "afterNode", {...event, outputKeys: Object.keys(outputs || {}).sort()});
+    if (asynchronous) throwIfAborted(state.root.signal, state.workflow, event.nodePath, event.blockPath);
+    activateStaticRoutes(block, index, outputs, inputs);
+  } catch (cause) {
+    const failure = recordExecutionFailure(state.root, cause, state.workflow, state.path, node.id);
+    yield hook(state.root, "nodeFailed", runtimeFailureDetails(failure, location), true);
+    throw failure;
+  }
 }
 
-function executeStaticBlockSync(program, call, initial, root, path, entry) {
-  const location = {blockPath: formatBlockPath(path), path: [...path]};
-  const workflow = staticBlockMetadata(program, call, root, entry);
-  try {
-    invokeRuntimeHookSync(root, "beforeBlock", {...location, path: [...path]});
-    const block = openStaticBlock(program, call, initial, root, path, entry, workflow);
-    const {state, ready, queued, nodes} = block;
-    while (ready.length) {
-      const index = ready.shift();
-      queued.delete(index);
-      if (staticNodeAvailable(block, index)) {
-        const [node, [execute, target]] = nodes[index];
-        const event = {...staticNodeLocation(node, state), type: node.definition_id};
-        try {
-          const inputs = startStaticNode(block, index, node);
-          invokeRuntimeHookSync(root, "beforeNode", event);
-          const outputs = execute(program, block, index, node, target, inputs);
-          finishStaticNode(node, state);
-          invokeRuntimeHookSync(root, "afterNode", {...event, outputKeys: Object.keys(outputs || {}).sort()});
-          activateStaticRoutes(block, index, outputs, inputs);
-        } catch (cause) {
-          const failure = ensureErrorLocation(cause, workflow, path, node.id);
-          invokeRuntimeHookSync(root, "nodeFailed", staticFailureDetails(staticNodeLocation(node, state), failure), true);
-          throw failure;
-        }
-      }
+function dispatchStaticBlockSync(program, block) {
+  const {state, pending} = block;
+  while (pending.size) {
+    throwIfAborted(state.root.signal, state.workflow);
+    let progressed = false;
+    for (const [index, dispatches] of [...pending]) {
+      if (!canStartStaticNode(block, index, dispatches)) continue;
+      progressed = true;
+      runLifecycleSync(staticNodeLifecycle(program, block, index, invokeRuntimeHookSync, false));
       releaseStaticDispatch(block, index);
     }
-    const publicOutputs = finalizeOutputs(state);
-    invokeRuntimeHookSync(root, "afterBlock", location);
-    return {publicOutputs, candidates: state.candidates, completed: block.completed};
+    if (!progressed) break;
+  }
+}
+
+async function dispatchStaticBlockAsync(program, block, running) {
+  const {state, pending} = block;
+  while (pending.size || running.size) {
+    throwIfAborted(state.root.signal, state.workflow);
+    for (const [index, dispatches] of pending) {
+      if (state.root.signal.aborted) break;
+      if (running.has(index) || !canStartStaticNode(block, index, dispatches)) continue;
+      const execution = runLifecycleAsync(staticNodeLifecycle(program, block, index, invokeRuntimeHookAsync, true));
+      running.set(index, execution.then(() => ({index}), error => ({index, error})));
+    }
+    if (!running.size) break;
+    const outcome = await Promise.race(running.values());
+    running.delete(outcome.index);
+    releaseStaticDispatch(block, outcome.index);
+    if (outcome.error) throw outcome.error;
+  }
+}
+
+function* staticBlockLifecycle(hook, dispatch, running, program, call, initial, root, path, entry) {
+  const location = {blockPath: formatBlockPath(path), path: [...path]};
+  const workflow = staticBlockMetadata(program, call, root, entry);
+  try {
+    yield hook(root, "beforeBlock", {...location, path: [...path]});
+    const block = openStaticBlock(program, call, initial, root, path, entry, workflow);
+    yield dispatch(program, block, running);
+    const publicOutputs = finalizeOutputs(block.state);
+    yield hook(root, "afterBlock", location);
+    return {publicOutputs, candidates: block.state.candidates, completed: block.completed};
   } catch (cause) {
-    const failure = ensureErrorLocation(cause, workflow, path);
-    invokeRuntimeHookSync(root, "blockFailed", staticFailureDetails(location, failure), true);
+    const failure = recordExecutionFailure(root, cause, workflow, path);
+    if (running) yield Promise.all(running.values());
+    yield hook(root, "blockFailed", runtimeFailureDetails(failure, location), true);
     throw failure;
   }
 }
 
-async function executeStaticBlockAsync(program, call, initial, root, path, entry) {
-  const running = new Map();
-  const location = {blockPath: formatBlockPath(path), path: [...path]};
-  const workflow = staticBlockMetadata(program, call, root, entry);
-  try {
-    await invokeRuntimeHookAsync(root, "beforeBlock", {...location, path: [...path]});
-    const block = openStaticBlock(program, call, initial, root, path, entry, workflow);
-    const {state, ready, queued, nodes, pendingDispatches} = block;
-    async function executeReady(index) {
-      if (!staticNodeAvailable(block, index)) return;
-      const [node, [execute, target]] = nodes[index];
-      const event = {...staticNodeLocation(node, state), type: node.definition_id};
-      try {
-        const inputs = startStaticNode(block, index, node);
-        await invokeRuntimeHookAsync(root, "beforeNode", event);
-        const outputs = await execute(program, block, index, node, target, inputs);
-        finishStaticNode(node, state);
-        await invokeRuntimeHookAsync(root, "afterNode", {...event, outputKeys: Object.keys(outputs || {}).sort()});
-        activateStaticRoutes(block, index, outputs, inputs);
-      } catch (cause) {
-        const failure = ensureErrorLocation(cause, workflow, path, node.id);
-        await invokeRuntimeHookAsync(root, "nodeFailed", staticFailureDetails(staticNodeLocation(node, state), failure), true);
-        throw failure;
-      }
-    }
-    while (ready.length || running.size) {
-      throwIfAborted(root.signal, state.workflow);
-      for (const index of ready.splice(0)) {
-        queued.delete(index);
-        const dispatches = pendingDispatches.get(index);
-        if (running.has(index) || (dispatches && [...dispatches].some(dispatch => dispatch.active >= dispatch.limit))) {
-          enqueueStaticTargets([index], ready, queued);
-          continue;
-        }
-        running.set(index, executeReady(index).then(() => ({index}), error => ({index, error})));
-      }
-      if (!running.size) break;
-      const outcome = await Promise.race(running.values());
-      running.delete(outcome.index);
-      releaseStaticDispatch(block, outcome.index);
-      if (outcome.error) throw outcome.error;
-    }
-    const publicOutputs = finalizeOutputs(state);
-    await invokeRuntimeHookAsync(root, "afterBlock", location);
-    return {publicOutputs, candidates: state.candidates, completed: block.completed};
-  } catch (cause) {
-    root.controller.abort(cause);
-    for (const outcome of await Promise.all(running.values())) {
-      if (outcome.error && outcome.error !== cause && (outcome.error.code !== "VF_ABORTED" || outcome.error.cleanupErrors?.length)) {
-        (cause.cleanupErrors ||= []).push(outcome.error);
-      }
-    }
-    const failure = ensureErrorLocation(cause, workflow, path);
-    await invokeRuntimeHookAsync(root, "blockFailed", staticFailureDetails(location, failure), true);
-    throw failure;
-  }
+function executeStaticBlockSync(...args) {
+  return runLifecycleSync(staticBlockLifecycle(invokeRuntimeHookSync, dispatchStaticBlockSync, null, ...args));
+}
+
+function executeStaticBlockAsync(...args) {
+  return runLifecycleAsync(staticBlockLifecycle(invokeRuntimeHookAsync, dispatchStaticBlockAsync, new Map(), ...args));
 }
 
 function staticBlockMetadata(program, call, root, entry) {

@@ -4,7 +4,7 @@ from vibeflow.targets.python.sdk import node
 
 
 
-@node(id="math.choose",node_type="vibeflow.node",flow_kind="decision",rulesets=["vibeflow.process"],contract={
+@node(id="math.choose",node_type="vibeflow.type.decision",contract={
     "requires":[{"type":"math.seed","cardinality":"exactly_one","display_name":"Seed"}],
     "provides":[{"key":"stop_route","type":"math.stop","display_name":"Stop"}],
     "input_semantics":{"math.seed":["Requested execution path"]},"output_semantics":{"stop_route":["Choose explicit Kill or normal continuation"]}})
@@ -13,7 +13,7 @@ class Choose:
         return {"stop_route":inputs["math.seed"]["value"]["stop"]}
 
 
-@node(**{'id': 'math.ready_to_kill', 'node_type': 'vibeflow.node', 'flow_kind': 'workflow-io', 'rulesets': ['vibeflow.process'], 'contract': {'requires': [{'type': 'math.seed', 'cardinality': 'exactly_one', 'display_name': 'math.seed'}, {'type': 'example.instance', 'cardinality': 'exactly_one', 'display_name': 'example.instance'}], 'provides': [], 'input_semantics': {'math.seed': ['Cancellation protocol input'], 'example.instance': ['Cancellation protocol input']}, 'output_semantics': {}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'receive'}]})
+@node(**{'id': 'math.ready_to_kill', 'node_type': 'vibeflow.type.workflow', 'contract': {'requires': [{'type': 'math.seed', 'cardinality': 'exactly_one', 'display_name': 'math.seed'}, {'type': 'example.instance', 'cardinality': 'exactly_one', 'display_name': 'example.instance'}], 'provides': [], 'input_semantics': {'math.seed': ['Cancellation protocol input'], 'example.instance': ['Cancellation protocol input']}, 'output_semantics': {}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'receive'}]})
 class ReadyToKill:
     async def run_pure(self,inputs,params,context):
         message=await context.workflow.receive({"port":"ready"})
@@ -22,7 +22,7 @@ class ReadyToKill:
         return {}
 
 
-@node(**{'id': 'math.receive_next', 'node_type': 'vibeflow.node', 'flow_kind': 'workflow-io', 'rulesets': ['vibeflow.process'], 'contract': {'requires': [{'type': 'math.request', 'cardinality': 'exactly_one', 'display_name': 'math.request'}, {'type': 'math.reply', 'cardinality': 'exactly_one', 'display_name': 'math.reply'}], 'provides': [{'key': 'message', 'type': 'example.message', 'display_name': 'message'}], 'input_semantics': {'math.request': ['Cancellation protocol input'], 'math.reply': ['Cancellation protocol input']}, 'output_semantics': {'message': ['Cancellation protocol result']}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'send'}, {'operation': 'receive'}]})
+@node(**{'id': 'math.receive_next', 'node_type': 'vibeflow.type.workflow', 'contract': {'requires': [{'type': 'math.request', 'cardinality': 'exactly_one', 'display_name': 'math.request'}, {'type': 'math.reply', 'cardinality': 'exactly_one', 'display_name': 'math.reply'}], 'provides': [{'key': 'message', 'type': 'example.message', 'display_name': 'message'}], 'input_semantics': {'math.request': ['Cancellation protocol input'], 'math.reply': ['Cancellation protocol input']}, 'output_semantics': {'message': ['Cancellation protocol result']}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'send'}, {'operation': 'receive'}]})
 class ReceiveNext:
     async def run_pure(self,inputs,params,context):
         request,reply=(inputs[k]["value"] for k in ("math.request","math.reply"))
@@ -36,7 +36,7 @@ class ReceiveNext:
                 "case_id":request["case_id"],"c_id":reply["c_id"],"cleanup":"finished"}})
 
 
-@node(**{'id': 'math.cancelled', 'node_type': 'vibeflow.node', 'flow_kind': 'workflow-io', 'rulesets': ['vibeflow.process'], 'contract': {'requires': [{'type': 'math.seed', 'cardinality': 'exactly_one', 'display_name': 'math.seed'}, {'type': 'example.result', 'cardinality': 'exactly_one', 'display_name': 'example.result'}], 'provides': [{'key': 'answer', 'type': 'math.answer', 'display_name': 'answer'}], 'input_semantics': {'math.seed': ['Cancellation protocol input'], 'example.result': ['Cancellation protocol input']}, 'output_semantics': {'answer': ['Cancellation protocol result']}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'receive'}]})
+@node(**{'id': 'math.cancelled', 'node_type': 'vibeflow.type.workflow', 'contract': {'requires': [{'type': 'math.seed', 'cardinality': 'exactly_one', 'display_name': 'math.seed'}, {'type': 'example.result', 'cardinality': 'exactly_one', 'display_name': 'example.result'}], 'provides': [{'key': 'answer', 'type': 'math.answer', 'display_name': 'answer'}], 'input_semantics': {'math.seed': ['Cancellation protocol input'], 'example.result': ['Cancellation protocol input']}, 'output_semantics': {'answer': ['Cancellation protocol result']}, 'params_schema': {'expected_workflows': {'type': 'array', 'items': {'type': 'object'}}}, 'params_defaults': {'expected_workflows': []}}, 'workflow_operations': [{'operation': 'receive'}]})
 class Cancelled:
     async def run_pure(self,inputs,params,context):
         seed,status=(inputs[k]["value"] for k in ("math.seed","example.result"))

@@ -22,18 +22,22 @@
         "description": "Runs input."
       },
       {
-        "value": 5,
         "id": "request",
         "definition_id": "sandbox.effect_request",
         "display_name": "Request",
-        "description": "Runs request."
+        "description": "Runs request.",
+        "config": {
+          "value": 5
+        }
       },
       {
-        "delta": 1,
         "id": "add_result",
         "definition_id": "sandbox.io_result_add",
         "display_name": "Add Result",
-        "description": "Runs add_result."
+        "description": "Runs add_result.",
+        "config": {
+          "delta": 1
+        }
       },
       {
         "id": "end",

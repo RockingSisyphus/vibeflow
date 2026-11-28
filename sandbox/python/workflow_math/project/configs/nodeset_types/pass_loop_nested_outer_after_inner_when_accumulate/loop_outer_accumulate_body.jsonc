@@ -60,9 +60,11 @@
       {
         "display_name": "Init Inner",
         "description": "Copies outer state into inner-loop scoped keys and resets the inner counter.",
-        "inner_start": 0,
         "id": "init_inner",
-        "definition_id": "semantic.inner_loop_init"
+        "definition_id": "semantic.inner_loop_init",
+        "config": {
+          "inner_start": 0
+        }
       },
       {
         "display_name": "Inner Bool Loop",
@@ -146,9 +148,11 @@
       {
         "display_name": "Advance Outer",
         "description": "Carries the inner total back to outer state and advances the outer counter.",
-        "outer_limit": 99,
         "id": "advance_outer",
-        "definition_id": "semantic.outer_advance"
+        "definition_id": "semantic.outer_advance",
+        "config": {
+          "outer_limit": 99
+        }
       },
       {
         "display_name": "Outer Body End",

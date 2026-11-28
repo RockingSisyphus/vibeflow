@@ -16,7 +16,6 @@ class _HealthValidationState:
     node_similarities: dict = field(default_factory=dict)
     nodeset_findings: dict = field(default_factory=dict)
     fingerprints: dict = field(default_factory=dict)
-    mainline: dict = field(default_factory=dict)
     rule_executions: list = field(default_factory=list)
     call_effect_policies: list = field(default_factory=list)
     rule_selections: list = field(default_factory=list)
@@ -26,8 +25,11 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     global_config=None, purity_policy=None,
     source_context=None, rule_phase="static", quality_policy=None, compilation=None, entry=None):
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
-    from vibeflow.targets.python.project.check_session import current_python_check
+    from vibeflow.core.compiler import CoreCompilations
+    from vibeflow.targets.python.project.check_session import CheckedPythonScope, current_python_check
+    from vibeflow.targets.python.runtime.helpers import planned_items
     session = current_python_check(registry) if registry is not None else None
+    compilations = session.core_compilations if session is not None else CoreCompilations()
     if compilation is None and session is not None:
         compilation = session.compiler_stage(graph)
     if session is not None:
@@ -60,7 +62,8 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     try:
         compiler = GraphCompiler()
         if compilation is None:
-            compilation = compiler.compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry)
+            compilation = compiler.compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry,
+                compilations=compilations)
         elif registry is not None:
             compilation = compiler._refresh_rule_facts(compilation, registry=registry)
     except GraphCompileError as exc:
@@ -70,11 +73,12 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     if session is not None:
         session.compilation_input = graph
         session.compilation = compilation
-    graph, compiled = compilation.workflow.graph, compilation.compiled_graph
+    full_graph = compilation.workflow.graph
     if rule_phase == "run" and entry is not None:
-        from vibeflow.core.workflows.entries import execution_graph, project_entry
-        graph, compiled = project_entry(graph, compiled, entry)
-        graph = execution_graph(graph)
+        from vibeflow.core.workflows.entries import project_execution_entry
+        compilation = project_execution_entry(compilation, entry)
+    graph, compiled = compilation.workflow.graph, compilation.compiled_graph
+    planned = planned_items(graph)
     if registry is not None and source_context is not None:
         for call in source_context.calls:
             key = (call.owner,call.node_id)
@@ -83,13 +87,23 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
                 source_report.effect_scopes.get(call.definition_id,"unconstrained"))
             if key in source_report.call_node_metrics:
                 state.node_metrics[call.node_id] = dict(source_report.call_node_metrics[key])
+    if registry is not None:
+        from vibeflow.core.config.binding import bind_graph_config
+        available = set(registry.available())
+        config = bind_graph_config(graph, lambda key: registry.descriptor(key) if key in available else None,
+            global_config=global_config, path_graph=full_graph, include_drafts=not graph.selected_entry)
+        _append_findings(state, config.findings)
+        if session is not None:
+            session.remember_call_config(full_graph, graph.selected_entry, global_config,
+                                         CheckedPythonScope(compilation, config, planned))
     execute_workflow_rules(graph, state, registry=registry, source_context=source_context, phase=rule_phase,
         purity_policy=purity_policy, quality_policy=quality_policy,
-        global_config=global_config, compiled=compiled, compilation_findings=compilation.findings, source_report=source_report)
+        global_config=global_config, compiled=compiled, compilation_findings=compilation.findings, source_report=source_report,
+        implementation_facts=compilation.workflow.implementation_facts, compilations=compilations)
     if registry is not None:
         from vibeflow.targets.python.runtime.contracts import graph_sync_findings
         _append_findings(state, graph_sync_findings(graph, registry, source_context=source_context))
-    report = _build_health_report(graph, compiled, plugin_registry, state)
+    report = _build_health_report(graph, compiled, plugin_registry, state, planned=planned)
     if graph.selected_entry:
         from dataclasses import replace
         report = replace(report, info={**report.info, "entry": graph.selected_entry})

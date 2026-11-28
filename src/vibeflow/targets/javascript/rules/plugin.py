@@ -1,16 +1,12 @@
 """Assemble the JavaScript standard Rule Plugin."""
 from vibeflow.targets.javascript.rules.node.handlers import javascript_source_bindings
-
-
-def javascript_rule_bindings():
-    from vibeflow.targets.javascript.rules.graph import workflow_topic_handlers, workflow_plan_handlers
-    from vibeflow.targets.javascript.rules.source_quality import javascript_project_bindings
-    return {**javascript_source_bindings(), **workflow_topic_handlers(), **workflow_plan_handlers(),
-        **javascript_project_bindings()}
+from vibeflow.targets.javascript.rules.source_quality import javascript_project_bindings
 
 
 def builtin_plugin():
-    from vibeflow.targets.javascript.rules import builtin_rule_resources, builtin_declaration_origins
-    from vibeflow.targets.shared.rule_support.plugin import make_builtin_plugin
-    rules, rulesets = builtin_rule_resources()
-    return make_builtin_plugin(rules, rulesets, javascript_rule_bindings(), declaration_origins=builtin_declaration_origins())
+    from vibeflow.targets.javascript.rulesets.standard import standard_rulesets
+    from vibeflow.targets.shared.rule_support.plugin import make_standard_plugin
+
+    return make_standard_plugin(standard_rulesets, {
+        **javascript_source_bindings(), **javascript_project_bindings(),
+    })

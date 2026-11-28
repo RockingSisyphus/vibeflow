@@ -5,7 +5,6 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 from vibeflow.core.descriptors.json_values import DescriptorModelError, freeze_mapping, thaw_json
-from vibeflow.core.constants import FLOW_KINDS
 from vibeflow.core.contracts import CARDINALITIES, DataProvider, DataRequirement
 
 
@@ -318,7 +317,6 @@ class NodeDescriptor:
     display_name: str
     description: str
     version: str
-    flow_kind: str
     contract: NodeContractDescriptor
     node_type: str
     implementations: tuple[ImplementationDescriptor, ...] = ()
@@ -353,12 +351,6 @@ class NodeDescriptor:
             "version",
             _required_text(self.version, field_name="node.version"),
         )
-        flow_kind = _required_text(self.flow_kind, field_name="node.flow_kind")
-        if flow_kind not in FLOW_KINDS:
-            raise DescriptorModelError(
-                f"node.flow_kind must be one of {sorted(FLOW_KINDS)}"
-            )
-        object.__setattr__(self, "flow_kind", flow_kind)
         if not isinstance(self.contract, NodeContractDescriptor):
             raise DescriptorModelError(
                 "node.contract must be a NodeContractDescriptor"
@@ -384,7 +376,11 @@ class NodeDescriptor:
             _string_tuple(self.base_libs, field_name="node.base_libs"),
         )
         from vibeflow.core.workflows.operations import normalize_operations
-        object.__setattr__(self, "workflow_operations", normalize_operations(self.workflow_operations))
+        try:
+            workflow_operations = normalize_operations(self.workflow_operations)
+        except ValueError as exc:
+            raise DescriptorModelError(f"Node {self.id!r}: {exc}") from exc
+        object.__setattr__(self, "workflow_operations", workflow_operations)
         object.__setattr__(self, "author", _optional_text(self.author))
         object.__setattr__(
             self,
@@ -410,7 +406,6 @@ class NodeDescriptor:
             "display_name": self.display_name,
             "description": self.description,
             "version": self.version,
-            "flow_kind": self.flow_kind,
             "tags": list(self.tags),
             "external": self.external,
             "contract": self.contract.to_dict(),

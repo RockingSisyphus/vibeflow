@@ -16,7 +16,8 @@ function nodeWorkflow(state, node, execution) {
   }
   function suspended(name, request) {
     const promise = (async () => {
-      try { return await awaitWithAbort(operation(name, request), signal, state.workflow, location.nodePath, location.blockPath); }
+      // The invocation owns the actual host operation through cooperative stop.
+      try { return await operation(name, request); }
       catch (error) {
         if (signal?.aborted) throwIfAborted(signal, state.workflow, location.nodePath, location.blockPath);
         throw error;

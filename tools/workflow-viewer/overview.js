@@ -21,6 +21,9 @@ window.VFOverview=(project,records,navigate)=>{
       if(latest){const button=element("button","查看最新快照");button.onclick=()=>navigate(latest.id,"flow");item.append(button);}
       for(const relation of workflow.relations||[]){const ref=relation.workflow;item.append(element("p",relation.call_path.join("/")+" · "+relation.operation+" → "+ref.root+"/"+ref.path+(ref.entry?" · 入口 "+ref.entry:"")+(relation.expected?" · 预期交互":"")));}
       if(workflow.error)item.append(element("p","配置错误："+workflow.error));
+      for(const issue of workflow.diagnostics||[]){
+        item.append(element("p",issue.call_path.join("/")+" · "+issue.message));
+      }
       group.append(item);
     }
     root.append(group);

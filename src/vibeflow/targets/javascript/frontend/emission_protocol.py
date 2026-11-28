@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 from vibeflow.block_compiler.model import (
-    ConditionPlan,
     LoopPlan,
     PipelineInputSpec,
     PipelineOutputSpec,
     RoutePlan,
 )
+from vibeflow.core.conditions import Condition
+from vibeflow.core.readiness import CallReadiness
 from vibeflow.targets.javascript.frontend.bindings import (
     JavascriptCallBinding,
     JavascriptSchemaMemberOrder,
@@ -26,7 +27,6 @@ class EmissionNode(Protocol):
     requires: Sequence[object]
     provides: Sequence[object]
     params: Mapping[str, Any]
-    flow_kind: str
     join_policy: str
     max_concurrency: int
     is_terminal: bool
@@ -35,7 +35,6 @@ class EmissionNode(Protocol):
     subplan: "EmissionWorkflow | None"
     loop: object
     completion: str
-    schedule: str
     executor: str
     workflow_operations: Mapping[str, Any]
 
@@ -49,6 +48,7 @@ class EmissionWorkflow(Protocol):
     routes: Sequence[object]
     order: Sequence[str]
     entries: Sequence[str]
+    readiness: Mapping[str, CallReadiness]
     max_steps: int
     schemas: Mapping[str, Mapping[str, Any]]
     entry_mode: str
@@ -149,7 +149,7 @@ class BoundRouteView:
         return self.source_plan.target
 
     @property
-    def condition(self) -> ConditionPlan | None:
+    def condition(self) -> Condition | None:
         return self.source_plan.condition
 
     @property

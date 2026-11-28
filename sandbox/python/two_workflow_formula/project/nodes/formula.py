@@ -7,14 +7,14 @@ def value(inputs, name):
     return inputs[f"formula.{name}"]["value"]
 
 
-@node(id="formula.boundary", node_type="vibeflow.node", flow_kind="terminal", rulesets=[],
+@node(id="formula.boundary", node_type="vibeflow.type.terminal", rulesets=[],
       display_name="流程边界", description="标记一次计算的开始或结束，不执行算术操作。", contract={})
 class Boundary:
     def run_pure(self, inputs, params):
         return {}
 
 
-@node(id="formula.sum", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.sum", node_type="vibeflow.type.process",
       display_name="求两数之和", description="把 x 和 y 相加，得到整数 s。",
       contract={
           "requires": [
@@ -30,7 +30,7 @@ class AddInputs:
         return {"sum": value(inputs, "x") + value(inputs, "y")}
 
 
-@node(id="formula.difference", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.difference", node_type="vibeflow.type.process",
       display_name="求两数之差", description="用 x 减去 y，保留正负号。",
       contract={
           "requires": [
@@ -46,7 +46,7 @@ class SubtractInputs:
         return {"difference": value(inputs, "x") - value(inputs, "y")}
 
 
-@node(id="formula.double", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.double", node_type="vibeflow.type.process",
       display_name="把差值乘以 2", description="将差值翻倍，得到 2 × (x − y)。",
       contract={
           "requires": [
@@ -63,8 +63,8 @@ class DoubleDifference:
         return {"double_difference": 2 * value(inputs, "difference")}
 
 
-@node(id="formula.invoke_product", node_type="vibeflow.node", flow_kind="workflow-io",
-      rulesets=["vibeflow.process"], display_name="交给另一流程计算乘积",
+@node(id="formula.invoke_product", node_type="vibeflow.type.workflow",
+      display_name="交给另一流程计算乘积",
       description="只传入两数之和 s，等待另一流程返回 s × (s + 1)。",
       workflow_operations=[{"operation": "invoke_sync"}],
       contract={
@@ -83,7 +83,7 @@ class InvokeProduct:
         return {"product": result["product"]}
 
 
-@node(id="formula.combine", node_type="vibeflow.node", rulesets=["vibeflow.process"],
+@node(id="formula.combine", node_type="vibeflow.type.process",
       display_name="三项相加得到结果", description="等乘积项、差值项和平方与差距项都准备好，再相加。",
       contract={
           "requires": [

@@ -1,24 +1,31 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Set
 from dataclasses import dataclass, field, replace
+from functools import cached_property
+
 from vibeflow.core.algorithms import strongly_connected_components
 from vibeflow.core.constants import (
-    FLOW_KIND_DECISION,
-    FLOW_KIND_GLOBAL_STATE,
-    FLOW_KIND_PREDEFINED,
+    FlowKind,
     TARGET_FEATURE_EXECUTION_LOCKS,
     TARGET_FEATURE_GLOBAL_STATE,
 )
 from vibeflow.core.contracts import provider_keys
+from vibeflow.core.contract_resolution import EffectiveGraphs
+from vibeflow.core.findings import HealthFinding
 from vibeflow.core.flow import (
     LOOP_DEFINITION_IDS,
     STATUS_PLANNED,
     EdgeSpec,
+    ExecutionLockSpec,
+    ResolvedEdge,
     GraphConfig,
     NodeCallSpec,
     NodesetTypeSpec,
 )
-from vibeflow.core.mainline import MainlineFinding, analyze_mainline
+from vibeflow.core.edge_roles import resolve_edges
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
+from vibeflow.core.readiness import mixed_dependency_cycles
 from vibeflow.core.models import (
     CoreCompilation,
     CoreCompileRequest,
@@ -27,37 +34,106 @@ from vibeflow.core.models import (
     TargetFeatureSet,
     ValidatedWorkflow,
 )
+from vibeflow.core.workflows.entries import CompiledEntry, entry_memberships, project_entry_config
+
+
+@dataclass(frozen=True)
+class ExecutionLockBinding:
+    key: str
+    scope: str
+    inherited: bool = False
+
+
+def inherit_execution_lock(
+    declared: ExecutionLockBinding | None, enclosing: ExecutionLockBinding | None,
+) -> ExecutionLockBinding | None:
+    if declared is not None and not declared.inherited:
+        return declared
+    if enclosing is not None and not enclosing.inherited:
+        return replace(enclosing, inherited=True)
+    return enclosing
+
+
+@dataclass(frozen=True)
+class ExecutionDomains:
+    """Checked locks and ambient-state calls, indexed by invocation path."""
+
+    block_locks: Mapping[tuple[str, ...], ExecutionLockBinding] = field(default_factory=dict)
+    call_locks: Mapping[tuple[str, ...], ExecutionLockBinding] = field(default_factory=dict)
+    global_state_paths: tuple[tuple[str, ...], ...] = ()
+
+    @cached_property
+    def global_state_scopes(self) -> frozenset[tuple[str, ...]]:
+        return frozenset(path[:length] for path in self.global_state_paths for length in range(len(path) + 1))
+
+    def select(self, active: Set[str]) -> ExecutionDomains:
+        return ExecutionDomains(
+            block_locks={path: lock for path, lock in self.block_locks.items() if not path or path[0] in active},
+            call_locks={path: lock for path, lock in self.call_locks.items() if path[0] in active},
+            global_state_paths=tuple(path for path in self.global_state_paths if path[0] in active),
+        )
+
+    def local_block_lock(self, enclosing: ExecutionLockBinding | None, *, nested: bool) -> ExecutionLockBinding | None:
+        declared = self.block_locks.get(())
+        if declared is not None and nested:
+            declared = replace(declared, scope="block")
+        return inherit_execution_lock(declared, enclosing)
+
+    def local_call_lock(self, name: str, enclosing: ExecutionLockBinding | None) -> ExecutionLockBinding | None:
+        return inherit_execution_lock(self.call_locks.get((name,)), enclosing)
 
 
 @dataclass(frozen=True)
 class CompiledGraph:
     order: tuple[str, ...]
-    explicit_edges: tuple[EdgeSpec, ...]
-    data_edges: tuple[EdgeSpec, ...]
-    effective_edges: tuple[EdgeSpec, ...]
+    edges: tuple[ResolvedEdge, ...]
     providers: dict[str, str]
     consumers: dict[str, tuple[str, ...]]
-    flow_kinds: dict[str, str]
+    flow_kinds: dict[str, FlowKind]
     effect_scopes: dict[str, str] = field(default_factory=dict)
-    contains_global_state: bool = False
-    mainline_edges: tuple[EdgeSpec, ...] = ()
-    data_bypass_edges: tuple[EdgeSpec, ...] = ()
-    schedule_edges: tuple[EdgeSpec, ...] = ()
-    transfer_edges: tuple[EdgeSpec, ...] = ()
-    edge_roles_resolved: bool = False
-    entry_providers: dict[str, dict[str, str]] = field(default_factory=dict)
+    execution_domains: ExecutionDomains = field(default_factory=ExecutionDomains)
+    entries: dict[str, CompiledEntry] = field(default_factory=dict)
 
     @property
-    def resolved_schedule_edges(self) -> tuple[EdgeSpec, ...]:
-        if self.edge_roles_resolved:
-            return self.schedule_edges
-        return self.effective_edges
+    def entry_providers(self) -> dict[str, dict[str, str]]:
+        return {name: entry.topology.providers for name, entry in self.entries.items()}
+
+    def with_effect_scopes(self, scopes: dict[str, str]) -> CompiledGraph:
+        if scopes == self.effect_scopes:
+            return self
+        entries = {name: replace(entry, topology=replace(entry.topology,
+            effect_scopes={key: scopes[key] for key in entry.topology.order if key in scopes}))
+            for name, entry in self.entries.items()}
+        return replace(self, effect_scopes=scopes, entries=entries)
+
+    def to_dict(self) -> dict[str, object]:
+        """The finite compilation facts exposed to plugins and workers."""
+        return {
+            "order": list(self.order),
+            "edges": [edge.to_dict() for edge in self.edges],
+            "providers": dict(self.providers),
+            "consumers": {key: list(nodes) for key, nodes in self.consumers.items()},
+            "flow_kinds": {key: kind.value for key, kind in self.flow_kinds.items()},
+            "effect_scopes": dict(self.effect_scopes),
+            "global_state_paths": [list(path) for path in self.global_state_paths],
+            "entry_providers": {name: dict(providers) for name, providers in self.entry_providers.items()},
+        }
 
     @property
-    def resolved_transfer_edges(self) -> tuple[EdgeSpec, ...]:
-        if self.edge_roles_resolved:
-            return self.transfer_edges
-        return self.effective_edges
+    def global_state_paths(self) -> tuple[tuple[str, ...], ...]:
+        return self.execution_domains.global_state_paths
+
+    @property
+    def contains_global_state(self) -> bool:
+        return bool(self.global_state_paths)
+
+    @cached_property
+    def schedule_edges(self) -> tuple[ResolvedEdge, ...]:
+        return tuple(edge for edge in self.edges if edge.schedule)
+
+    @cached_property
+    def transfer_edges(self) -> tuple[ResolvedEdge, ...]:
+        return tuple(edge for edge in self.edges if edge.transfer)
 
 
 @dataclass
@@ -93,17 +169,36 @@ class GraphCompiler:
         ).compiled_graph
 
 
+class CoreCompilations:
+    """Share definition contracts and reuse equivalent topology within one operation."""
+
+    def __init__(self):
+        self._effective_graphs = EffectiveGraphs()
+        self._compiled = {}
+
+    def compile(self, request: CoreCompileRequest) -> CoreCompilation:
+        key = (id(request.graph), request.owner, request.target_features, request.known_nodeset_types, request.declaration_only)
+        variants = self._compiled.setdefault(key, [])
+        facts = request.implementation_facts
+        for previous, compilation in variants:
+            previous_facts = previous.implementation_facts
+            if previous_facts is facts or (previous_facts == facts and previous_facts.to_dict() == facts.to_dict()):
+                return compilation
+        compilation = _compile_graph(request, self._effective_graphs.bind(request.graph, facts))
+        variants.append((request, compilation))
+        return compilation
+
+
 def compile_core(request: CoreCompileRequest) -> CoreCompilation:
     """Compile an in-memory workflow without Target or Tooling side effects."""
 
+    return _compile_graph(request, EffectiveGraphs().bind(request.graph, request.implementation_facts))
+
+
+def _compile_graph(request: CoreCompileRequest, graph: GraphConfig) -> CoreCompilation:
     implementations = request.implementation_facts
-    graph = _resolve_effective_graph(
-        request.graph,
-        implementations=implementations,
-    )
     nodeset_types = set(request.known_nodeset_types or graph.nodeset_types)
     nodes_by_name = {node.id: node for node in graph.nodes}
-    _validate_resolved_node_contracts(graph, implementations=implementations)
     _validate_node_definitions(
         tuple(graph.nodes),
         implementations=implementations,
@@ -115,7 +210,6 @@ def compile_core(request: CoreCompileRequest) -> CoreCompilation:
         allow_exclusive=bool(graph.entries),
     )
     consumers = _collect_consumers(graph)
-    effective_edges = _deduplicate_edges(graph.edges)
     flow_kinds = _node_flow_kinds(
         nodes_by_name,
         implementations=implementations,
@@ -123,83 +217,40 @@ def compile_core(request: CoreCompileRequest) -> CoreCompilation:
     )
     effect_scopes = _node_effect_scopes(
         nodes_by_name,
-        flow_kinds=flow_kinds,
         implementations=implementations,
         nodeset_types=nodeset_types,
     )
-    implemented_global_state_locks = _implemented_global_state_lock_keys(
+    domains, execution_lock_paths = _resolve_execution_domains(
         graph,
         implementations=implementations,
         known_nodeset_types=nodeset_types,
+        flow_kinds=flow_kinds,
+        declaration_only=request.declaration_only,
     )
-    implemented_global_state_nodes = frozenset(implemented_global_state_locks)
-    implemented_execution_lock_nodes = _implemented_execution_lock_paths(
-        graph,
-        known_nodeset_types=nodeset_types,
-    )
-    contains_global_state = bool(implemented_global_state_nodes)
-    _validate_execution_lock_nesting(
-        graph,
-        known_nodeset_types=nodeset_types,
-        owner=request.owner,
-    )
-    _validate_target_features(
-        graph,
-        target_features=request.target_features,
-        implemented_global_state_nodes=implemented_global_state_nodes,
-        implemented_execution_lock_nodes=implemented_execution_lock_nodes,
-    )
-    mainline = analyze_mainline(
-        graph,
-        effective_edges,
-        flow_kinds,
-        owner=request.owner,
-    )
-    _validate_effective_edge_roles(
-        effective_edges,
-        schedule_edges=mainline.schedule_edges,
-        transfer_edges=mainline.transfer_edges,
-    )
-    _validate_no_explicit_cycles(
-        nodes_by_name,
-        mainline.schedule_edges,
-        owner=request.owner,
-        role="schedule",
-    )
-    _validate_no_explicit_cycles(
-        nodes_by_name,
-        mainline.transfer_edges,
-        owner=request.owner,
-        role="transfer",
-    )
-    _validate_routing_edge_conditions(graph.edges, flow_kinds=flow_kinds)
+    if not request.declaration_only:
+        _validate_target_features(
+            target_features=request.target_features,
+            domains=domains,
+            implemented_execution_lock_nodes=execution_lock_paths,
+        )
+    edges = resolve_edges(graph.edges, flow_kinds)
+    _validate_effective_edge_roles(edges)
     compiled = CompiledGraph(
         order=tuple(node.id for node in graph.nodes),
-        explicit_edges=graph.edges,
-        data_edges=mainline.data_bypass_edges,
-        effective_edges=effective_edges,
+        edges=edges,
         providers=providers,
         consumers=consumers,
         flow_kinds=flow_kinds,
         effect_scopes=effect_scopes,
-
-        contains_global_state=contains_global_state,
-        mainline_edges=mainline.mainline_edges,
-        data_bypass_edges=mainline.data_bypass_edges,
-        schedule_edges=mainline.schedule_edges,
-        transfer_edges=mainline.transfer_edges,
-        edge_roles_resolved=True,
+        execution_domains=domains,
     )
+    _validate_no_explicit_cycles(nodes_by_name, compiled.schedule_edges, owner=request.owner, role="schedule")
+    _validate_no_explicit_cycles(nodes_by_name, compiled.transfer_edges, owner=request.owner, role="transfer")
+    _validate_routing_edge_conditions(graph.edges, flow_kinds=flow_kinds)
     if graph.entries:
-        from vibeflow.core.workflows.entries import project_entry
-        entry_providers = {}
-        for name in graph.entries:
-            try:
-                selected, _ = project_entry(graph, compiled, name)
-            except ValueError as error:
-                raise GraphCompileError(str(error), "GRAPH.ENTRY.INVALID") from error
-            entry_providers[name] = _collect_providers(selected, input_keys=set(provider_keys(selected.inputs)))
-        compiled = replace(compiled, entry_providers=entry_providers)
+        compiled = replace(compiled, entries=_compile_entries(graph, compiled, owner=request.owner))
+    else:
+        _validate_joint_readiness(graph, compiled, owner=request.owner)
     return CoreCompilation(
         workflow=ValidatedWorkflow(
             graph=graph,
@@ -207,139 +258,43 @@ def compile_core(request: CoreCompileRequest) -> CoreCompilation:
             target_features=request.target_features,
         ),
         compiled_graph=compiled,
-        findings=(
-            *mainline.findings,
-            *_uncoordinated_global_state_findings(
-                implemented_global_state_locks,
-                owner=request.owner,
-            ),
+        findings=_uncoordinated_global_state_findings(
+            domains,
+            owner=request.owner,
         ),
     )
 
 
-def _resolve_effective_graph(
-    graph: GraphConfig,
-    *,
-    implementations: ImplementationFacts,
-) -> GraphConfig:
-    """Resolve one dynamic-programming state per graph definition.
-
-    Config owns call-site metadata and topology. Implemented node contracts come
-    from Target facts, while nodeset calls inherit their public nodeset contract.
-    Planned and system nodes retain the explicit contracts parsed from config.
-
-    A graph's ``nodeset_types`` mapping is a symbol table, not a child collection.
-    Every parsed nodeset body intentionally sees the same table for forward
-    references.  Resolve the root and each definition exactly once, then attach
-    one shared resolved symbol table to every state.  No state depends on a
-    child body's resolved nodes, so recursive evaluation is neither necessary
-    nor correct here.
-    """
-
-    definition_by_key = dict(graph.nodeset_types)
-    facts_by_definition = {fact.definition_id: fact for fact in implementations.nodes}
-    resolved_registry: dict[str, NodesetTypeSpec] = {}
-
-    # Bottom-up DP table.  ``None`` is the root state; every other key is the
-    # unique nodeset definition state identified by its type_key.
-    state_sources: tuple[tuple[str | None, GraphConfig], ...] = (
-        (None, graph),
-        *(
-            (type_key, nodeset.graph)
-            for type_key, nodeset in definition_by_key.items()
-        ),
-    )
-    resolved_states: dict[str | None, GraphConfig] = {}
-    for state_key, source_graph in state_sources:
-        resolved_states[state_key] = replace(
-            source_graph,
-            nodes=_resolve_effective_nodes(
-                source_graph.nodes,
-                definition_by_key=definition_by_key,
-                facts_by_definition=facts_by_definition,
-            ),
-            nodeset_types=resolved_registry,
-        )
-
-    for type_key, nodeset in definition_by_key.items():
-        resolved_registry[type_key] = replace(
-            nodeset,
-            graph=resolved_states[type_key],
-        )
-
-    return resolved_states[None]
-
-
-def _resolve_effective_nodes(
-    nodes: tuple[NodeCallSpec, ...],
-    *,
-    definition_by_key: dict[str, NodesetTypeSpec],
-    facts_by_definition: dict[str, ImplementationFact],
-) -> tuple[NodeCallSpec, ...]:
-    """Evaluate the contract transition for one DP graph state."""
-
-    resolved_nodes: list[NodeCallSpec] = []
-    for node in nodes:
-        if node.status == STATUS_PLANNED or node.definition_id in LOOP_DEFINITION_IDS:
-            resolved_nodes.append(node)
-            continue
-        nodeset = definition_by_key.get(node.definition_id)
-        if nodeset is not None:
-            resolved_nodes.append(
-                replace(
-                    node,
-                    requires=tuple(nodeset.requires),
-                    provides=tuple(nodeset.provides),
-                )
-            )
-            continue
-        fact = facts_by_definition.get(node.definition_id)
-        if fact is None:
-            resolved_nodes.append(node)
-            continue
-        resolved_nodes.append(
-            replace(
-                node,
-                requires=tuple(fact.requires),
-                provides=tuple(fact.provides),
-            )
-        )
-    return tuple(resolved_nodes)
-
-
-def _validate_resolved_node_contracts(
-    graph: GraphConfig,
-    *,
-    implementations: ImplementationFacts,
-    visited: set[int] | None = None,
-    visited_nodesets: set[str] | None = None,
-) -> None:
-    visited = set() if visited is None else visited
-    visited_nodesets = set() if visited_nodesets is None else visited_nodesets
-    if id(graph) in visited:
-        return
-    visited.add(id(graph))
-    for type_key, nodeset in graph.nodeset_types.items():
-        if type_key in visited_nodesets:
-            continue
-        visited_nodesets.add(type_key)
-        _validate_resolved_node_contracts(
-            nodeset.graph,
-            implementations=implementations,
-            visited=visited,
-            visited_nodesets=visited_nodesets,
-        )
+def _compile_entries(graph: GraphConfig, compiled: CompiledGraph, *, owner: str) -> dict[str, CompiledEntry]:
+    try:
+        memberships = tuple(entry_memberships(graph.entries, compiled))
+    except ValueError as error:
+        raise GraphCompileError(str(error), "GRAPH.ENTRY.INVALID") from error
+    entries = {}
+    for name, active in memberships:
+        selected = project_entry_config(graph, name, active)
+        topology = replace(compiled,
+            order=tuple(node for node in compiled.order if node in active),
+            edges=tuple(edge for edge in compiled.edges if edge.source in active and edge.target in active),
+            providers=_collect_providers(selected, input_keys=set(provider_keys(selected.inputs))),
+            consumers={key: tuple(node for node in nodes if node in active) for key, nodes in compiled.consumers.items()},
+            flow_kinds={key: value for key, value in compiled.flow_kinds.items() if key in active},
+            effect_scopes={key: value for key, value in compiled.effect_scopes.items() if key in active},
+            execution_domains=compiled.execution_domains.select(active))
+        _validate_joint_readiness(selected, topology, owner=owner)
+        entries[name] = CompiledEntry(selected.nodes, selected.edges, selected.inputs, selected.outputs,
+            topology, _uncoordinated_global_state_findings(topology.execution_domains, owner=owner))
+    return entries
 
 
 def _validate_target_features(
-    graph: GraphConfig,
     *,
     target_features: TargetFeatureSet,
-    implemented_global_state_nodes: frozenset[str],
-    implemented_execution_lock_nodes: frozenset[str],
+    domains: ExecutionDomains,
+    implemented_execution_lock_nodes: set[str],
 ) -> None:
     if (
-        implemented_global_state_nodes
+        domains.global_state_paths
         and not target_features.supports(TARGET_FEATURE_GLOBAL_STATE)
     ):
         raise GraphCompileError(
@@ -352,11 +307,11 @@ def _validate_target_features(
             details={
                 "target": target_features.target,
                 "feature": TARGET_FEATURE_GLOBAL_STATE,
-                "nodes": sorted(implemented_global_state_nodes),
+                "nodes": sorted({".".join(path) for path in domains.global_state_paths}),
             },
         )
     if (
-        (graph.execution_lock is not None or implemented_execution_lock_nodes)
+        (() in domains.block_locks or implemented_execution_lock_nodes)
         and not target_features.supports(TARGET_FEATURE_EXECUTION_LOCKS)
     ):
         raise GraphCompileError(
@@ -368,7 +323,7 @@ def _validate_target_features(
             details={
                 "target": target_features.target,
                 "feature": TARGET_FEATURE_EXECUTION_LOCKS,
-                "root": graph.execution_lock is not None,
+                "root": () in domains.block_locks,
                 "nodes": sorted(implemented_execution_lock_nodes),
             },
         )
@@ -416,7 +371,7 @@ def _collect_providers(
     providers: dict[str, str] = {}
     ambiguous = set()
     for node in graph.nodes:
-        if not _node_is_executable(node, graph):
+        if not _node_is_executable(node, graph.nodeset_types):
             continue
         for provider_spec in node.provides:
             key = provider_spec.key
@@ -436,28 +391,16 @@ def _collect_providers(
 def _collect_consumers(graph: GraphConfig) -> dict[str, tuple[str, ...]]:
     consumers: dict[str, list[str]] = {}
     for node in graph.nodes:
-        if not _node_is_executable(node, graph):
+        if not _node_is_executable(node, graph.nodeset_types):
             continue
         for requirement in node.requires:
             consumers.setdefault(requirement.type, []).append(node.id)
     return {key: tuple(values) for key, values in consumers.items()}
 
 
-def _deduplicate_edges(edges: tuple[EdgeSpec, ...]) -> tuple[EdgeSpec, ...]:
-    """Collapse only identical declarations; never combine conditions or roles."""
-    return tuple(dict.fromkeys(edges))
-
-
-def _validate_effective_edge_roles(
-    edges: tuple[EdgeSpec, ...],
-    *,
-    schedule_edges: tuple[EdgeSpec, ...],
-    transfer_edges: tuple[EdgeSpec, ...],
-) -> None:
-    scheduled = set(schedule_edges)
-    transferred = set(transfer_edges)
+def _validate_effective_edge_roles(edges: tuple[ResolvedEdge, ...]) -> None:
     for edge in edges:
-        if edge in scheduled or edge in transferred:
+        if edge.schedule or edge.transfer:
             continue
         raise GraphCompileError(
             (
@@ -474,7 +417,19 @@ def _validate_effective_edge_roles(
         )
 
 
-def explicit_flow_cycles(nodes_by_name: dict[str, NodeCallSpec], edges: tuple[EdgeSpec, ...], *, owner: str = "pipeline") -> tuple[dict[str, object], ...]:
+def _validate_joint_readiness(graph: GraphConfig, compiled: CompiledGraph, *, owner: str) -> None:
+    cycles = mixed_dependency_cycles(graph, compiled)
+    if cycles:
+        entry = f" entry '{graph.selected_entry}'" if graph.selected_entry else ""
+        raise GraphCompileError(
+            f"{owner}{entry} has calls waiting on each other through scheduling and required inputs: "
+            + ", ".join(cycles[0]["members"]),
+            "GRAPH.READINESS.DEADLOCK",
+            details={"owner": owner, "entry": graph.selected_entry, "cycles": list(cycles)},
+        )
+
+
+def explicit_flow_cycles(nodes_by_name: dict[str, NodeCallSpec], edges: tuple[ResolvedEdge, ...], *, owner: str = "pipeline") -> tuple[dict[str, object], ...]:
     adjacency: dict[str, list[str]] = {name: [] for name in nodes_by_name}
     for edge in edges:
         if edge.source in nodes_by_name and edge.target in nodes_by_name:
@@ -536,11 +491,11 @@ def _validate_no_explicit_cycles(
     )
 
 
-def _validate_routing_edge_conditions(edges: tuple[EdgeSpec, ...], *, flow_kinds: dict[str, str]) -> None:
+def _validate_routing_edge_conditions(edges: tuple[EdgeSpec, ...], *, flow_kinds: dict[str, FlowKind]) -> None:
     if not flow_kinds:
         return
     for edge in edges:
-        if flow_kinds.get(edge.source) == FLOW_KIND_DECISION and not edge.when:
+        if flow_kinds.get(edge.source) == FlowKind.DECISION and not edge.when:
             raise GraphCompileError(
                 f"edge {edge.source}->{edge.target} from routing node must declare when",
                 "GRAPH.DECISION.MISSING_EDGE_CONDITION",
@@ -552,30 +507,21 @@ def _node_flow_kinds(
     *,
     implementations: ImplementationFacts,
     nodeset_types: set[str],
-) -> dict[str, str]:
-    kinds: dict[str, str] = {}
+) -> dict[str, FlowKind]:
+    kinds = {}
     for name, spec in nodes_by_name.items():
-        if spec.status == STATUS_PLANNED:
-            kinds[name] = spec.flow_kind
-            continue
-        if spec.definition_id in LOOP_DEFINITION_IDS:
-            kinds[name] = FLOW_KIND_PREDEFINED
-            continue
-        if spec.definition_id in nodeset_types:
-            kinds[name] = FLOW_KIND_PREDEFINED
+        if spec.definition_id in LOOP_DEFINITION_IDS or spec.definition_id in nodeset_types:
             continue
         implementation = implementations.get(spec.definition_id)
-        if implementation is None:
-            kinds[name] = ""
-            continue
-        kinds[name] = implementation.flow_kind
+        kind = spec.flow_kind if spec.status == STATUS_PLANNED else implementation.flow_kind if implementation else None
+        if kind is not None:
+            kinds[name] = kind
     return kinds
 
 
 def _node_effect_scopes(
     nodes_by_name: dict[str, NodeCallSpec],
     *,
-    flow_kinds: dict[str, str],
     implementations: ImplementationFacts,
     nodeset_types: set[str],
 ) -> dict[str, str]:
@@ -602,15 +548,14 @@ def _node_effect_scopes(
 
 
 def _uncoordinated_global_state_findings(
-    implemented_global_state_locks: dict[str, str],
+    domains: ExecutionDomains,
     *,
     owner: str,
-) -> tuple[MainlineFinding, ...]:
+) -> tuple[HealthFinding, ...]:
     return tuple(
-        MainlineFinding(
+        HealthFinding(
             rule_id="GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED",
-            source=node_path,
-            target="",
+            severity="warning", object_type="node", object_id=node_path, failure_layer="topology",
             message=(
                 f"global_state node '{node_path}' has no effective "
                 "execution_lock and will run without coordination"
@@ -618,6 +563,8 @@ def _uncoordinated_global_state_findings(
             details={
                 "owner": owner,
                 "node": node_path,
+                "source": node_path,
+                "target": "",
                 "severity": "warning",
                 "execution_lock": None,
                 "suggested_fixes": [
@@ -625,253 +572,80 @@ def _uncoordinated_global_state_findings(
                 ],
             },
         )
-        for node_path, lock_key in implemented_global_state_locks.items()
-        if not lock_key
+        for path in domains.global_state_paths
+        if path not in domains.call_locks
+        for node_path in (".".join(path),)
     )
 
 
-def _implemented_global_state_lock_keys(
+def _resolve_execution_domains(
     graph: GraphConfig,
     *,
     implementations: ImplementationFacts,
     known_nodeset_types: set[str],
-) -> dict[str, str]:
-    """Return effective lock keys for executable global-state nodes.
+    flow_kinds: dict[str, FlowKind],
+    declaration_only: bool,
+) -> tuple[ExecutionDomains, set[str]]:
+    """Resolve per-call locks, validating only the paths that will execute."""
+    block_locks = {}
+    call_locks = {}
+    global_state_paths = []
+    implemented_lock_paths: set[str] = set()
 
-    Planned call sites and planned nodeset definitions are architecture-only,
-    so their complete descendant trees are excluded from execution facts.
-    The active-definition guard keeps malformed recursive nodeset graphs from
-    recursing forever; the normal dependency validation still reports cycles.
-    """
+    def bind(declaration: ExecutionLockSpec | None, enclosing: ExecutionLockBinding | None,
+             path: tuple[str, ...], scope: str, *, graph_lock: bool, executable: bool):
+        if declaration is not None and executable and path:
+            qualified = ".".join(path)
+            if enclosing is not None and declaration.key != enclosing.key:
+                subject = f"{'block' if graph_lock else 'node'} '{qualified}'"
+                raise GraphCompileError(
+                    f"{subject} nests execution_lock key '{declaration.key}' inside "
+                    f"incompatible key '{enclosing.key}'; nested locks must reuse one key",
+                    "GRAPH.EXECUTION_LOCK.NESTED_KEY_CONFLICT",
+                    details={"subject": subject, "parent_key": enclosing.key, "child_key": declaration.key},
+                )
+            implemented_lock_paths.add(qualified)
+        declared = ExecutionLockBinding(declaration.key, scope) if declaration is not None else None
+        return inherit_execution_lock(declared, enclosing)
 
-    return _collect_implemented_global_state_lock_keys(
-        graph,
-        implementations=implementations,
-        known_nodeset_types=known_nodeset_types,
-        nodeset_registry=graph.nodeset_types,
-        path=(),
-        inherited_lock_key="",
-        active_nodesets=frozenset(),
-    )
+    def visit(current, registry, kinds, path, enclosing, active):
+        block_lock = bind(current.execution_lock, enclosing, path, "block" if path else "root",
+                          graph_lock=True, executable=not declaration_only)
+        if block_lock is not None:
+            block_locks[path] = block_lock
 
-
-def _collect_implemented_global_state_lock_keys(
-    graph: GraphConfig,
-    *,
-    implementations: ImplementationFacts,
-    known_nodeset_types: set[str],
-    nodeset_registry: dict[str, NodesetTypeSpec],
-    path: tuple[str, ...],
-    inherited_lock_key: str,
-    active_nodesets: frozenset[str],
-) -> dict[str, str]:
-    local_registry = dict(nodeset_registry)
-    local_registry.update(graph.nodeset_types)
-    available_nodeset_types = set(known_nodeset_types) | set(local_registry)
-    flow_kinds = _node_flow_kinds(
-        {node.id: node for node in graph.nodes},
-        implementations=implementations,
-        nodeset_types=available_nodeset_types,
-    )
-    graph_lock_key = (
-        graph.execution_lock.key if graph.execution_lock is not None else ""
-    )
-    active_lock_key = graph_lock_key or inherited_lock_key
-    found: dict[str, str] = {}
-    for node in graph.nodes:
-        if not _node_is_executable(
-            node,
-            graph,
-            nodeset_registry=local_registry,
-        ):
-            continue
-        node_path = (*path, node.id)
-        node_lock_key = (
-            node.execution_lock.key if node.execution_lock is not None else ""
-        )
-        effective_lock_key = node_lock_key or active_lock_key
-        if flow_kinds.get(node.id) == FLOW_KIND_GLOBAL_STATE:
-            found[".".join(node_path)] = effective_lock_key
-        target = _executed_nodeset_target(node, local_registry)
-        if not target or target in active_nodesets:
-            continue
-        nodeset = local_registry.get(target)
-        if nodeset is None or nodeset.status == STATUS_PLANNED:
-            continue
-        found.update(
-            _collect_implemented_global_state_lock_keys(
-                nodeset.graph,
+        for node in current.nodes:
+            target = nodeset_call_target(node)
+            child = registry.get(target)
+            runs = not declaration_only and _node_is_executable(node, registry)
+            node_path = (*path, node.id)
+            scope = "block" if child is not None or node.definition_id in LOOP_DEFINITION_IDS else "node"
+            lock = bind(node.execution_lock, block_lock, node_path, scope, graph_lock=False, executable=runs)
+            if lock is not None:
+                call_locks[node_path] = lock
+            if runs and child is None and kinds.get(node.id) == FlowKind.GLOBAL_STATE:
+                global_state_paths.append(node_path)
+            if not runs or child is None or target in active:
+                continue
+            available = {**registry, **child.graph.nodeset_types}
+            child_kinds = _node_flow_kinds(
+                {spec.id: spec for spec in child.graph.nodes},
                 implementations=implementations,
-                known_nodeset_types=available_nodeset_types,
-                nodeset_registry=local_registry,
-                path=node_path,
-                inherited_lock_key=effective_lock_key,
-                active_nodesets=active_nodesets | {target},
+                nodeset_types=known_nodeset_types | available.keys(),
             )
-        )
-    return found
+            visit(child.graph, available, child_kinds, node_path, lock, active | {target})
 
-
-def _implemented_execution_lock_paths(
-    graph: GraphConfig,
-    *,
-    known_nodeset_types: set[str],
-) -> frozenset[str]:
-    return frozenset(
-        _collect_implemented_execution_lock_paths(
-            graph,
-            known_nodeset_types=known_nodeset_types,
-            nodeset_registry=graph.nodeset_types,
-            path=(),
-            active_nodesets=frozenset(),
-        )
-    )
-
-
-def _validate_execution_lock_nesting(
-    graph: GraphConfig,
-    *,
-    known_nodeset_types: set[str],
-    owner: str,
-    inherited_key: str = "",
-    nodeset_registry: dict[str, NodesetTypeSpec] | None = None,
-    path: tuple[str, ...] = (),
-    active_nodesets: frozenset[str] = frozenset(),
-) -> None:
-    """Require nested lock scopes to reuse their active ancestor key."""
-
-    local_registry = dict(nodeset_registry or {})
-    local_registry.update(graph.nodeset_types)
-    available_nodeset_types = set(known_nodeset_types) | set(local_registry)
-    graph_key = graph.execution_lock.key if graph.execution_lock is not None else ""
-    active_key = _nested_execution_lock_key(
-        inherited_key,
-        graph_key,
-        subject=(owner if not path else f"block '{'.'.join(path)}'"),
-    )
-    for node in graph.nodes:
-        if not _node_is_executable(
-            node,
-            graph,
-            nodeset_registry=local_registry,
-        ):
-            continue
-        node_path = (*path, node.id)
-        node_key = (
-            node.execution_lock.key if node.execution_lock is not None else ""
-        )
-        nested_key = _nested_execution_lock_key(
-            active_key,
-            node_key,
-            subject=f"node '{'.'.join(node_path)}'",
-        )
-        target = _executed_nodeset_target(node, local_registry)
-        if not target or target in active_nodesets:
-            continue
-        nodeset = local_registry.get(target)
-        if nodeset is None or nodeset.status == STATUS_PLANNED:
-            continue
-        _validate_execution_lock_nesting(
-            nodeset.graph,
-            known_nodeset_types=available_nodeset_types,
-            owner=owner,
-            inherited_key=nested_key,
-            nodeset_registry=local_registry,
-            path=node_path,
-            active_nodesets=active_nodesets | {target},
-        )
-
-
-def _nested_execution_lock_key(
-    current: str,
-    requested: str,
-    *,
-    subject: str,
-) -> str:
-    if current and requested and current != requested:
-        raise GraphCompileError(
-            (
-                f"{subject} nests execution_lock key '{requested}' inside "
-                f"incompatible key '{current}'; nested locks must reuse one key"
-            ),
-            "GRAPH.EXECUTION_LOCK.NESTED_KEY_CONFLICT",
-            details={
-                "subject": subject,
-                "parent_key": current,
-                "child_key": requested,
-            },
-        )
-    return requested or current
-
-
-def _collect_implemented_execution_lock_paths(
-    graph: GraphConfig,
-    *,
-    known_nodeset_types: set[str],
-    nodeset_registry: dict[str, NodesetTypeSpec],
-    path: tuple[str, ...],
-    active_nodesets: frozenset[str],
-) -> set[str]:
-    local_registry = dict(nodeset_registry)
-    local_registry.update(graph.nodeset_types)
-    available_nodeset_types = set(known_nodeset_types) | set(local_registry)
-    found: set[str] = set()
-    for node in graph.nodes:
-        if not _node_is_executable(
-            node,
-            graph,
-            nodeset_registry=local_registry,
-        ):
-            continue
-        node_path = (*path, node.id)
-        qualified_node = ".".join(node_path)
-        if node.execution_lock is not None:
-            found.add(qualified_node)
-        target = _executed_nodeset_target(node, local_registry)
-        if not target or target in active_nodesets:
-            continue
-        nodeset = local_registry.get(target)
-        if nodeset is None or nodeset.status == STATUS_PLANNED:
-            continue
-        if nodeset.graph.execution_lock is not None:
-            found.add(qualified_node)
-        found.update(
-            _collect_implemented_execution_lock_paths(
-                nodeset.graph,
-                known_nodeset_types=available_nodeset_types,
-                nodeset_registry=local_registry,
-                path=node_path,
-                active_nodesets=active_nodesets | {target},
-            )
-        )
-    return found
-
-
-def _executed_nodeset_target(
-    node: NodeCallSpec,
-    nodeset_registry: dict[str, NodesetTypeSpec],
-) -> str:
-    if node.definition_id in nodeset_registry:
-        return node.definition_id
-    if node.definition_id in LOOP_DEFINITION_IDS:
-        return node.loop.body
-    return ""
+    visit(graph, graph.nodeset_types, flow_kinds, (), None, frozenset())
+    return ExecutionDomains(block_locks, call_locks, tuple(global_state_paths)), implemented_lock_paths
 
 
 def _node_is_executable(
     node: NodeCallSpec,
-    graph: GraphConfig,
-    *,
-    nodeset_registry: dict[str, NodesetTypeSpec] | None = None,
+    nodeset_registry: dict[str, NodesetTypeSpec],
 ) -> bool:
     if node.status == STATUS_PLANNED:
         return False
-    local_registry = dict(nodeset_registry or {})
-    local_registry.update(graph.nodeset_types)
-    target = _executed_nodeset_target(node, local_registry)
-    if not target:
-        return True
-    nodeset = local_registry.get(target)
+    nodeset = nodeset_registry.get(nodeset_call_target(node))
     return nodeset is None or nodeset.status != STATUS_PLANNED
 
 

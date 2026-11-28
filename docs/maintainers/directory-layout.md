@@ -21,17 +21,16 @@ Core 的 `core/rules/` 负责公共 Rule/Ruleset 模型、资源选择、范围�
 
 Python 和 JavaScript Target 分别维护 `rules/`、`rulesets/`；Python SDK 代码位于 `sdk/`，JavaScript SDK 与运行脚本位于 `resources/`：
 
-- `rules/graph/` 定义和实现图级检查；`rules/node/` 定义和实现节点源码检查；`rules/source_quality.py` 提供 Target 源码检查声明；project/root 治理声明及其公共算法归 `targets/shared/rule_support/`。
-- `rulesets/` 定义组合、依赖、阶段入口、Workflow 默认；各 Target 自己表达支持范围，不在装配时修改另一语言的 Ruleset。
+- 各 Target 的 `rules/` 提供语言专属检查与绑定，`rulesets/` 声明各自的默认组合和阶段入口。
 - `sdk/` 与 `resources/` 按语言保存公开 SDK 及运行支持；NodeType 定义外观和默认规则，业务 Node 默认从 project/root 的 nodes/ 发现。业务 Node 与 Plugin 分离由默认 packages Rule 约束。
 - Target 的 `quality/` 提供事实、上下文、执行组织和报告，具体规则判断归 `rules/`。
-- `targets/shared/quality_support/` 和 `rule_support/` 提供共用算法、事实数据、Record 契约与装配辅助，包含共用纯算法与 project/root 治理声明，不依赖具体 Target。
+- `targets/shared/quality_support/` 和 `rule_support/` 提供共用算法、事实数据、Record 契约与装配辅助。共同采用的图、源码和 project/root 治理 Rule 声明及 Workflow 默认组合由共享层维护。
 
 `tooling/project/` 按清单、resources 准备与 governance 编排组织项目准备；模型不执行文件 IO。完整项目审查生成 PROJECT_ARCHITECTURE.jsonc，workflow 架构登记由 architecture_registration 单独处理。
 
 CLI 的结果范围与内置检查说明由 `tooling/application/result_scope.py` 维护，不进入 Core。
 
-资源声明来源和实现来源分别记录：图检查可复用共用算法，但声明的来源仍是对应 Target 的 `rules/`；Ruleset 的来源是对应 `rulesets/`。
+资源声明来源和实现来源分别记录。共享 Rule 指向实际声明模块，原生实现指向对应绑定函数。语言专属组合指向各 Target 的 `rulesets/`。
 
 ## 产物与证据
 

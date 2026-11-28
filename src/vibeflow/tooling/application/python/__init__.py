@@ -9,6 +9,7 @@ _EXPORTS = {
     "build_python_aot": ("vibeflow.tooling.application.python.build", "build_python_aot"),
     "PythonBuildResult": ("vibeflow.tooling.application.python.build", "PythonBuildResult"),
     "PythonBuildRequest": ("vibeflow.tooling.application.python.build", "PythonBuildRequest"),
+    "PythonBuildError": ("vibeflow.tooling.application.python.build", "PythonBuildError"),
     "PythonBundle": ("vibeflow.tooling.application.python.bundle", "PythonBundle"),
     "load_bundle": ("vibeflow.tooling.application.python.bundle", "load_bundle"),
     "CheckedRunError": (
@@ -20,13 +21,13 @@ _EXPORTS = {
         "CheckedRunResult",
     ),
     "run_checked_async": ("vibeflow.tooling.application.python.runner", "run_checked_async"),
-    "run_workspace_checked_async": ("vibeflow.tooling.application.python.async_workspace", "run_workspace_checked_async"),
+    "run_workspace_checked_async": ("vibeflow.tooling.application.python.source_run", "run_workspace_checked_async"),
     "run_checked": (
         "vibeflow.tooling.application.python.runner",
         "run_checked",
     ),
     "run_workspace_checked": (
-        "vibeflow.tooling.application.python.workspace_service",
+        "vibeflow.tooling.application.python.source_run",
         "run_workspace_checked",
     ),
 }

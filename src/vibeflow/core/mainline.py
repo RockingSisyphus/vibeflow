@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from vibeflow.core.constants import FLOW_KIND_DECISION, FLOW_KIND_TERMINAL
-from vibeflow.core.flow import EdgeSpec, GraphConfig, JOIN_POLICY_ALL
+from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow import GraphConfig, JOIN_POLICY_ALL, ResolvedEdge
 
 EDGE_CLASS_MAINLINE = "mainline"
 EDGE_CLASS_DATA_BYPASS = "data_bypass"
@@ -19,124 +19,19 @@ class MainlineFinding:
     details: Mapping[str, object]
 
 
-@dataclass(frozen=True)
-class MainlineAnalysis:
-    owner: str
-    mainline_edges: tuple[EdgeSpec, ...]
-    data_bypass_edges: tuple[EdgeSpec, ...]
-    schedule_edges: tuple[EdgeSpec, ...]
-    transfer_edges: tuple[EdgeSpec, ...]
-    mainline_nodes: tuple[str, ...]
-    findings: tuple[MainlineFinding, ...] = ()
-
-    def edge_class(self, edge: EdgeSpec) -> str:
-        if edge in self.data_bypass_edges:
-            return EDGE_CLASS_DATA_BYPASS
-        if edge in self.mainline_edges:
-            return EDGE_CLASS_MAINLINE
-        return ""
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "owner": self.owner,
-            "mainline_edges": [_edge_summary(edge) for edge in self.mainline_edges],
-            "data_bypass_edges": [_edge_summary(edge) for edge in self.data_bypass_edges],
-            "schedule_edges": [_edge_summary(edge) for edge in self.schedule_edges],
-            "transfer_edges": [_edge_summary(edge) for edge in self.transfer_edges],
-            "mainline_nodes": list(self.mainline_nodes),
-            "findings": [
-                {
-                    "rule_id": finding.rule_id,
-                    "source": finding.source,
-                    "target": finding.target,
-                    "message": finding.message,
-                    "details": dict(finding.details),
-                }
-                for finding in self.findings
-            ],
-        }
-
-
-def analyze_mainline(graph: GraphConfig, edges: Sequence[EdgeSpec], flow_kinds: Mapping[str, str], *, owner: str = "pipeline") -> MainlineAnalysis:
-    all_edges = tuple(edges)
-
-    inferred_data_bypass_edges = tuple(
-        edge
-        for edge in all_edges
-        if _is_data_bypass_candidate(edge, all_edges, flow_kinds)
-    )
-    inferred_scheduled = {
-        edge
-        for edge in all_edges
-        if edge not in inferred_data_bypass_edges
-    }
-    schedule_edges = tuple(
-        edge
-        for edge in all_edges
-        if (
-            edge.schedule
-            if edge.schedule is not None
-            else edge in inferred_scheduled
-        )
-    )
-    transfer_edges = tuple(
-        edge
-        for edge in all_edges
-        if (edge.transfer if edge.transfer is not None else True)
-    )
-    scheduled = set(schedule_edges)
-    transferred = set(transfer_edges)
-    mainline_edges = schedule_edges
-    data_bypass_edges = tuple(
-        edge
-        for edge in all_edges
-        if edge not in scheduled and edge in transferred
-    )
-    mainline_nodes = tuple(
-        node.id
-        for node in graph.nodes
-        if _node_on_mainline(node.id, mainline_edges, flow_kinds)
-    )
-    findings = _mainline_findings(
-        graph,
-        all_edges,
-        mainline_edges,
-        data_bypass_edges,
-        flow_kinds=flow_kinds,
-        owner=owner,
-    )
-    return MainlineAnalysis(
-        owner=owner,
-        mainline_edges=mainline_edges,
-        data_bypass_edges=data_bypass_edges,
-        schedule_edges=schedule_edges,
-        transfer_edges=transfer_edges,
-        mainline_nodes=mainline_nodes,
-        findings=findings,
-    )
-
-
-def _is_data_bypass_candidate(edge: EdgeSpec, sync_edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, str]) -> bool:
-    if edge.when:
-        return False
-    if flow_kinds.get(edge.source) == FLOW_KIND_DECISION:
-        return False
-    return bool(_path_between(edge.source, edge.target, sync_edges, excluded_pair=edge.pair))
-
-
-def _node_on_mainline(node_name: str, mainline_edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, str]) -> bool:
-    if flow_kinds.get(node_name) == FLOW_KIND_TERMINAL:
-        return True
-    return any(edge.source == node_name or edge.target == node_name for edge in mainline_edges)
+def mainline_findings(graph, compiled, *, owner="pipeline"):
+    return _mainline_findings(graph, compiled.edges, compiled.schedule_edges,
+        tuple(edge for edge in compiled.edges if edge.transfer and not edge.schedule),
+        flow_kinds=compiled.flow_kinds, owner=owner)
 
 
 def _mainline_findings(
     graph: GraphConfig,
-    sync_edges: tuple[EdgeSpec, ...],
-    mainline_edges: tuple[EdgeSpec, ...],
-    data_bypass_edges: tuple[EdgeSpec, ...],
+    sync_edges: tuple[ResolvedEdge, ...],
+    mainline_edges: tuple[ResolvedEdge, ...],
+    data_bypass_edges: tuple[ResolvedEdge, ...],
     *,
-    flow_kinds: Mapping[str, str],
+    flow_kinds: Mapping[str, FlowKind],
     owner: str,
 ) -> tuple[MainlineFinding, ...]:
     findings: list[MainlineFinding] = []
@@ -175,7 +70,7 @@ def _mainline_findings(
         outgoing = schedule_outgoing.get(node.id, ())
         if len({edge.target for edge in outgoing}) <= 1:
             continue
-        if flow_kinds.get(node.id) == FLOW_KIND_DECISION:
+        if flow_kinds.get(node.id) == FlowKind.DECISION:
             continue
         if _fanout_has_explicit_join(outgoing, schedule_outgoing, {item.id: item for item in graph.nodes}):
             continue
@@ -199,7 +94,7 @@ def _mainline_findings(
         )
 
     for edge in mainline_edges:
-        if flow_kinds.get(edge.source) != FLOW_KIND_DECISION:
+        if flow_kinds.get(edge.source) != FlowKind.DECISION:
             continue
         if edge.target in can_reach_end:
             continue
@@ -248,8 +143,8 @@ def _mainline_findings(
 
 
 def _fanout_has_explicit_join(
-    outgoing: Sequence[EdgeSpec],
-    schedule_outgoing: Mapping[str, Sequence[EdgeSpec]],
+    outgoing: Sequence[ResolvedEdge],
+    schedule_outgoing: Mapping[str, Sequence[ResolvedEdge]],
     nodes_by_name: Mapping[str, object],
 ) -> bool:
     if len(outgoing) <= 1:
@@ -279,24 +174,24 @@ def _fanout_has_explicit_join(
     return len(predecessors) > 1 and getattr(nodes_by_name[join], "join_policy", "") == JOIN_POLICY_ALL
 
 
-def _start_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, str]) -> set[str]:
+def _start_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
     incoming = _incoming(edges)
     starts = {
         node.id
         for node in graph.nodes
-        if flow_kinds.get(node.id) == FLOW_KIND_TERMINAL and not incoming.get(node.id)
+        if flow_kinds.get(node.id) == FlowKind.TERMINAL and not incoming.get(node.id)
     }
     if starts:
         return starts
     return {node.id for node in graph.nodes[:1]}
 
 
-def _end_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, str]) -> set[str]:
+def _end_nodes(graph: GraphConfig, edges: tuple[ResolvedEdge, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
     outgoing = _outgoing(edges)
     ends = {
         node.id
         for node in graph.nodes
-        if flow_kinds.get(node.id) == FLOW_KIND_TERMINAL and not outgoing.get(node.id)
+        if flow_kinds.get(node.id) == FlowKind.TERMINAL and not outgoing.get(node.id)
     }
     if ends:
         return ends
@@ -306,57 +201,45 @@ def _end_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapp
 def _finding(
     rule_id: str,
     owner: str,
-    edge: EdgeSpec,
+    edge: ResolvedEdge,
     why_invalid: str,
     *,
     attempted: str,
     mainline_path: Sequence[str],
     branch_nodes: Sequence[str],
-    branch_edges: Sequence[EdgeSpec],
+    branch_edges: Sequence[ResolvedEdge],
     suggested_fixes: Sequence[str],
 ) -> MainlineFinding:
     details = {
         "owner": owner,
         "source": edge.source,
         "target": edge.target,
-        "edge": _edge_summary(edge),
+        "edge": edge.to_dict(),
         "edge_classification_attempted": attempted,
         "mainline_path": list(mainline_path),
-        "mainline_variant": list(mainline_path),
         "branch_nodes": list(branch_nodes),
-        "branch_edges": [_edge_summary(item) for item in branch_edges],
+        "branch_edges": [item.to_dict() for item in branch_edges],
         "why_invalid": why_invalid,
         "suggested_fixes": list(suggested_fixes),
     }
     return MainlineFinding(rule_id=rule_id, source=edge.source, target=edge.target, message=why_invalid, details=details)
 
 
-def _edge_summary(edge: EdgeSpec) -> dict[str, object]:
-    payload: dict[str, object] = {"from": edge.source, "to": edge.target}
-    if edge.when:
-        payload["when"] = edge.when
-    if edge.schedule is not None:
-        payload["schedule"] = edge.schedule
-    if edge.transfer is not None:
-        payload["transfer"] = edge.transfer
-    return payload
-
-
-def _outgoing(edges: tuple[EdgeSpec, ...]) -> dict[str, tuple[EdgeSpec, ...]]:
-    grouped: dict[str, list[EdgeSpec]] = {}
+def _outgoing(edges: tuple[ResolvedEdge, ...]) -> dict[str, tuple[ResolvedEdge, ...]]:
+    grouped: dict[str, list[ResolvedEdge]] = {}
     for edge in edges:
         grouped.setdefault(edge.source, []).append(edge)
     return {key: tuple(value) for key, value in grouped.items()}
 
 
-def _incoming(edges: tuple[EdgeSpec, ...]) -> dict[str, tuple[EdgeSpec, ...]]:
-    grouped: dict[str, list[EdgeSpec]] = {}
+def _incoming(edges: tuple[ResolvedEdge, ...]) -> dict[str, tuple[ResolvedEdge, ...]]:
+    grouped: dict[str, list[ResolvedEdge]] = {}
     for edge in edges:
         grouped.setdefault(edge.target, []).append(edge)
     return {key: tuple(value) for key, value in grouped.items()}
 
 
-def _walk(starts: set[str], outgoing: Mapping[str, Sequence[EdgeSpec]]) -> set[str]:
+def _walk(starts: set[str], outgoing: Mapping[str, Sequence[ResolvedEdge]]) -> set[str]:
     seen: set[str] = set()
     pending = list(starts)
     while pending:
@@ -369,7 +252,7 @@ def _walk(starts: set[str], outgoing: Mapping[str, Sequence[EdgeSpec]]) -> set[s
     return seen
 
 
-def _reverse_reachable(ends: set[str], edges: tuple[EdgeSpec, ...]) -> set[str]:
+def _reverse_reachable(ends: set[str], edges: tuple[ResolvedEdge, ...]) -> set[str]:
     incoming = _incoming(edges)
     seen: set[str] = set()
     pending = list(ends)
@@ -383,8 +266,8 @@ def _reverse_reachable(ends: set[str], edges: tuple[EdgeSpec, ...]) -> set[str]:
     return seen | ends
 
 
-def _path_between(source: str, target: str, edges: tuple[EdgeSpec, ...], *, excluded_pair: tuple[str, str] | None = None) -> list[str]:
-    outgoing = _outgoing(tuple(edge for edge in edges if edge.pair != excluded_pair))
+def _path_between(source: str, target: str, edges: tuple[ResolvedEdge, ...]) -> list[str]:
+    outgoing = _outgoing(edges)
     pending: list[tuple[str, list[str]]] = [(source, [source])]
     seen = {source}
     while pending:
@@ -399,7 +282,7 @@ def _path_between(source: str, target: str, edges: tuple[EdgeSpec, ...], *, excl
     return []
 
 
-def _first_mainline_path(starts: set[str], ends: set[str], edges: tuple[EdgeSpec, ...]) -> list[str]:
+def _first_mainline_path(starts: set[str], ends: set[str], edges: tuple[ResolvedEdge, ...]) -> list[str]:
     for start in sorted(starts):
         for end in sorted(ends):
             path = _path_between(start, end, edges)

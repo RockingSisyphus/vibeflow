@@ -35,7 +35,7 @@ window.VFInspector=(()=>{
     table(parent,[["业务 Node",facts.definition_id||facts.kind],["NodeType",nodeDefinition?.node_type],["类型说明",info.nodeType?.description],["状态",info.status],
       ["调用声明状态",facts.status!==info.status?facts.status:undefined],
       ["目标定义状态",definition?.status??facts.invokes?.target_status],
-      ["内部结构",facts.invokes?(info.expandable?"可原地展开":"暂无内部定义"):undefined],["流程类型",facts.flow_kind||t.flow_kind],
+      ["内部结构",facts.invokes?(info.expandable?"可原地展开":"暂无内部定义"):undefined],["节点类型",facts.node_type||info.nodeType?.id],["Core 角色",facts.flow_kind||t.flow_kind],
       ["调用职责",facts.role?.description],["业务定义说明",t.description||facts.info?.description||facts.description],
       ["Nodeset 说明",definition?.description],["版本",t.version||facts.version],["作者",t.author||facts.author],
       ["标签",facts.tags?.length?facts.tags:t.tags?.length?t.tags:undefined],
@@ -65,8 +65,15 @@ window.VFInspector=(()=>{
     }
     if(nonempty(definition?.global_config?.values??definition?.global_config)){const part=section(parent,"Nodeset 全局配置声明");table(part,Object.entries(values(definition.global_config)));}
     if(nonempty(facts.metadata)||nonempty(nodeDefinition?.metadata)){const part=section(parent,"补充元数据");table(part,[["调用",facts.metadata],["业务定义",nodeDefinition?.metadata]]);}
-    const rules=facts.selected_rulesets??facts.rulesets??nodeDefinition?.rulesets;
-    if(rules?.length){const part=section(parent,"规则声明");notes(part,rules);}
+    const selection=facts.rule_selection;
+    if(selection){
+      const part=section(parent,"局部规则");
+      const source={node_type:"NodeType 默认",node:"业务 Node 覆盖",call:"本次调用覆盖"};
+      const refs=value=>value===null?"继承":value.length?value:"[]（空列表）";
+      table(part,[["生效来源",source[selection.origin_kind]+" · "+selection.origin],
+                  ["生效规则",refs(selection.references)],["类型默认",refs(selection.type_defaults)],
+                  ["业务 Node",refs(selection.node_override)],["本次调用",refs(selection.call_override)]]);
+    }else if(facts.rulesets?.length){const part=section(parent,"规则声明");notes(part,facts.rulesets);}
     if(info.plannedBehavior){const part=section(parent,"计划节点行为");table(part,Object.entries(info.plannedBehavior));}
     const p=facts.preview_presentation||(facts.presentation?.values?facts.presentation:facts.effective_presentation);
     if(p){const part=section(parent,"展示样式");table(part,[["最终样式",p.values],["样式来源",p.sources]]);}
@@ -76,7 +83,7 @@ window.VFInspector=(()=>{
     const facts=info.facts;
     table(parent,[["连边类型",info.label],["起点",info.sourcePath||facts.from],["终点",info.targetPath||facts.to],
       ["触发条件",facts.when||"无条件"],["边的角色",info.roleLabels.length?info.roleLabels.join(" · "):"未提供调度角色"],
-      ["触发下游",info.roles.length?(info.scheduled?"是":"否"):undefined],["传递数据",info.roles.length?(info.transfer?"允许":"否"):undefined],
+      ["触发下游",info.hasRoles?(info.scheduled?"是":"否"):undefined],["传递数据",info.hasRoles?(info.transfer?"允许":"否"):undefined],
       ["关系",facts.relation]]);
     if(info.kind==="parallel")parent.append(element("p","此处标识可调度的分发 / 等待全部分支的汇合结构。实际执行仍受条件、并发限制和执行锁约束。"));
     const part=section(parent,"数据传递契约");

@@ -7,9 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from vibeflow.targets.shared.aot_publish import AotPublishError, atomic_publish_directory
-
-BUILD_MANIFEST_FORMAT = 'vibeflow.aot-build.v6'
+from vibeflow.targets.shared.aot_publish import AotPublishContract, AotPublishError, atomic_publish_directory
 
 
 @dataclass(frozen=True)
@@ -21,10 +19,9 @@ class BuildResult:
     files: tuple[str, ...]
 
 
-def artifact_manifest(staging, *, workflow, project_target, entry, plan_sha256, target_metadata,
-                      manifest_format=BUILD_MANIFEST_FORMAT):
-    return dict(format=manifest_format, abi_version=workflow.abi_version,
-        project_target=project_target, workflow_id=workflow.workflow_id,
+def artifact_manifest(staging, *, contract: AotPublishContract, workflow, entry, plan_sha256, target_metadata):
+    return dict(format=contract.manifest_format, abi_version=workflow.abi_version,
+        project_target=contract.project_target, workflow_id=workflow.workflow_id,
         entry_mode=workflow.entry_mode, entry=entry, plan_sha256=plan_sha256,
         target_metadata=target_metadata,
         files={p.relative_to(staging).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
@@ -32,7 +29,7 @@ def artifact_manifest(staging, *, workflow, project_target, entry, plan_sha256, 
 
 
 @contextmanager
-def staged_build(out_dir, *, replace=False, manifest_format=BUILD_MANIFEST_FORMAT):
+def staged_build(out_dir, *, contract: AotPublishContract, replace=False):
     output = Path(out_dir).expanduser().absolute()
     if not replace and os.path.lexists(output):
         raise AotPublishError("VF_BUILD_EXISTS", f"output directory already exists: {output}")
@@ -41,7 +38,7 @@ def staged_build(out_dir, *, replace=False, manifest_format=BUILD_MANIFEST_FORMA
         staging = Path(temporary) / 'dist'
         staging.mkdir()
         yield staging
-        atomic_publish_directory(staging, output, replace=replace, manifest_format=manifest_format)
+        atomic_publish_directory(staging, output, replace=replace, contract=contract)
 
 
 def write_manifest(staging, manifest):

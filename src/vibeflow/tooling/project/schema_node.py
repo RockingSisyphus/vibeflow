@@ -2,39 +2,33 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from vibeflow.tooling.project.schema_common import _validate_rule_selection, _error, _non_empty_string, _validate_node_configs, _validate_execution_lock, _validate_positive_int, _validate_provider_list, _validate_requirement_list, _warning
-from vibeflow.core.flow import JOIN_POLICIES, LOOP_DEFINITION_IDS, LOOP_WHILE_DEFINITION_ID, SIMILAR_TO_RELATIONSHIPS
+from vibeflow.tooling.project.schema_common import _validate_rule_selection, _error, _non_empty_string, _validate_node_configs, _validate_execution_lock, _validate_provider_list, _validate_requirement_list, _warning
+from vibeflow.core.config.node_shape import node_shape_issues, node_style_issues, parse_join_policy
+from vibeflow.core.flow import GraphConfigError, SIMILAR_TO_RELATIONSHIPS
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.constants import FLOW_KINDS
-from vibeflow.core.planned import PLANNED_BEHAVIOR_BLOCKING, PLANNED_BEHAVIOR_PYTHON_STUB, PLANNED_BEHAVIOR_TRANSPARENT, validate_stub_module_ref
-from vibeflow.core.style import NODE_STYLE_FIELDS, NODE_PRESENTATION_FIELDS, NODE_SHAPES, is_hex_color, is_reserved_system_color, normalize_hex_color
+from vibeflow.core.config.loop import parse_call_loop
+from vibeflow.core.planned import PlannedBehaviorError, parse_planned_behavior
 
-STATUSES = {"planned", "implemented"}
-
-def _validate_node(value: Any, prefix: str, findings: list[HealthFinding]) -> None:
-    if not isinstance(value, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.NODE_OBJECT", f"{prefix} must be an object", prefix))
+def _validate_node(
+    value: Any, prefix: str, findings: list[HealthFinding], *, nodeset_types: set[str],
+) -> None:
+    issues = tuple(node_shape_issues(value, prefix, nodeset_types=nodeset_types))
+    findings.extend(_error(code, message, path) for code, path, message in issues)
+    if not isinstance(value, Mapping) or any(code == "GRAPH.IO.MIGRATION" for code, _, _ in issues):
         return
-    if "io" in value or value.get("definition_id") == "vibeflow.io":
-        findings.append(_error("GRAPH.IO.MIGRATION", "use ordinary SDK nodes with explicit contracts; add terminal boundaries", prefix))
-        return
-    status = str(value.get("status", "implemented")).strip()
     if "rulesets" in value:
         _validate_rule_selection(value["rulesets"], f"{prefix}.rulesets", findings)
-    _validate_node_identity(value, prefix, findings, status=status)
+    status = str(value.get("status", "implemented")).strip()
     _validate_planned_behavior(value, prefix, findings, status=status)
-    _validate_node_contract_fields(
-        value,
-        prefix,
-        findings,
-        status=status,
-    )
+    if "requires" in value:
+        _validate_requirement_list(value["requires"], f"{prefix}.requires", findings, "CONFIG.SCHEMA.NODE_REQUIRES_LIST")
+    if "provides" in value:
+        _validate_provider_list(value["provides"], f"{prefix}.provides", findings, "CONFIG.SCHEMA.NODE_PROVIDES_LIST")
     _validate_node_config_fields(value, prefix, findings)
-    _validate_node_visual_fields(value, prefix, findings)
+    if "style" in value:
+        findings.extend(_error(code, message, path) for code, path, message in
+                        node_style_issues(value["style"], f"{prefix}.style"))
     _validate_node_similarity(value, prefix, findings)
-    _validate_node_async_fields(value, prefix, findings)
-    if "task_targets" in value:
-        findings.append(_error("GRAPH.TASK.MIGRATION", "declare normal nodes and explicit edges", prefix))
     _validate_node_join_policy(value, prefix, findings)
     _validate_node_loop(value, prefix, findings)
     if "execution_lock" in value:
@@ -44,123 +38,20 @@ def _validate_node(value: Any, prefix: str, findings: list[HealthFinding]) -> No
             findings,
         )
 
-def _validate_node_identity(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str) -> None:
-    if "expand" in value:
-        findings.append(_error("CONFIG.SCHEMA.NODESET_EXPAND_LOCATION", f"{prefix}.expand belongs on the Nodeset definition", f"{prefix}.expand"))
-    if "name" in value:
-        findings.append(_error("CONFIG.SCHEMA.NODE_LEGACY_NAME", f"{prefix}.name is removed; use {prefix}.id", f"{prefix}.name"))
-    if "type" in value or "registry_key" in value:
-        object_id = f"{prefix}.type" if "type" in value else f"{prefix}.registry_key"
-        findings.append(_error("CONFIG.SCHEMA.NODE_LEGACY_TYPE", f"{object_id} is removed; use {prefix}.definition_id", object_id))
-    if not _non_empty_string(value.get("id")):
-        findings.append(_error("CONFIG.SCHEMA.NODE_MISSING_ID", f"{prefix}.id must be a non-empty string", f"{prefix}.id"))
-    if status not in STATUSES:
-        findings.append(_error("GRAPH.PLANNED.STATUS_INVALID", f"{prefix}.status must be planned or implemented", f"{prefix}.status"))
-    if status == "planned" and not _non_empty_string(value.get("flow_kind")):
-        findings.append(_error("GRAPH.PLANNED.MISSING_FLOW_KIND", f"{prefix}.flow_kind is required for planned nodes", f"{prefix}.flow_kind"))
-    if _non_empty_string(value.get("flow_kind")) and value.get("flow_kind") not in FLOW_KINDS:
-        findings.append(_error("NODE.FLOW_KIND.INVALID", f"{prefix}.flow_kind must be one of {sorted(FLOW_KINDS)}", f"{prefix}.flow_kind"))
-    if status == "implemented" and _non_empty_string(value.get("flow_kind")):
-        findings.append(_error("GRAPH.PLANNED.IMPLEMENTED_HAS_CONFIG_FLOW_KIND", f"{prefix}.flow_kind is only allowed for planned nodes", f"{prefix}.flow_kind"))
-    definition_id = str(value.get("definition_id", "")).strip()
-    if definition_id.startswith("nodeset."):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LEGACY_NODESET_TYPE", f"{prefix}.definition_id must use the nodeset type_key directly, not nodeset.<name>", f"{prefix}.definition_id"))
-    if status != "planned" and not _non_empty_string(value.get("definition_id")):
-        findings.append(
-            _error(
-                "CONFIG.SCHEMA.NODE_MISSING_TYPE",
-                f"{prefix} must define non-empty string field 'definition_id'",
-                f"{prefix}.definition_id",
-            )
-        )
-
-def _validate_node_contract_fields(
-    value: Mapping[str, Any],
-    prefix: str,
-    findings: list[HealthFinding],
-    *,
-    status: str,
-) -> None:
-    definition_id = str(value.get("definition_id", "")).strip()
-    explicit_contract = status == "planned" or definition_id in LOOP_DEFINITION_IDS
-    if explicit_contract:
-        for field in ("requires", "provides"):
-            if field not in value:
-                findings.append(
-                    _error(
-                        "CONFIG.SCHEMA.NODE_CONTRACT_REQUIRED",
-                        f"{prefix}.{field} must be declared for planned or system nodes",
-                        f"{prefix}.{field}",
-                    )
-                )
-    else:
-        for field in ("requires", "provides"):
-            if field in value:
-                findings.append(
-                    _error(
-                        "CONFIG.SCHEMA.NODE_CONTRACT_DUPLICATE",
-                        f"{prefix}.{field} is derived from the implemented node type and must not be declared",
-                        f"{prefix}.{field}",
-                    )
-                )
-    if "requires" in value:
-        _validate_requirement_list(value["requires"], f"{prefix}.requires", findings, "CONFIG.SCHEMA.NODE_REQUIRES_LIST")
-    if "provides" in value:
-        _validate_provider_list(value["provides"], f"{prefix}.provides", findings, "CONFIG.SCHEMA.NODE_PROVIDES_LIST")
-
 def _validate_node_config_fields(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if "config" in value and not isinstance(value["config"], Mapping):
-        findings.append(_error("CONFIG.SCHEMA.NODE_CONFIG_OBJECT", f"{prefix}.config must be an object", f"{prefix}.config"))
-    config = value.get("config", {})
-    if isinstance(config, Mapping) and "max_concurrency" in config:
-        _validate_positive_int(config["max_concurrency"], f"{prefix}.config.max_concurrency", findings, "CONFIG.SCHEMA.MAX_CONCURRENCY")
+    from vibeflow.core.config.graph import parse_call_params
+    from vibeflow.core.flow import GraphConfigError
+
+    try:
+        parse_call_params(value, field=prefix)
+    except GraphConfigError as error:
+        findings.append(_error(error.rule_id, str(error), prefix))
     if "node_configs" in value:
         _validate_node_configs(value["node_configs"], f"{prefix}.node_configs", findings)
-    for field in ("allow_config_override", "override_child_config"):
-        if field in value and not isinstance(value[field], bool):
-            findings.append(_error("CONFIG.SCHEMA.CONFIG_OVERRIDE_FLAG", f"{prefix}.{field} must be a boolean", f"{prefix}.{field}"))
+    field = "allow_config_override"
+    if field in value and not isinstance(value[field], bool):
+        findings.append(_error("CONFIG.SCHEMA.CONFIG_OVERRIDE_FLAG", f"{prefix}.{field} must be a boolean", f"{prefix}.{field}"))
 
-def _validate_node_visual_fields(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    for removed in ("category", "version"):
-        if removed in value:
-            findings.append(_error("CONFIG.SCHEMA.NODE_METADATA_REMOVED", f"{prefix}.{removed} is removed; use display_name and description", f"{prefix}.{removed}"))
-    for field in ("display_name", "description"):
-        if not _non_empty_string(value.get(field)):
-            findings.append(
-                _error(
-                    "CONFIG.SCHEMA.NODE_METADATA_REQUIRED",
-                    f"{prefix}.{field} must be a non-empty string describing this call instance",
-                    f"{prefix}.{field}",
-                )
-            )
-    if "style" not in value:
-        return
-    style = value["style"]
-    if not isinstance(style, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.NODE_STYLE_OBJECT", f"{prefix}.style must be an object", f"{prefix}.style"))
-        return
-    unknown = sorted(set(str(key) for key in style) - set(NODE_PRESENTATION_FIELDS))
-    if unknown:
-        findings.append(_error("CONFIG.SCHEMA.NODE_STYLE_FIELD", f"{prefix}.style contains unknown keys: {unknown}", f"{prefix}.style"))
-    for field in ("shape", "icon"):
-        if field in style and (not _non_empty_string(style[field]) or (field == "shape" and style[field] not in NODE_SHAPES)):
-            findings.append(_error("CONFIG.SCHEMA.NODE_STYLE_FIELD", f"{prefix}.style.{field} is invalid", f"{prefix}.style.{field}"))
-    for field in NODE_STYLE_FIELDS:
-        if field not in style:
-            continue
-        color = style[field]
-        if not is_hex_color(color):
-            findings.append(_error("CONFIG.SCHEMA.NODE_STYLE_COLOR", f"{prefix}.style.{field} must be a #RRGGBB color", f"{prefix}.style.{field}"))
-            continue
-        normalized = normalize_hex_color(str(color))
-        if is_reserved_system_color(normalized):
-            findings.append(
-                _error(
-                    "CONFIG.SCHEMA.NODE_STYLE_RESERVED_COLOR",
-                    f"{prefix}.style.{field} uses reserved VibeFlow system color: {normalized}",
-                    f"{prefix}.style.{field}",
-                )
-            )
 
 def _validate_node_similarity(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
     if "similar_to" not in value:
@@ -199,121 +90,35 @@ def _validate_node_similarity_targets(nodes: list[Any], prefix: str, findings: l
         elif target not in ids:
             findings.append(_error("CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", f"{prefix}[{index}].similar_to.node references unknown node: {target}", f"{prefix}[{index}].similar_to.node"))
 
-def _validate_node_async_fields(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if "async" in value or "result_key" in value:
-        findings.append(_error("GRAPH.ASYNC.MIGRATION",
-            "async/result_key/detached calls were removed; declare ordinary nodes with explicit fork/join edges", prefix))
-
 def _validate_node_join_policy(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    if "join_policy" not in value:
-        return
-    if value["join_policy"] not in JOIN_POLICIES:
-        findings.append(_error("CONFIG.SCHEMA.NODE_JOIN_POLICY", f"{prefix}.join_policy must be one of {sorted(JOIN_POLICIES)}", f"{prefix}.join_policy"))
+    if "join_policy" in value:
+        try:
+            parse_join_policy(value["join_policy"], field=f"{prefix}.join_policy")
+        except GraphConfigError as error:
+            findings.append(_error(error.rule_id, error.detail, f"{prefix}.join_policy"))
+
 
 def _validate_node_loop(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding]) -> None:
-    definition_id = str(value.get("definition_id", "")).strip()
-    if definition_id not in LOOP_DEFINITION_IDS:
-        if "loop" in value:
-            findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop is only allowed on VibeFlow loop nodes", f"{prefix}.loop"))
+    field = f"{prefix}.loop"
+    try:
+        loop = parse_call_loop(value, definition_id=str(value.get("definition_id", "")).strip(),
+                               provides=(), field=field)
+    except GraphConfigError as error:
+        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", error.detail, field))
         return
-    loop = value.get("loop")
-    if not isinstance(loop, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop must be an object", f"{prefix}.loop"))
+    if not loop.body:
         return
-    if not _non_empty_string(loop.get("body")):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop.body must be a non-empty nodeset name", f"{prefix}.loop.body"))
-    elif str(loop.get("body", "")).strip().startswith("nodeset."):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop.body must use the nodeset type_key directly, not nodeset.<name>", f"{prefix}.loop.body"))
-    unknown = sorted(set(str(key) for key in loop) - {"body", "max_iterations", "stop_after", "stop_when", "carry", "collect", "outputs"})
-    if unknown:
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop contains unsupported loop keys: {unknown}", f"{prefix}.loop"))
-    if "max_iterations" in loop and loop["max_iterations"] is not None:
-        _validate_positive_int(loop["max_iterations"], f"{prefix}.loop.max_iterations", findings, "CONFIG.SCHEMA.NODE_LOOP_INVALID")
-    if definition_id == LOOP_WHILE_DEFINITION_ID:
-        has_stop_after = "stop_after" in loop
-        has_stop_when = "stop_when" in loop
-        if has_stop_after:
-            _validate_positive_int(loop.get("stop_after"), f"{prefix}.loop.stop_after", findings, "CONFIG.SCHEMA.NODE_LOOP_INVALID")
-        if has_stop_when:
-            _validate_loop_mapping(loop.get("stop_when"), f"{prefix}.loop.stop_when", findings, required_fields=("from",))
-            if isinstance(loop.get("stop_when"), Mapping) and "equals" in loop["stop_when"] and not isinstance(loop["stop_when"]["equals"], bool):
-                findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.loop.stop_when.equals must be a boolean", f"{prefix}.loop.stop_when.equals"))
-        if (
-            loop.get("max_iterations", 1000) is None
-            and not has_stop_after
-            and not has_stop_when
-        ):
-            findings.append(
-                _warning(
-                    "CONFIG.LOOP.PERMANENT",
-                    (
-                        f"{prefix}.loop explicitly declares an unbounded loop "
-                        "without a stop condition"
-                    ),
-                    f"{prefix}.loop",
-                )
-            )
-        if (
-            isinstance(loop.get("max_iterations"), int)
-            and not isinstance(loop.get("max_iterations"), bool)
-            and isinstance(loop.get("stop_after"), int)
-            and not isinstance(loop.get("stop_after"), bool)
-            and loop["stop_after"] > loop["max_iterations"]
-        ):
-            findings.append(
-                _warning(
-                    "CONFIG.LOOP.STOP_AFTER_UNREACHABLE",
-                    (
-                        f"{prefix}.loop.stop_after is greater than "
-                        "max_iterations and cannot be reached"
-                    ),
-                    f"{prefix}.loop.stop_after",
-                )
-            )
-    for field, required in (("carry", ("from", "as", "update")), ("collect", ("from", "as")), ("outputs", ("from", "as"))):
-        if field in loop:
-            _validate_loop_list(loop[field], f"{prefix}.loop.{field}", findings, required_fields=required)
+    if loop.max_iterations is None and not loop.stop_after and not loop.stop_when.source:
+        findings.append(_warning("CONFIG.LOOP.PERMANENT",
+                                 f"{field} explicitly declares an unbounded loop without a stop condition", field))
+    if loop.max_iterations is not None and loop.stop_after > loop.max_iterations:
+        findings.append(_warning("CONFIG.LOOP.STOP_AFTER_UNREACHABLE",
+                                 f"{field}.stop_after is greater than max_iterations and cannot be reached",
+                                 f"{field}.stop_after"))
 
-
-def _validate_loop_mapping(value: Any, prefix: str, findings: list[HealthFinding], *, required_fields: tuple[str, ...]) -> None:
-    if not isinstance(value, Mapping):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix} must be an object", prefix))
-        return
-    for field in required_fields:
-        if not _non_empty_string(value.get(field)):
-            findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}.{field} must be a non-empty string", f"{prefix}.{field}"))
-
-def _validate_loop_list(value: Any, prefix: str, findings: list[HealthFinding], *, required_fields: tuple[str, ...]) -> None:
-    if not isinstance(value, list):
-        findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix} must be a list", prefix))
-        return
-    for index, item in enumerate(value):
-        _validate_loop_mapping(item, f"{prefix}[{index}]", findings, required_fields=required_fields)
-        if isinstance(item, Mapping) and "mode" in item and item["mode"] != "all":
-            findings.append(_error("CONFIG.SCHEMA.NODE_LOOP_INVALID", f"{prefix}[{index}].mode must be 'all'", f"{prefix}[{index}].mode"))
 
 def _validate_planned_behavior(value: Mapping[str, Any], prefix: str, findings: list[HealthFinding], *, status: str) -> None:
-    if "planned_behavior" not in value:
-        return
-    if status != "planned":
-        findings.append(_error("GRAPH.PLANNED.BEHAVIOR_IMPLEMENTED", f"{prefix}.planned_behavior is only allowed for planned nodes/nodeset_types", f"{prefix}.planned_behavior"))
-        return
-    behavior = value["planned_behavior"]
-    if isinstance(behavior, str):
-        if behavior not in {PLANNED_BEHAVIOR_BLOCKING, PLANNED_BEHAVIOR_TRANSPARENT}:
-            findings.append(_error("GRAPH.PLANNED.BEHAVIOR_INVALID", f"{prefix}.planned_behavior must be blocking, transparent, or a python_stub object", f"{prefix}.planned_behavior"))
-        return
-    if not isinstance(behavior, Mapping):
-        findings.append(_error("GRAPH.PLANNED.BEHAVIOR_INVALID", f"{prefix}.planned_behavior must be a string or object", f"{prefix}.planned_behavior"))
-        return
-    kind = str(behavior.get("kind", "")).strip()
-    if kind != PLANNED_BEHAVIOR_PYTHON_STUB:
-        findings.append(_error("GRAPH.PLANNED.BEHAVIOR_INVALID", f"{prefix}.planned_behavior.kind must be python_stub", f"{prefix}.planned_behavior.kind"))
-        return
-    stub_module = behavior.get("stub_module")
-    if not _non_empty_string(stub_module):
-        findings.append(_error("GRAPH.PLANNED.STUB_MODULE", f"{prefix}.planned_behavior.stub_module is required", f"{prefix}.planned_behavior.stub_module"))
-        return
-    path_error = validate_stub_module_ref(str(stub_module))
-    if path_error:
-        findings.append(_error("GRAPH.PLANNED.STUB_MODULE", f"{prefix}.planned_behavior.stub_module {path_error}", f"{prefix}.planned_behavior.stub_module"))
+    try:
+        parse_planned_behavior(value, field=f"{prefix}.planned_behavior", status=status)
+    except PlannedBehaviorError as exc:
+        findings.append(_error(exc.code, str(exc), exc.field))

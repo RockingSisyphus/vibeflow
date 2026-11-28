@@ -64,7 +64,15 @@ class RuleSelection:
     source: str
     origin: str
     replaced: tuple = ()
+    origin_kind: str = ""
+    type_defaults: tuple | None = None
+    node_override: tuple | None = None
+    call_override: tuple | None = None
 
     def to_dict(self):
-        return {"references": selection_data(self.references), "source": self.source,
+        data = {"references": selection_data(self.references), "source": self.source,
                 "origin": self.origin, "replaced": selection_data(self.replaced)}
+        if self.origin_kind:
+            data.update(origin_kind=self.origin_kind, type_defaults=selection_data(self.type_defaults),
+                        node_override=selection_data(self.node_override), call_override=selection_data(self.call_override))
+        return data

@@ -4,23 +4,23 @@ import json
 
 PLUGIN = '''from vibeflow.targets.python.sdk import Plugin, node, data_schema
 
-@node(node_type="vibeflow.node",id="probe.start", flow_kind="terminal", contract={{}}, rulesets=["vibeflow.io"])
+@node(node_type="vibeflow.type.terminal",id="probe.start", contract={{}}, rulesets=["vibeflow.io"])
 class Start:
     def run_pure(self, inputs, params):
         return {{}}
 
-@node(node_type="vibeflow.node",id="probe.defaults", contract={{
+@node(node_type="vibeflow.type.process",id="probe.defaults", contract={{
     "params_schema": {{"cleanup_record_roots": {{"type": {schema_type!r}}}}},
     "params_defaults": {{"cleanup_record_roots": {value!r}}},
     "provides": [{{"key": "result", "type": "probe.inspection", "display_name": "Default inspection"}}],
     "output_semantics": {{"result": ["The actual parameter value and Python container type"]}},
-}}, rulesets=["vibeflow.process"])
+}})
 class Defaults:
     def run_pure(self, inputs, params):
         value = params["cleanup_record_roots"]
         return {{"result": {{"value": value, "native_type": type(value).__name__}}}}
 
-@node(node_type="vibeflow.node",id="probe.end", flow_kind="terminal", contract={{}}, rulesets=["vibeflow.io"])
+@node(node_type="vibeflow.type.terminal",id="probe.end", contract={{}}, rulesets=["vibeflow.io"])
 class End:
     def run_pure(self, inputs, params):
         return {{}}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import ctypes
 import errno
 import hashlib
@@ -8,7 +9,9 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
+
+from vibeflow.targets.shared.project_target import ProjectTarget
 
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -16,9 +19,14 @@ _RENAME_EXCHANGE = 2
 _AT_FDCWD = -100
 _MANIFEST_KEYS = frozenset({'format','abi_version','project_target','workflow_id','entry_mode',
     'entry','plan_sha256','files','target_metadata'})
-_TOOLCHAIN_KEYS = frozenset(
-    {"node", "typescript", "esbuild"}
-)
+
+
+@dataclass(frozen=True)
+class AotPublishContract:
+    project_target: ProjectTarget
+    manifest_format: str
+    validate_metadata: Callable[[Mapping[str, Any]], None]
+    ignore_directory: Callable[[Path], bool] | None = None
 
 
 class AotPublishError(RuntimeError):
@@ -30,10 +38,11 @@ class AotPublishError(RuntimeError):
 def validate_owned_build_directory(
     directory: str | Path,
     *,
-    manifest_format: str,
+    contract: AotPublishContract,
 ) -> Mapping[str, Any]:
     """Verify that a replace target is exactly one intact AOT build."""
 
+    manifest_format = contract.manifest_format
     root = Path(directory)
     if root.is_symlink() or not root.is_dir():
         raise AotPublishError(
@@ -60,48 +69,50 @@ def validate_owned_build_directory(
         )
     manifest_keys = set(manifest)
     if manifest_keys != _MANIFEST_KEYS:
-        _invalid_manifest(f"AOT manifest fields do not match {manifest_format}; rebuild with current tools")
+        invalid_manifest(f"AOT manifest fields do not match {manifest_format}; rebuild with current tools")
     if manifest.get("format") != manifest_format:
         raise AotPublishError(
             "VF_BUILD_REPLACE",
             "refusing to replace a directory not owned by this VibeFlow AOT format",
         )
-    _require_text(manifest, "abi_version")
-    language = manifest.get("project_target")
-    if language not in {"javascript", "python"}:
-        _invalid_manifest("project_target must be javascript or python")
-    _require_text(manifest, "workflow_id")
+    require_manifest_text(manifest, "abi_version")
+    if manifest.get("project_target") != contract.project_target:
+        invalid_manifest(f"project_target must be {contract.project_target}")
+    require_manifest_text(manifest, "workflow_id")
     if manifest.get("entry_mode") not in {"sync", "async"}:
-        _invalid_manifest("entry_mode must be 'sync' or 'async'")
-    _validate_target_metadata(manifest.get('target_metadata'),language=language)
+        invalid_manifest("entry_mode must be 'sync' or 'async'")
+    metadata = manifest.get("target_metadata")
+    if not isinstance(metadata, Mapping):
+        invalid_manifest("target_metadata must be an object")
+    contract.validate_metadata(metadata)
     plan_hash = manifest.get("plan_sha256")
-    if not isinstance(plan_hash, str) or not _SHA256_RE.fullmatch(plan_hash):
-        _invalid_manifest("plan_sha256 is invalid")
+    if not is_sha256(plan_hash):
+        invalid_manifest("plan_sha256 is invalid")
 
     raw_files = manifest.get("files")
     if not isinstance(raw_files, Mapping) or not raw_files:
-        _invalid_manifest("files must be a non-empty object")
+        invalid_manifest("files must be a non-empty object")
     files: dict[str, str] = {}
     for raw_name, raw_hash in raw_files.items():
         if not isinstance(raw_name, str):
-            _invalid_manifest("file names must be strings")
-        name = _safe_relative_name(raw_name)
+            invalid_manifest("file names must be strings")
+        name = safe_manifest_path(raw_name)
         if name == "vibeflow-build.json":
-            _invalid_manifest("manifest must not hash itself")
-        if not isinstance(raw_hash, str) or not _SHA256_RE.fullmatch(raw_hash):
-            _invalid_manifest(f"file hash is invalid: {name}")
+            invalid_manifest("manifest must not hash itself")
+        if not is_sha256(raw_hash):
+            invalid_manifest(f"file hash is invalid: {name}")
         files[name] = raw_hash
     if len(files) != len(raw_files):
-        _invalid_manifest("file names are not canonical and unique")
+        invalid_manifest("file names are not canonical and unique")
 
     entry = manifest.get("entry")
     if not isinstance(entry, str):
-        _invalid_manifest("entry must be a string")
-    entry = _safe_relative_name(entry)
+        invalid_manifest("entry must be a string")
+    entry = safe_manifest_path(entry)
     if entry not in files:
-        _invalid_manifest("entry is not listed in files")
+        invalid_manifest("entry is not listed in files")
 
-    actual_files, actual_directories = _actual_tree(root, python=language == "python")
+    actual_files, actual_directories = _actual_tree(root, ignore_directory=contract.ignore_directory)
     expected_files = set(files)
     if actual_files != expected_files:
         missing = sorted(expected_files - actual_files)
@@ -135,77 +146,12 @@ def validate_owned_build_directory(
     return manifest
 
 
-def _validate_target_metadata(value, *, language):
-    if not isinstance(value, Mapping):
-        _invalid_manifest('target_metadata must be an object')
-    if language == 'python':
-        if set(value) != {'target','profile','toolchain','bindings'} or value['target'] != 'python' or value['profile'] != 'python-package':
-            _invalid_manifest('invalid Python package metadata')
-        _require_text(value,'bindings')
-        _safe_relative_name(value['bindings'])
-        _validate_toolchain(value['toolchain'],python=True)
-        return
-    if set(value) != {'target','profile','toolchain','external_packages','plugin_abi_version','plugins'}:
-        _invalid_manifest('invalid JavaScript metadata fields')
-    if value['target'] not in {'browser','node'} or value['profile'] not in {'esm-module','single-esm','web-app'}:
-        _invalid_manifest('invalid JavaScript target or profile')
-    if value['plugin_abi_version'] != 'vibeflow.plugin.v5':
-        _invalid_manifest('plugin_abi_version is invalid')
-    _validate_toolchain(value['toolchain'])
-    _validate_plugins(value['plugins'])
-    external = value['external_packages']
-    if not isinstance(external,list) or any(not isinstance(item,str) or not item for item in external) or external != sorted(set(external)):
-        _invalid_manifest('external_packages must be sorted unique strings')
-
-
-def _validate_plugins(value: Any) -> None:
-    if not isinstance(value, Mapping) or set(value) != {
-        "active",
-        "annotations",
-        "declared",
-        "planned",
-    }:
-        _invalid_manifest("plugins must contain the canonical plugin fields")
-    for field in (
-        "active",
-        "annotations",
-        "declared",
-        "planned",
-    ):
-        if not isinstance(value.get(field), list):
-            _invalid_manifest(f"plugins.{field} must be a list")
-    for field in ("active", "declared"):
-        for item in value[field]:
-            if not isinstance(item, Mapping):
-                _invalid_manifest(f"plugins.{field} entries must be objects")
-            plugin_id = item.get("id")
-            config_hash = item.get("config_hash")
-            if not isinstance(plugin_id, str) or not plugin_id:
-                _invalid_manifest(f"plugins.{field} plugin id is invalid")
-            if (
-                not isinstance(config_hash, str)
-                or not _SHA256_RE.fullmatch(config_hash)
-            ):
-                _invalid_manifest(
-                    f"plugins.{field} config_hash is invalid"
-                )
-            if item.get("status") == "implemented":
-                source_hash = item.get("source_hash")
-                if (
-                    not isinstance(source_hash, str)
-                    or not _SHA256_RE.fullmatch(source_hash)
-                ):
-                    _invalid_manifest(
-                        f"plugins.{field} source_hash is invalid"
-                    )
-
-
 def atomic_publish_directory(
     staging: str | Path,
     out_dir: str | Path,
     *,
     replace: bool,
-    manifest_format: str,
+    contract: AotPublishContract,
 ) -> None:
     """Publish a validated directory without a reader-visible missing window."""
 
@@ -213,7 +159,7 @@ def atomic_publish_directory(
     target = Path(out_dir)
     validate_owned_build_directory(
         source,
-        manifest_format=manifest_format,
+        contract=contract,
     )
     target_exists = os.path.lexists(target)
     if not target_exists:
@@ -226,7 +172,7 @@ def atomic_publish_directory(
         )
     validate_owned_build_directory(
         target,
-        manifest_format=manifest_format,
+        contract=contract,
     )
     _exchange_directories(source, target)
 
@@ -286,7 +232,7 @@ def _exchange_directories(source: Path, target: Path) -> None:
     )
 
 
-def _actual_tree(root: Path, *, python=False) -> tuple[set[str], set[str]]:
+def _actual_tree(root: Path, *, ignore_directory: Callable[[Path], bool] | None) -> tuple[set[str], set[str]]:
     files: set[str] = set()
     directories: set[str] = set()
     for current, dir_names, file_names in os.walk(root, followlinks=False):
@@ -298,9 +244,7 @@ def _actual_tree(root: Path, *, python=False) -> tuple[set[str], set[str]]:
                     "VF_BUILD_REPLACE",
                     f"AOT build directory contains a symlink: {path}",
                 )
-            if python and name == '__pycache__':
-                if any(item.is_symlink() or not item.is_file() or item.suffix != '.pyc' for item in path.iterdir()):
-                    _invalid_manifest(f'untracked files in Python bytecode cache: {path}')
+            if ignore_directory is not None and ignore_directory(path):
                 dir_names.remove(name)
                 continue
             directories.add(path.relative_to(root).as_posix())
@@ -327,15 +271,18 @@ def _expected_directories(files: set[str]) -> set[str]:
     return directories
 
 
-def _validate_toolchain(value: object, *, python=False) -> None:
-    keys = {"python"} if python else _TOOLCHAIN_KEYS
+def is_sha256(value: object) -> bool:
+    return isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None
+
+
+def validate_manifest_toolchain(value: object, *, keys: set[str]) -> None:
     if not isinstance(value, Mapping) or set(value) != keys:
-        _invalid_manifest("toolchain fields are invalid")
+        invalid_manifest("toolchain fields are invalid")
     for key in keys:
-        _require_text(value, key)
+        require_manifest_text(value, key)
 
 
-def _safe_relative_name(value: str) -> str:
+def safe_manifest_path(value: str) -> str:
     path = PurePosixPath(value)
     if (
         not value
@@ -344,18 +291,18 @@ def _safe_relative_name(value: str) -> str:
         or any(part in {"", ".", ".."} for part in path.parts)
         or path.as_posix() != value
     ):
-        _invalid_manifest(f"unsafe or non-canonical file name: {value!r}")
+        invalid_manifest(f"unsafe or non-canonical file name: {value!r}")
     return value
 
 
-def _require_text(value: Mapping[str, Any], key: str) -> str:
+def require_manifest_text(value: Mapping[str, Any], key: str) -> str:
     item = value.get(key)
     if not isinstance(item, str) or not item:
-        _invalid_manifest(f"{key} must be a non-empty string")
+        invalid_manifest(f"{key} must be a non-empty string")
     return item
 
 
-def _invalid_manifest(reason: str) -> None:
+def invalid_manifest(reason: str) -> None:
     raise AotPublishError(
         "VF_BUILD_REPLACE",
         f"invalid VibeFlow AOT manifest: {reason}",
@@ -363,6 +310,7 @@ def _invalid_manifest(reason: str) -> None:
 
 
 __all__ = [
+    "AotPublishContract",
     "AotPublishError",
     "atomic_publish_directory",
     "validate_owned_build_directory",
