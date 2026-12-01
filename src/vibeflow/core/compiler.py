@@ -27,7 +27,7 @@ from vibeflow.core.models import (
     TargetFeatureSet,
     ValidatedWorkflow,
 )
-from vibeflow.core.flow_kinds import FlowExecution, FlowExecutionContext, FlowGraphContext, FlowKindDescriptor, FlowTopology
+from vibeflow.core.flow_kinds import BoundFlowExecution, FlowExecution, FlowExecutionContext, FlowGraphContext, FlowKindDescriptor, FlowTopology
 from vibeflow.core.workflows.entries import CompiledEntry, entry_memberships, project_entry_config
 
 
@@ -54,7 +54,7 @@ class ExecutionDomains:
 
     block_locks: Mapping[tuple[str, ...], ExecutionLockBinding] = field(default_factory=dict)
     call_locks: Mapping[tuple[str, ...], ExecutionLockBinding] = field(default_factory=dict)
-    flow_executions: Mapping[tuple[str, ...], FlowExecution] = field(default_factory=dict)
+    flow_executions: Mapping[tuple[str, ...], BoundFlowExecution] = field(default_factory=dict)
     unchecked_calls: frozenset[tuple[str, ...]] = frozenset()
 
     def feature_paths(self, feature):
@@ -663,7 +663,12 @@ def _resolve_execution_domains(
                         execution = compiler.plan_execution(context)
                     if not isinstance(execution, FlowExecution):
                         raise GraphCompileError(f"FlowKind '{kind.id}' execution planner must return FlowExecution")
-                    flow_executions[node_path] = replace(execution, composite_runtime=composite)
+                    flow_executions[node_path] = BoundFlowExecution(
+                        required_features=execution.required_features,
+                        runtime=execution.runtime,
+                        findings=execution.findings,
+                        composite_runtime=composite,
+                    )
             if descends:
                 visit(child.graph, available, child_kinds, node_path, lock, active | {target})
 

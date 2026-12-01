@@ -7,7 +7,7 @@ from vibeflow.core.constants import TARGET_FEATURE_NODE_FLOW_SCOPE
 
 if TYPE_CHECKING:
     from vibeflow.core.descriptors.models import NodeDescriptor, SourceLocator
-    from vibeflow.core.flow import EdgeSpec, NodeCallSpec
+    from vibeflow.core.flow import EdgeSpec, NodeCallSpec, NodesetTypeSpec
     from vibeflow.core.findings import HealthFinding
 
 
@@ -48,15 +48,26 @@ class FlowExecution:
     required_features: tuple[str, ...] = ()
     runtime: "SourceLocator | None" = None
     findings: tuple["HealthFinding", ...] = ()
-    composite_runtime: "SourceLocator | None" = None
 
     def __post_init__(self):
-        from vibeflow.core.descriptors.models import SourceLocator
-        for source in self.sources():
-            if not isinstance(source, SourceLocator) or not source.export:
-                raise ValueError("flow runtime must name an exported source implementation")
-        if self.runtime is not None and TARGET_FEATURE_NODE_FLOW_SCOPE not in self.required_features:
-            object.__setattr__(self, "required_features", (*self.required_features, TARGET_FEATURE_NODE_FLOW_SCOPE))
+        if self.runtime is not None:
+            _validate_runtime_source(self.runtime)
+            if TARGET_FEATURE_NODE_FLOW_SCOPE not in self.required_features:
+                object.__setattr__(self, "required_features", (*self.required_features, TARGET_FEATURE_NODE_FLOW_SCOPE))
+
+
+def _validate_runtime_source(source: "SourceLocator") -> None:
+    from vibeflow.core.descriptors.models import SourceLocator
+
+    if not isinstance(source, SourceLocator) or not source.export:
+        raise ValueError("flow runtime must name an exported source implementation")
+
+
+@dataclass(frozen=True)
+class BoundFlowExecution(FlowExecution):
+    """An execution request combined with the registered composite runtime."""
+
+    composite_runtime: "SourceLocator | None" = None
 
     def sources(self):
         return tuple(source for source in (self.runtime, self.composite_runtime) if source is not None)
@@ -84,7 +95,7 @@ class FlowCompiler:
     validate_node: Callable[["NodeDescriptor | NodeCallSpec"], None] | None = None
     analyze_graph: Callable[[FlowGraphContext], FlowTopology] | None = None
     plan_execution: Callable[[FlowExecutionContext], FlowExecution] | None = None
-    bind_composite: Callable | None = None
+    bind_composite: Callable[["NodeCallSpec", "NodesetTypeSpec", "NodeDescriptor"], CompositeBinding] | None = None
     composite_runtime: "SourceLocator | None" = None
 
     def __post_init__(self):
@@ -93,6 +104,8 @@ class FlowCompiler:
                 raise ValueError("flow compiler implementations must be callable")
         if (self.bind_composite is None) != (self.composite_runtime is None):
             raise ValueError("composite compiler and runtime must be declared together")
+        if self.composite_runtime is not None:
+            _validate_runtime_source(self.composite_runtime)
 
 
 @dataclass(frozen=True)

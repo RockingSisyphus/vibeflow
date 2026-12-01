@@ -134,7 +134,7 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             node_types[descriptor.node_type] = descriptor.type_descriptor.to_dict()
             info = registry.source_info(key)
             path, symbol, _, load_root = registry.source_locations[key]
-            implementation = registry.direct_bindings.get(("node", key))
+            implementation = registry.native_binding("node", key)
             # Plugin exports retain the namespace that loaded the class, which
             # need not be the plugin owner's source-analysis directory.
             load_root = next((root for root, namespace in registry.source_namespaces.items()
@@ -154,7 +154,7 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             origin = registry.prepared_resources.catalogs.origins[('plugins',descriptor.id)]
             item = {'descriptor':descriptor_value(descriptor),'plugin':plugin_reference(origin.owner.plugin_id),
                 'config':thaw_json(selection['config'])}
-            if ('plugin',descriptor.id) not in registry.direct_bindings:
+            if registry.native_binding("plugin", descriptor.id) is None:
                 from vibeflow.tooling.application.python.project.declarations import _implementation_path
                 owner = registry.resource_roots[('plugins',descriptor.id)]
                 source = descriptor.implementations[0].source

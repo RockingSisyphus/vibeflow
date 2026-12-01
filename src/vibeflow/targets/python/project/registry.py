@@ -69,6 +69,13 @@ class NodeRegistry:
         self.rule_policy_resolver: Callable[[str], str] | None = None
         self._rule_defaults: dict[str, object] = {"purity_policy":None,"quality_policy":None}
 
+    def native_binding(self, kind: str, resource_id: str) -> object | None:
+        for catalog in self.rule_catalogs:
+            binding = catalog.native_binding(kind, resource_id)
+            if binding is not None:
+                return binding
+        return None
+
     def configure_rule_defaults(self, *, purity_policy=None, quality_policy=None) -> None:
         """Carry the current check's numeric defaults into delayed imports."""
         self._rule_defaults = {"purity_policy":purity_policy,"quality_policy":quality_policy}

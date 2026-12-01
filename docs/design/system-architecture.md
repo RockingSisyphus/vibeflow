@@ -45,7 +45,7 @@ Core 将 `link` 绑定到使用同一种公共执行计划的子图。计划依�
 
 ## 公共计划
 
-Workflow ABI 为 `vibeflow.workflow.v21`。公共计划保存稳定 ID、可移植值、端口、声明的边角色、复合调用及插件参数、SourceRef、effect scope 和 execution-lock。Block 保存入口、出口、端口、步数上限、锁和所需 Target 能力。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。调用计划保存 `flow_kind` ID、所需 Target 能力及可选执行作用域的源码定位。Target 消费公共拓扑和这些执行事实。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
+Workflow ABI 版本见[版本表](../../distribution/docs/user/rule-system-migration.md)。公共计划保存稳定 ID、可移植值、端口、声明的边角色、复合调用及插件参数、SourceRef、effect scope 和 execution-lock。Block 保存入口、出口、端口、步数上限、锁和所需 Target 能力。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。调用计划保存 `flow_kind` ID、所需 Target 能力及可选执行作用域的源码定位。Target 消费公共拓扑和这些执行事实。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
 
 公共 `compile_workflow(compilation)` 直接消费 Core 返回的 `CoreCompilation`。命名入口编译保留整图拓扑用于展示，并记录已检查的入口和调用范围。计划只收录对应入口中已经通过执行检查的调用，其他入口的执行事实在展示中为未知。
 
@@ -67,7 +67,7 @@ NodeType 提供局部默认，业务 Node 可以显式替换，调用 Config 缺
 
 Node 公开上下文只含当前声明、调用、实现/继承实现及实际 helper 闭包，不含其他 Node、全图或 Catalog。源码、AST、引用和归属遵守同一符号边界，保留真实位置。Target 内部继续分析真实模块初始化和资源归属；原生解析、绑定、编译错误独立于规则选择。
 
-Rule ABI 为 `vibeflow.rule.v6`，入口是 `check(context, inputs, params)`；Plugin ABI 为 `vibeflow.plugin.v6`。内置 Workflow 由明确的分析、叶检查、汇总和 Records 依赖组成，保留统一执行器和诊断。公开上下文只读，可信扩展仍可访问文件系统，不构成安全沙箱。设计理由、范围示例、目录职责与回归依据见 [Rule 机制设计](rule-system.md)；插件定义与使用见 [用户规则手册](../../distribution/docs/user/rules-and-nodes.md)，升级见 [迁移手册](../../distribution/docs/user/rule-system-migration.md)。
+Rule 的入口是 `check(context, inputs, params)`。Rule 与 Plugin ABI 版本见[版本表](../../distribution/docs/user/rule-system-migration.md)。内置 Workflow 由明确的分析、叶检查、汇总和 Records 依赖组成，保留统一执行器和诊断。公开上下文只读，可信扩展仍可访问文件系统，不构成安全沙箱。设计理由、范围示例、目录职责与回归依据见 [Rule 机制设计](rule-system.md)；插件定义与使用见 [用户规则手册](../../distribution/docs/user/rules-and-nodes.md)，升级见 [迁移手册](../../distribution/docs/user/rule-system-migration.md)。
 
 ## 插件装配与多文件源码
 
@@ -114,7 +114,7 @@ Python 将准备与装配分开。构建保存共同计划、有限的原生图�
 
 Python 普通节点与计划 stub 共用一套钩子、运行轨迹和失败记录。同步和异步用各自的锁等待方式进入同一节点帧收尾流程。在节点退出时先记录全局状态退出，再释放所持的锁并保留主错误。
 
-Python 的文件收集、快照编解码、加载 API 与 CLI 属于 Tooling。源码、wheel 和 ZIP 发行通过同一构建入口读取框架资源。两种 Target 共用 `targets/shared/aot.py` 与 `aot_publish.py` 的清单结构、暂存和原子发布。写入与校验使用同一份 Target 清单契约。Python v12 格式定义位于 `tooling/application/python/bundle_manifest.py`，JavaScript v6 格式定义位于 JS Target 的 `build/manifest.py`。JavaScript 发射和打包由 JS Target 的 `frontend/`、`build/` 承担，项目层的准备与调用由 JS Tooling 编排。Python 用显式 JSON 字段保存一份根图和一张 Nodeset 定义表，调用块按类型引用定义。产物另存一份基础检查报告和各入口的 delegated CLI 额外问题，加载后按选定入口合成运行报告。
+Python 的文件收集、快照编解码、加载 API 与 CLI 属于 Tooling。源码、wheel 和 ZIP 发行通过同一构建入口读取框架资源。两种 Target 共用 `targets/shared/aot.py` 与 `aot_publish.py` 的清单结构、暂存和原子发布。写入与校验使用同一份 Target 清单契约。Python 格式定义位于 `tooling/application/python/bundle_manifest.py`，JavaScript 格式定义位于 JS Target 的 `build/manifest.py`。JavaScript 发射和打包由 JS Target 的 `frontend/`、`build/` 承担，项目层的准备与调用由 JS Tooling 编排。Python 用显式 JSON 字段保存一份根图和一张 Nodeset 定义表，调用块按类型引用定义。产物另存一份基础检查报告和各入口的 delegated CLI 额外问题，加载后按选定入口合成运行报告。
 
 JavaScript 构建期绑定 Node import，并生成块定义、命名入口、路由与调用表。同步和异步入口共享根运行、节点与子图的钩子顺序、主错误处理和资源收尾。同步入口直接执行，异步入口处理等待、并发和取消。端口自身的 schema 优先。等价块定义可由多处调用复用，参数按调用点装配，路径和调度状态随每次调用创建。
 

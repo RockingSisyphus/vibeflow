@@ -24,7 +24,7 @@ def select_lifecycle_bindings(registry, *, plugin_types):
 
 
 def _resolve_factory(registry, descriptor):
-    factory = registry.direct_bindings.get(("plugin", descriptor.id))
+    factory = registry.native_binding("plugin", descriptor.id)
     if factory is not None:
         return factory
     from vibeflow.tooling.application.python.project.declarations import _load_rule_handler, _implementation_path

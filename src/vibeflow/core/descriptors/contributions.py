@@ -142,7 +142,7 @@ class ContributionBuilder:
 
 def compose_contributions(contributions: tuple[PluginContributions, ...], *,
                           resources: tuple[ResourceDeclaration, ...] = (),
-                          bind_node_types: bool = False, flow_bindings: Mapping | None = None) -> DescriptorCatalogs:
+                          bind_node_types: bool = False, native_bindings: Mapping | None = None) -> DescriptorCatalogs:
     catalogs = DescriptorCatalogs.empty()
     origins, settings, seen = {}, {}, {}
     files = []
@@ -176,13 +176,13 @@ def compose_contributions(contributions: tuple[PluginContributions, ...], *,
         origins[key] = origin
         if origin.path not in files:
             files.append(origin.path)
+    catalogs = replace(catalogs, source_files=tuple(files), origins=MappingProxyType(origins),
+                       native_bindings=MappingProxyType(dict(native_bindings or {})),
+                       plugin_settings=MappingProxyType(settings))
     if bind_node_types:
         from vibeflow.core.descriptors.node_types import resolve_flow_kind, resolve_node_type
-        supplied = flow_bindings or {}
-
         def bind_flow(descriptor):
-            owner = origins[("flow_kinds", descriptor.id)].owner.plugin_id
-            compiler = supplied.get((owner, "flow_kind", descriptor.id))
+            compiler = catalogs.native_binding("flow_kind", descriptor.id)
             return replace(descriptor, compiler=compiler) if compiler is not None else descriptor
 
         catalogs.flow_kinds.bind(bind_flow)
@@ -190,8 +190,7 @@ def compose_contributions(contributions: tuple[PluginContributions, ...], *,
         catalogs.nodes.bind(lambda descriptor: resolve_node_type(descriptor, catalogs.node_types))
     for group in RESOURCE_GROUPS.values():
         getattr(catalogs, group).freeze()
-    return replace(catalogs, source_files=tuple(files), origins=MappingProxyType(origins),
-                   plugin_settings=MappingProxyType(settings))
+    return catalogs
 
 
 def contribution_facts(catalogs: DescriptorCatalogs) -> Mapping[str, Any]:

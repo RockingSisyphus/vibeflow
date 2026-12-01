@@ -54,12 +54,14 @@ def load_config_document(path: Path) -> ConfigDocument:
     return _load_config_document(path, import_stack=(), cache={}, workspace=None, expand_nodeset_imports=True)
 
 
-def load_workspace_config_document(path: Path, *, workspace: object) -> ConfigDocument:
-    return _load_config_document(path, import_stack=(), cache={}, workspace=workspace, expand_nodeset_imports=True)
+def load_workspace_config_document(path: Path, *, workspace: object, raw_document: ConfigDocument | None = None) -> ConfigDocument:
+    return _load_config_document(path, import_stack=(), cache={}, workspace=workspace,
+                                 expand_nodeset_imports=True, raw_document=raw_document)
 
 
-def load_raw_config_document(path: Path) -> ConfigDocument:
-    return _load_config_document(path, import_stack=(), cache={}, workspace=None, expand_nodeset_imports=False)
+def load_raw_config_document(path: Path, *, text: str | None = None) -> ConfigDocument:
+    return _load_config_document(path, import_stack=(), cache={}, workspace=None,
+                                 expand_nodeset_imports=False, text=text)
 
 
 def _load_config_document(
@@ -69,6 +71,8 @@ def _load_config_document(
     cache: dict[Path, ConfigDocument],
     workspace: object | None,
     expand_nodeset_imports: bool,
+    text: str | None = None,
+    raw_document: ConfigDocument | None = None,
 ) -> ConfigDocument:
     path = path.resolve()
     if path in import_stack:
@@ -83,19 +87,43 @@ def _load_config_document(
         _trace_config_load(f"cache hit path={path}")
         return cached
     started = time.perf_counter()
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise ConfigLoadError(
-            rule_id="CONFIG.READ",
-            message=str(exc),
-            failure_layer="source",
-            source_location={"path": str(path)},
-        ) from exc
+    action = "expanded" if raw_document is not None else "loaded"
+    if raw_document is None:
+        if text is None:
+            try:
+                text = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise ConfigLoadError(
+                    rule_id="CONFIG.READ",
+                    message=str(exc),
+                    failure_layer="source",
+                    source_location={"path": str(path)},
+                ) from exc
 
-    if expand_nodeset_imports and _is_architecture_document(text):
-        raise _architecture_document_error(path, workspace=workspace)
+        if expand_nodeset_imports and _is_architecture_document(text):
+            raise _architecture_document_error(path, workspace=workspace)
+        raw_document = _parse_config_document(path, text)
 
+    data = raw_document.data
+    if expand_nodeset_imports:
+        if _is_architecture_document_payload(data):
+            raise _architecture_document_error(path, workspace=workspace)
+        data, nodeset_imports = _expand_nodeset_imports(
+            data, path=path, import_stack=(*import_stack, path), cache=cache, workspace=workspace,
+        )
+        document = ConfigDocument(path, data, raw_document.format, nodeset_imports)
+    else:
+        document = raw_document
+    cache[path] = document
+    _trace_config_load(
+        f"{action} path={path} format={document.format} "
+        f"nodeset_types={len(data.get('nodeset_types', [])) if isinstance(data.get('nodeset_types'), list) else 0} "
+        f"imports={len(document.nodeset_imports)} elapsed={_elapsed_ms(started)}ms"
+    )
+    return document
+
+
+def _parse_config_document(path: Path, text: str) -> ConfigDocument:
     suffix = path.suffix.lower()
     config_format = "jsonc" if suffix == ".jsonc" else "json"
     if config_format == "jsonc":
@@ -118,19 +146,7 @@ def _load_config_document(
             failure_layer="syntax",
             source_location={"path": str(path), "line": 1, "column": 1},
         )
-    if expand_nodeset_imports and _is_architecture_document_payload(data):
-        raise _architecture_document_error(path, workspace=workspace)
-    if expand_nodeset_imports:
-        data, nodeset_imports = _expand_nodeset_imports(data, path=path, import_stack=(*import_stack, path), cache=cache, workspace=workspace)
-    else:
-        data, nodeset_imports = data, ()
-    document = ConfigDocument(path=path, data=data, format=config_format, nodeset_imports=nodeset_imports)
-    cache[path] = document
-    _trace_config_load(
-        f"loaded path={path} format={config_format} nodeset_types={len(data.get('nodeset_types', [])) if isinstance(data.get('nodeset_types'), list) else 0} "
-        f"imports={len(nodeset_imports)} elapsed={_elapsed_ms(started)}ms"
-    )
-    return document
+    return ConfigDocument(path, data, config_format)
 
 
 def _is_architecture_document(text: str) -> bool:

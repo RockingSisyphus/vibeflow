@@ -10,6 +10,8 @@ python run.py review --config <root>/configs/main.jsonc
 
 `review` 对真实 Config 生成 HTML 审核快照，并返回 `preview`（HTML 完整路径）和 `preview_id`。交付审核材料时提供这两个字段及 `vibeflow-preview.html#snapshot=<preview_id>&view=flow` 定位链接，说明对应 Config 与变更位置，请用户查看当次 workflow。
 
+`review` 校验选中的 workflow，并刷新项目索引。其他流程的配置错误保留在索引中，选中流程的审核快照仍可发布；索引写入失败时，JSON 中的 `project_architecture_error` 会给出原因。
+
 HTML 根据当次审核的快照离线绘制流程图。要查看刚修改的流程，先运行 `review`，再刷新页面列表。
 
 ## 浏览流程与资源

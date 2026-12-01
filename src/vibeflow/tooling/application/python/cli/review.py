@@ -34,7 +34,6 @@ class _ReviewRunner:
         self.preview_root = preview_root
         self.result = _review_result(config_path=config_path)
         self.preparation = None
-        self.governance = None
         self.workspace = None
         self.root = None
         self.spec = None
@@ -70,9 +69,6 @@ class _ReviewRunner:
                 raise WorkspaceConfigError("CLI.PROJECT_TARGET.MISMATCH",
                     f"Python review requires project_target='python'; root '{selected_root.id}' declares '{selected_root.project_target}'",
                     {"path": str(self.config_path)})
-            from vibeflow.tooling.project.preparation import ProjectPreparation
-            self.preparation = ProjectPreparation(self.workspace)
-            self.governance = self.preparation.review()
         except WorkspaceConfigError as exc:
             finding = HealthFinding(
                 code=exc.rule_id,
@@ -135,14 +131,16 @@ class _ReviewRunner:
 
     def _preflight(self) -> bool:
         from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
+        from vibeflow.tooling.project.preparation import ProjectPreparation
 
         try:
+            self.preparation = ProjectPreparation(self.workspace, root=self.root, workflow=self.config_path)
             loaded = load_workspace_graph_for_export(
                 self.config_path,
                 workspace=self.workspace,
                 validate_health=True,
                 _include_presentation=True,
-                preparation=self.preparation, governance=self.governance,
+                preparation=self.preparation,
             )
         except Exception as exc:
             finding = _review_finding(
@@ -176,7 +174,6 @@ class _ReviewRunner:
             text = render_architecture_payload(payload)
             from vibeflow.tooling.file_io import atomic_write
             atomic_write(self.spec.document_path, text)
-            self.result["project_architecture"] = str(self.preparation.publish_architecture())
         except Exception as exc:
             finding = _review_finding(
                 "REVIEW.ARCHITECTURE.WRITE",
@@ -187,6 +184,8 @@ class _ReviewRunner:
             )
             self._fail_finding("architecture", "ERROR", finding)
             return False
+        from vibeflow.tooling.application.presentation_targets import publish_review_index
+        self.result.update(publish_review_index(self.preparation))
         return True
 
 

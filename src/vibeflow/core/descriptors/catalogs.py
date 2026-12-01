@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Generic, Iterable, Iterator, TypeVar
+from typing import Generic, Iterable, Iterator, Mapping, TypeVar
 
 from vibeflow.core.descriptors.models import BaseLibDescriptor, DataSchemaDescriptor, NodeDescriptor, PluginDescriptor
 from vibeflow.core.flow_kinds import FlowKindDescriptor
@@ -104,8 +104,8 @@ class _DescriptorCatalog(Generic[DescriptorT]):
                 self._descriptors[identifier] = bind_descriptor(descriptor)
             except ValueError as exc:
                 raise DescriptorCatalogError(
-                    "DESCRIPTOR.INVALID", str(exc), identifier, self.source_for(identifier),
-                    details={"location": self.location_for(identifier)},
+                    getattr(exc, "code", "DESCRIPTOR.INVALID"), str(exc), identifier, self.source_for(identifier),
+                    details={"location": self.location_for(identifier), "field": getattr(exc, "field", "")},
                 ) from exc
 
     def get(self, descriptor_id: str) -> DescriptorT | None:
@@ -219,12 +219,33 @@ class DescriptorCatalogs:
     rules: RuleCatalog = field(default_factory=RuleCatalog)
     rulesets: RulesetCatalog = field(default_factory=RulesetCatalog)
     origins: object = field(default_factory=dict, repr=False, compare=False)
+    native_bindings: Mapping[tuple[str, str, str], object] = field(default_factory=dict, repr=False, compare=False)
     plugin_settings: object = field(default_factory=dict, repr=False, compare=False)
     source_files: tuple[str, ...] = ()
     plugin_records: tuple = ()
     lifecycle_selections: tuple = ()
     source_load_states: object = field(default_factory=dict, repr=False, compare=False)
     source_roots: tuple[str, ...] = ()
+
+    def native_binding(self, kind: str, resource_id: str) -> object | None:
+        """Find a selected implementation through its declaration's owner."""
+        from vibeflow.core.descriptors.contributions import RESOURCE_GROUPS
+
+        group = RESOURCE_GROUPS.get(kind)
+        if group is None:
+            return None
+        catalog = getattr(self, group)
+        seen = set()
+        while resource_id and resource_id not in seen:
+            seen.add(resource_id)
+            origin = self.origins.get((group, resource_id))
+            if origin is not None:
+                binding = self.native_bindings.get((origin.owner.plugin_id, kind, resource_id))
+                if binding is not None:
+                    return binding
+            resource_id = getattr(catalog.get(resource_id), "handler", "")
+        return None
+
     @classmethod
     def empty(cls) -> DescriptorCatalogs:
         return cls(

@@ -8,7 +8,7 @@
 功能域回归入口：
 
 ```bash
-python tools/run_tests.py -- tests/e2e/test_deployment.py tests/e2e/test_javascript.py
+python tools/run_tests.py -- tests/e2e/test_performance.py tests/e2e/test_delivery.py
 ```
 
 完整验收及其他平台场景见[测试覆盖](../../TEST_COVERAGE.md)和[开发与验证](../../../docs/maintainers/development.md)。新增目录同步说明职责；运行日志、依赖和构建产物不写入本目录。

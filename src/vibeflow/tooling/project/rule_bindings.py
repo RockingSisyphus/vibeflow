@@ -2,7 +2,6 @@
 from contextlib import contextmanager, ExitStack
 from collections import defaultdict
 
-from vibeflow.targets.shared.bindings import native_binding
 from vibeflow.tooling.application.project_targets import preparation_adapter
 
 
@@ -12,7 +11,7 @@ def governance_rule_handlers(catalogs, *, target_root, node_command="node"):
     for rule in catalogs.rules:
         if rule.level not in {"project","root"}:
             continue
-        native = native_binding(catalogs,"rule",rule.id)
+        native = catalogs.native_binding("rule", rule.id)
         if native is not None:
             handlers[rule.id] = native
         else:

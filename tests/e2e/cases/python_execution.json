@@ -150,39 +150,11 @@
     ]
   },
   {
-    "name": "block_linear_training",
+    "name": "linear_training",
     "config": "pass_block_linear_training.jsonc",
     "initial_factory": "training",
-    "runtime_options": {
-      "execution": "block"
-    },
-    "expected_outputs": {
-      "train.loss": 6.0,
-      "train.grad": 0.6,
-      "train.step_report": {
-        "steps": 1,
-        "weight": 0.7
-      },
-      "application_metrics": {
-        "loss": 6.0,
-        "tags": [
-          "sandbox",
-          "train"
-        ],
-        "tags_are_set": true,
-        "unstable_is_nan": true,
-        "model_returned": true
-      }
-    }
-  },
-  {
-    "name": "compiled_linear_training",
-    "config": "pass_block_linear_training.jsonc",
-    "initial_factory": "training",
-    "runtime_options": {
-      "trace": "boundary",
-      "node_hooks": false,
-      "execution": "compiled"
+    "execution_options": {
+      "compiled": {"trace": "boundary", "node_hooks": false}
     },
     "expected_outputs": {
       "train.loss": 6.0,
@@ -235,6 +207,9 @@
     "name": "task_result_join",
     "config": "pass_task_result_join.jsonc",
     "initial": {},
+    "execution_options": {
+      "compiled": {"trace": "full", "node_hooks": false}
+    },
     "expected_outputs": {
       "value.out": 12
     }
@@ -249,19 +224,6 @@
     "expected_absent_outputs": [
       "async.value"
     ]
-  },
-  {
-    "name": "compiled_fallback_mixed_graph",
-    "config": "pass_task_result_join.jsonc",
-    "initial": {},
-    "runtime_options": {
-      "trace": "full",
-      "node_hooks": false,
-      "execution": "compiled"
-    },
-    "expected_outputs": {
-      "value.out": 12
-    }
   },
   {
     "name": "task_nodeset_result_join",

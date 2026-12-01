@@ -95,35 +95,11 @@ def graph_config_error_report(
     path: Path,
     effective_policy: Mapping[str, object],
 ) -> HealthReport:
-    if exc.rule_id:
-        return fail_report(exc.rule_id, str(exc), "config", str(path), "schema", effective_policy=effective_policy)
-    detail = getattr(exc, "detail", str(exc))
-    if detail.startswith("CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID"):
-        return fail_report(
-            "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID",
-            str(exc),
-            "config",
-            str(path),
-            "schema",
-            effective_policy=effective_policy,
-        )
-    if "unknown node" in detail or "references unknown" in detail:
-        return fail_report(
-            "CONFIG.TOPOLOGY",
-            str(exc),
-            "pipeline",
-            "pipeline",
-            "topology",
-            effective_policy=effective_policy,
-        )
-    return fail_report(
-        "CONFIG.SCHEMA.PARSE",
-        str(exc),
-        "config",
-        str(path),
-        "schema",
-        effective_policy=effective_policy,
-    )
+    from vibeflow.tooling.project.config_schema import ConfigSchemaError
+
+    findings = ConfigSchemaError.from_graph_error(exc, path=path).findings
+    return HealthReport(status="FAIL", errors=findings, effective_policy=dict(effective_policy))
+
 
 
 def dedupe_findings(

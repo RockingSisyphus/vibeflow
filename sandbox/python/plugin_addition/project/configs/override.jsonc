@@ -1,6 +1,8 @@
 {
   "plugins": [
     {
+      "id": "addition.plugin",
+      "config": {"label": "estimate"},
       "source": {
         "kind": "file",
         "ref": "plugins/addition/plugin.py",

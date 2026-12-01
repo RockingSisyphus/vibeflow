@@ -39,7 +39,7 @@ def python_build_inputs(registry, used, resource_use, native_plan, *, flow_modul
                 files.add(Path(fact.path))
 
     def implementation(kind, descriptor, root):
-        direct = registry.direct_bindings.get((kind, descriptor.id))
+        direct = registry.native_binding(kind, descriptor.id)
         if direct is not None and hasattr(direct, "__module__"):
             modules[direct.__module__] = None
         for item in descriptor.implementations:

@@ -120,19 +120,7 @@ def complete_source_policy_plan(plan, purity_policy=None, *, handlers):
 
 def native_rule_bindings(registry, rules):
     """Resolve the same native callable provenance used by the loader."""
-    from vibeflow.targets.shared.bindings import native_binding
-    handlers = {}
-    for rule in rules.values():
-        key = rule.handler or rule.id
-        handler = getattr(registry, "direct_bindings", {}).get(("rule", key))
-        if handler is None:
-            for catalog in registry.rule_catalogs or ():
-                if hasattr(catalog, "origins"):
-                    handler = native_binding(catalog, "rule", key)
-                    if handler is not None:
-                        break
-        handlers[rule.id] = handler
-    return handlers
+    return {rule.id: registry.native_binding("rule", rule.id) for rule in rules.values()}
 
 
 def native_rule_origins(registry):

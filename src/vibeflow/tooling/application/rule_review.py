@@ -27,8 +27,7 @@ def prepared_rule_plans(loaded, workspace, *, node_path="", phase="static"):
     config = loaded.document.path
     owner = workspace.root_for_path(config)
     catalogs = loaded.catalogs
-    from vibeflow.targets.shared.bindings import native_binding
-    handlers = {item.id:native_binding(catalogs, "rule", item.id) for item in catalogs.rules}
+    handlers = {item.id:catalogs.native_binding("rule", item.id) for item in catalogs.rules}
     rules = {item.id: item for item in catalogs.rules}
     rulesets = {item.id: item for item in catalogs.rulesets}
     if owner.project_target == "python":

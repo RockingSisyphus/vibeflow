@@ -12,6 +12,12 @@ CARDINALITIES = frozenset({CARDINALITY_EXACTLY_ONE, CARDINALITY_OPTIONAL_ONE, CA
 _MISSING = object()
 
 
+class ContractParseError(ValueError):
+    def __init__(self, field: str, detail: str) -> None:
+        self.field = field
+        super().__init__(f"{field} {detail}")
+
+
 @dataclass(frozen=True)
 class DataProvider:
     key: str
@@ -183,11 +189,11 @@ class RunResult:
 
 def parse_data_providers(value: Any, *, field: str, declaration: bool = False) -> tuple[DataProvider, ...]:
     if declaration and not isinstance(value, list):
-        raise ValueError(f"{field} must be a list of provider objects")
+        raise ContractParseError(field, "must be a list of provider objects")
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise ValueError(f"{field} must be a list of provider objects")
+        raise ContractParseError(field, "must be a list of provider objects")
     providers = tuple(_parse_provider(item, field=f"{field}[{index}]") for index, item in enumerate(value))
     _assert_unique((provider.key for provider in providers), field=f"{field}.key")
     return providers
@@ -195,11 +201,11 @@ def parse_data_providers(value: Any, *, field: str, declaration: bool = False) -
 
 def parse_data_requirements(value: Any, *, field: str, declaration: bool = False) -> tuple[DataRequirement, ...]:
     if declaration and not isinstance(value, list):
-        raise ValueError(f"{field} must be a list of requirement objects")
+        raise ContractParseError(field, "must be a list of requirement objects")
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise ValueError(f"{field} must be a list of requirement objects")
+        raise ContractParseError(field, "must be a list of requirement objects")
     requirements = tuple(_parse_requirement(item, field=f"{field}[{index}]") for index, item in enumerate(value))
     _assert_unique((requirement.type for requirement in requirements), field=f"{field}.type")
     return requirements
@@ -209,7 +215,7 @@ def parse_pipeline_inputs(value: Any, *, field: str) -> tuple[PipelineInputSpec,
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise ValueError(f"{field} must be a list of pipeline input objects")
+        raise ContractParseError(field, "must be a list of pipeline input objects")
     inputs = tuple(_parse_pipeline_input(item, field=f"{field}[{index}]") for index, item in enumerate(value))
     _assert_unique((item.key for item in inputs), field=f"{field}.key")
     return inputs
@@ -219,7 +225,7 @@ def parse_pipeline_outputs(value: Any, *, field: str) -> tuple[PipelineOutputSpe
     if value in (None, ()):
         return ()
     if isinstance(value, str) or not isinstance(value, (list, tuple)):
-        raise ValueError(f"{field} must be a list of pipeline output objects")
+        raise ContractParseError(field, "must be a list of pipeline output objects")
     outputs = tuple(_parse_pipeline_output(item, field=f"{field}[{index}]") for index, item in enumerate(value))
     _assert_unique((item.type for item in outputs), field=f"{field}.type")
     _assert_unique((item.public_name for item in outputs), field=f"{field}.as")
@@ -256,11 +262,11 @@ def pipeline_outputs_to_dicts(outputs: Iterable[PipelineOutputSpec]) -> list[dic
 
 def _parse_provider(item: Any, *, field: str) -> DataProvider:
     if not isinstance(item, Mapping):
-        raise ValueError(f"{field} must be an object with key and type")
+        raise ContractParseError(field, "must be an object with key and type")
     allowed = {"key", "type", "display_name"}
     extra = sorted(str(key) for key in item if str(key) not in allowed)
     if extra:
-        raise ValueError(f"{field} contains unknown fields: {extra}")
+        raise ContractParseError(field, f"contains unknown fields: {extra}")
     key = _required_text(item.get("key"), field=f"{field}.key")
     data_type = _required_text(item.get("type"), field=f"{field}.type")
     display_name = _required_text(item.get("display_name"), field=f"{field}.display_name")
@@ -269,50 +275,50 @@ def _parse_provider(item: Any, *, field: str) -> DataProvider:
 
 def _parse_requirement(item: Any, *, field: str) -> DataRequirement:
     if not isinstance(item, Mapping):
-        raise ValueError(f"{field} must be an object with type and cardinality")
+        raise ContractParseError(field, "must be an object with type and cardinality")
     allowed = {"type", "cardinality", "display_name"}
     extra = sorted(str(key) for key in item if str(key) not in allowed)
     if extra:
-        raise ValueError(f"{field} contains unknown fields: {extra}")
+        raise ContractParseError(field, f"contains unknown fields: {extra}")
     data_type = _required_text(item.get("type"), field=f"{field}.type")
     cardinality = _required_text(item.get("cardinality"), field=f"{field}.cardinality")
     if cardinality not in CARDINALITIES:
-        raise ValueError(f"{field}.cardinality must be one of {sorted(CARDINALITIES)}")
+        raise ContractParseError(f"{field}.cardinality", f"must be one of {sorted(CARDINALITIES)}")
     display_name = _required_text(item.get("display_name"), field=f"{field}.display_name")
     return DataRequirement(type=data_type, cardinality=cardinality, display_name=display_name)
 
 
 def _parse_pipeline_input(item: Any, *, field: str) -> PipelineInputSpec:
     if not isinstance(item, Mapping):
-        raise ValueError(f"{field} must be an object with key and type")
+        raise ContractParseError(field, "must be an object with key and type")
     allowed = {"key", "type", "display_name", "required"}
     extra = sorted(str(key) for key in item if str(key) not in allowed)
     if extra:
-        raise ValueError(f"{field} contains unknown fields: {extra}")
+        raise ContractParseError(field, f"contains unknown fields: {extra}")
     key = _required_text(item.get("key"), field=f"{field}.key")
     data_type = _required_text(item.get("type"), field=f"{field}.type")
     display_name = _required_text(item.get("display_name"), field=f"{field}.display_name")
     required = item.get("required")
     if not isinstance(required, bool):
-        raise ValueError(f"{field}.required must be explicitly true or false")
+        raise ContractParseError(f"{field}.required", "must be explicitly true or false")
     return PipelineInputSpec(key=key, type=data_type, display_name=display_name, required=required)
 
 
 def _parse_pipeline_output(item: Any, *, field: str) -> PipelineOutputSpec:
     if not isinstance(item, Mapping):
-        raise ValueError(f"{field} must be an object with type and cardinality")
+        raise ContractParseError(field, "must be an object with type and cardinality")
     allowed = {"type", "cardinality", "display_name", "as"}
     extra = sorted(str(key) for key in item if str(key) not in allowed)
     if extra:
-        raise ValueError(f"{field} contains unknown fields: {extra}")
+        raise ContractParseError(field, f"contains unknown fields: {extra}")
     data_type = _required_text(item.get("type"), field=f"{field}.type")
     cardinality = _required_text(item.get("cardinality"), field=f"{field}.cardinality")
     if cardinality not in CARDINALITIES:
-        raise ValueError(f"{field}.cardinality must be one of {sorted(CARDINALITIES)}")
+        raise ContractParseError(f"{field}.cardinality", f"must be one of {sorted(CARDINALITIES)}")
     display_name = _required_text(item.get("display_name"), field=f"{field}.display_name")
     alias = str(item.get("as", "") or "").strip()
     if "as" in item and not alias:
-        raise ValueError(f"{field}.as must be a non-empty string")
+        raise ContractParseError(f"{field}.as", "must be a non-empty string")
     return PipelineOutputSpec(
         type=data_type,
         cardinality=cardinality,
@@ -324,7 +330,7 @@ def _parse_pipeline_output(item: Any, *, field: str) -> PipelineOutputSpec:
 def _required_text(value: Any, *, field: str) -> str:
     text = str(value or "").strip()
     if not text:
-        raise ValueError(f"{field} must be a non-empty string")
+        raise ContractParseError(field, "must be a non-empty string")
     return text
 
 
@@ -332,7 +338,7 @@ def _assert_unique(values: Iterable[str], *, field: str) -> None:
     seen: set[str] = set()
     for value in values:
         if value in seen:
-            raise ValueError(f"{field} contains duplicate value: {value}")
+            raise ContractParseError(field, f"contains duplicate value: {value}")
         seen.add(value)
 
 

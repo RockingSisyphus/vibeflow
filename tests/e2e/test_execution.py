@@ -196,7 +196,8 @@ def test_python_graph_results(projects, bundles, tmp_path, family, row, executio
     config = row["config"] + (".jsonc" if family != "execution" else "")
     path = projects[family] / "project/configs" / config if deployment == "source" else bundles(family,config)
     request = {**row,"workspace":str(projects[family] / "vibeflow_config.jsonc"),
-        "runtime_options":{**row.get("runtime_options",{}),"execution":execution}}
+        "runtime_options":{**row.get("runtime_options",{}), **row.get("execution_options", {}).get(execution, {}),
+                           "execution":execution}}
     input_file = write(tmp_path / "request.json", request)
     planned_block = execution == "block" and row.get("runtime_options",{}).get("allow_planned_stub")
     result = command(sys.executable,"-B",ROOT / "tests/e2e/applications/python_run.py", deployment,path,

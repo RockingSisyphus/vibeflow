@@ -6,7 +6,22 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.6.1，使用 Workflow ABI v21、Plugin ABI v6、Python AOT v14、JavaScript AOT v6 和 Rule ABI v6。预览生成并读取 v9 快照。NodeType、调用参数、显式边角色及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.7.0。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.7.0 本地构建
+
+Python 和 JavaScript 各自注册 FlowKind 实现。循环和可管理并发使用通用 `link` 绑定子图，业务节点通过自己的代码定义入参和出参映射。普通节点可以发出条件边，审核图会标出条件路线和同组并发分支。
+
+两端统一配置错误的诊断码和定位。单流程审核以选定流程及其依赖为范围，项目索引仍会记录其他流程的配置错误。沙箱覆盖插件配置、规划状态、产物搬移以及异步应用的停止与清理。
+
+2026-12-01，`python tools/verify_project.py --full --workers 12` 的五个阶段通过，876 项端到端测试和 2 个子测试通过。两个正式 ZIP 与验收中通过解压、审核和独立部署的候选 ZIP 逐字节一致。两包内核相同，各自通过解包后的内核校验。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.7.0.zip` | 2,452,731 |
+| `vibeflow-distribution-autonomous-1.7.0.zip` | 2,452,263 |
+
+两份 ZIP 和 `SHA256SUMS-1.7.0.txt` 位于 `dist/`，校验通过。
 
 ## 1.6.1 本地构建
 
@@ -21,7 +36,7 @@ Workflow 架构正文保留流程、契约和实现定位。用 `workflow-detail
 | `vibeflow-distribution-1.6.1.zip` | 2,436,444 |
 | `vibeflow-distribution-autonomous-1.6.1.zip` | 2,435,977 |
 
-两份 ZIP 和 `SHA256SUMS-1.6.1.txt` 保存在 `dist/`，校验通过。
+两份 ZIP 和 `SHA256SUMS-1.6.1.txt` 随 1.7.0 构建转入 `archive/`，校验通过。
 
 ## 1.6.0 本地构建
 

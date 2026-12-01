@@ -67,14 +67,5 @@
         "as": "result"
       }
     ]
-  },
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/addition/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  }
 }

@@ -19,11 +19,9 @@ def default_python_registry() -> NodeRegistry:
     registry.prepared_resources = loaded
     registry.source_namespaces = loaded.binding_contexts.get("python", {})
     registry.rule_catalogs = (loaded.catalogs,)
-    registry.direct_bindings = {(kind, key): value for (_, kind, key), value in loaded.bindings.items()}
     registry.rule_handler_loader = lambda plan: {
-        key: registry.direct_bindings[("rule", key)]
-        for invocation in plan.invocations for key in (invocation.rule.handler or invocation.rule.id,)
-        if ("rule", key) in registry.direct_bindings}
+        invocation.rule.id: handler for invocation in plan.invocations
+        if (handler := registry.native_binding("rule", invocation.rule.id)) is not None}
     return registry
 
 
@@ -38,8 +36,6 @@ def declared_python_registry(workspace, config_path=None, *, prepared_resources=
     current_root = workspace.root_for_path(config_path) if config_path else None
     source_roots = visible_source_roots(workspace, current_root) if current_root else (workspace.root,)
     locations = {}
-    bindings = {(kind, key): value for (_, kind, key), value in loaded.bindings.items()}
-    bindings.update(loaded.resource_bindings)
     resource_roots = {}
     for group in ("nodes", "rules", "base_libs", "plugins"):
         for descriptor in getattr(catalog, group):
@@ -70,7 +66,6 @@ def declared_python_registry(workspace, config_path=None, *, prepared_resources=
                           source=catalog.nodes.source_for(descriptor.id), source_line=catalog.origins[("nodes",descriptor.id)].line)
     registry.source_locations = locations
     registry.resource_roots = resource_roots
-    registry.direct_bindings = bindings
     registry.prepared_resources = loaded
     registry.source_namespaces = loaded.binding_contexts.get("python", {})
     registry.source_root_ids = {path: current_root.id if current_root and path == current_root.path else "@project"
@@ -93,11 +88,8 @@ def _load_rule_handlers(registry, plan, workspace):
     roots = tuple(root for root in workspace.roots if root.project_target == "python")
     for invocation in plan.invocations:
         rule = invocation.rule
-        from vibeflow.targets.shared.bindings import native_binding
         key = rule.handler or rule.id
-        direct = getattr(registry, "direct_bindings", {}).get(("rule", key))
-        if direct is None:
-            direct = native_binding(registry.rule_catalogs[0], "rule", key)
+        direct = registry.native_binding("rule", rule.id)
         if direct is not None:
             handlers[key] = direct
             handlers[rule.id] = direct
@@ -185,7 +177,7 @@ def _bind_node(registry: NodeRegistry, key: str, roots: tuple[Path, ...]) -> typ
     findings = tuple(item for item in results.findings if item.severity == "error")
     if findings:
         raise PythonSourceRuleError(findings)
-    direct = getattr(registry, "direct_bindings", {}).get(("node", key))
+    direct = registry.native_binding("node", key)
     if direct is not None:
         publish_python_source_context(registry, context)
         return direct

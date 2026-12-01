@@ -31,6 +31,20 @@ class ConfigSchemaError(ValueError):
         self.diagnostics = tuple(item.to_dict() for item in self.findings)
         super().__init__(self.findings[0].message)
 
+    @classmethod
+    def from_graph_error(cls, error, *, path):
+        source = error.source_path or str(path)
+        return cls((HealthFinding(
+            code=error.rule_id,
+            severity="error",
+            object_type="config",
+            object_id=source,
+            message=str(error),
+            source_location={"path": source, **({"field": error.field} if error.field else {})},
+            failure_layer="topology" if error.rule_id == "CONFIG.TOPOLOGY" else "schema",
+            suggested_fix_type="fix_config",
+        ),))
+
 
 @dataclass(frozen=True)
 class ConfigInspection:

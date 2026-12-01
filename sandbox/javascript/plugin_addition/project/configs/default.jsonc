@@ -15,6 +15,7 @@
       }
     },
     {
+      "id": "addition.reporting",
       "source": {
         "kind": "file",
         "ref": "plugins/runtime/plugin.ts",

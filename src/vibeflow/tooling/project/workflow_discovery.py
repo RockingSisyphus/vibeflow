@@ -16,7 +16,7 @@ def is_workflow_config(path: Path) -> bool:
     text = path.read_text(encoding="utf-8")
     if is_architecture_document_text(text):
         return False
-    document = load_raw_config_document(path)
+    document = load_raw_config_document(path, text=text)
     return isinstance(document.data.get("pipeline"), Mapping) and "type_key" not in document.data
 
 

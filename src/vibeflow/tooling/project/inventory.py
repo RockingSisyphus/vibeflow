@@ -6,15 +6,22 @@ import re
 from typing import Mapping
 from vibeflow.core.rules.models import readonly
 
-from vibeflow.tooling.project.config_loader import ConfigLoadError, load_raw_config_document
+from vibeflow.tooling.project.config_loader import ConfigDocument, ConfigLoadError, load_raw_config_document
 from vibeflow.tooling.project.document_kinds import is_architecture_document_text
 
 
 @dataclass(frozen=True)
 class WorkflowDocument:
     root_id: str
-    path: Path
-    data: Mapping
+    document: ConfigDocument
+
+    @property
+    def path(self) -> Path:
+        return self.document.path
+
+    @property
+    def data(self) -> Mapping:
+        return self.document.data
 
 
 @dataclass(frozen=True)
@@ -54,19 +61,24 @@ def workflow_candidates(root):
     return tuple(sorted(path for path in paths if path not in documents))
 
 
-def inventory_root(root):
+def inventory_root(root, *, workflow=None, known_workflows=None):
     workflows, issues = [], []
     declared = {item.workflow_path.resolve() for item in root.architecture_documents}
-    for path in workflow_candidates(root):
+    candidates = (workflow,) if workflow is not None else workflow_candidates(root)
+    for path in candidates:
+        known = (known_workflows or {}).get(path)
+        if known is not None:
+            workflows.append(known)
+            continue
         intended = path in declared or path.is_relative_to(root.path / "configs")
         text = ""
         try:
             text = path.read_text(encoding="utf-8")
             if path not in declared and is_architecture_document_text(text):
                 continue
-            document = load_raw_config_document(path)
+            document = load_raw_config_document(path, text=text)
             if isinstance(document.data.get("pipeline"), Mapping) and "type_key" not in document.data:
-                workflows.append(WorkflowDocument(root.id, path, document.data))
+                workflows.append(WorkflowDocument(root.id, document))
             elif path in declared or "type_key" not in document.data and (intended or "pipeline" in document.data):
                 issues.append(InventoryIssue(root.id, path, "PROJECT.INVENTORY.DOCUMENT",
                     "workflow documents must declare an object pipeline without type_key; registered workflows cannot be NodesetTypes"))
@@ -80,15 +92,19 @@ def inventory_root(root):
     return tuple(workflows), tuple(issues)
 
 
-def inventory_project(workspace, *, root_ids=None):
+def inventory_project(workspace, *, root_ids=None, workflow=None, known_workflows=()):
     from vibeflow.tooling.project.workspace_model import WorkspaceConfig
     workflows, issues = [], []
     directories = {"project": tuple(sorted(path.name for path in workspace.root.iterdir() if path.is_dir())), "roots": {}}
+    selected = Path(workflow).resolve() if workflow is not None else None
+    known = {item.path: item for item in known_workflows}
     for root in workspace.roots:
         if root_ids is not None and root.id not in root_ids:
             continue
         directories["roots"][root.id] = tuple(sorted(path.name for path in root.path.iterdir() if path.is_dir()))
-        found, failed = inventory_root(root)
+        if selected is not None and workspace.root_for_path(selected) != root:
+            continue
+        found, failed = inventory_root(root, workflow=selected, known_workflows=known)
         workflows.extend(item for item in found if WorkspaceConfig.root_for_path(workspace, item.path) == root)
         issues.extend(item for item in failed if WorkspaceConfig.root_for_path(workspace, item.path) == root)
     entries = {"project": directory_entries(workspace.root, excluded=tuple(root.path for root in workspace.roots)),

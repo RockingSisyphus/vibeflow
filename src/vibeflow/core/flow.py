@@ -232,7 +232,9 @@ class GraphConfig:
 @dataclass
 class GraphConfigError(ValueError):
     detail: str
-    rule_id: str = ""
+    rule_id: str = "CONFIG.SCHEMA.PARSE"
+    source_path: str = field(default="", kw_only=True)
+    field: str = field(default="", kw_only=True)
 
     def __str__(self) -> str:
         return f"Graph config error: {self.detail}"

@@ -7,6 +7,14 @@ import subprocess
 import sys
 
 
+def publish_review_index(preparation):
+    """Refresh the project index independently of the selected workflow's review."""
+    try:
+        return {"project_architecture": str(preparation.publish_architecture())}
+    except Exception as error:
+        return {"project_architecture_error": {"code": "REVIEW.PROJECT_ARCHITECTURE.WRITE", "message": str(error)}}
+
+
 def prepare_targets(preview, *, config, workspace, load_own_target=None):
     from vibeflow.tooling.presentation.preview.exporter import workflow_identity
     current = workflow_identity(config, workspace, target=preview["architecture"]["project_target"])

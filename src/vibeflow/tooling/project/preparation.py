@@ -23,15 +23,11 @@ class GovernanceReview:
 class ProjectPreparation:
     """One command owns this state; it is neither a runtime nor a global cache."""
 
-    def __init__(self, workspace, *, root=None, workflow=None, node_command="node", includes=()):
+    def __init__(self, workspace, *, root=None, workflow=None, node_command="node", includes=(), known_workflows=()):
         self.workspace, self.root, self.node_command = workspace, root, node_command
         self.includes, self.usage_complete = includes, root is None and workflow is None
-        self.inventory = inventory_project(workspace, root_ids={root.id} if root else None)
-        if workflow is not None:
-            selected = Path(workflow).resolve()
-            self.inventory = replace(self.inventory,
-                workflows=tuple(item for item in self.inventory.workflows if item.path == selected),
-                issues=tuple(item for item in self.inventory.issues if item.path == selected))
+        self.inventory = inventory_project(workspace, root_ids={root.id} if root else None,
+                                           workflow=workflow, known_workflows=known_workflows)
         self.declarations = {}
         self.binding_contexts = {}
         self.syntax_caches = {}
@@ -44,7 +40,10 @@ class ProjectPreparation:
     def workflow_resources(self, path):
         path = Path(path).resolve()
         if path not in self.workflows:
-            self.workflows[path] = prepare_workflow_resources(self.workspace, path, node_command=self.node_command, discovery_cache=self.declarations, syntax_caches=self.syntax_caches, binding_contexts=self.binding_contexts)
+            raw_document = next((item.document for item in self.inventory.workflows if item.path == path), None)
+            self.workflows[path] = prepare_workflow_resources(self.workspace, path,
+                node_command=self.node_command, discovery_cache=self.declarations, syntax_caches=self.syntax_caches,
+                binding_contexts=self.binding_contexts, raw_document=raw_document)
             self._governance_review = None
         return self.workflows[path]
 
@@ -154,10 +153,16 @@ class ProjectPreparation:
         return self._governance_review
 
     def publish_architecture(self):
-        """Refresh document existence after publication using the same prepared facts."""
+        """Publish the full project index, reusing this command's prepared workflows."""
         from vibeflow.tooling.architecture.project import write_project_architecture
-        if self.root is not None:
-            raise ValueError("a root-scoped preparation cannot overwrite the project architecture")
+        if not self.usage_complete:
+            project = ProjectPreparation(self.workspace, node_command=self.node_command, includes=self.includes,
+                                         known_workflows=self.inventory.workflows)
+            project.workflows.update(self.workflows)
+            project.declarations = self.declarations
+            project.binding_contexts = self.binding_contexts
+            project.syntax_caches = self.syntax_caches
+            return project.publish_architecture()
         review = self.review()
         return write_project_architecture(review.inventory, resources=review.resources,
             workflows=self.workflows, directory_purposes=self._directory_purposes)

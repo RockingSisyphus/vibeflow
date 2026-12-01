@@ -119,7 +119,7 @@ python candidate-bundle/run.py delegate-cli -- --help
 
 构建元数据的共同头保存工作流、ABI、入口和文件，`target_metadata` 保存该语言的 profile、工具链与绑定定位。
 
-Python AOT 使用 `vibeflow.aot-build.v12`。原生配置保存一份根图和一张 Nodeset 定义表，调用块通过类型引用共用定义，参数分别绑定到各自路径。旧格式的包可用自带的 `run.py` 或配套框架运行。改用新版 `load_bundle()` 时，请重新构建到新目录。`--replace` 用于同格式的完整构建目录。
+Python AOT 的当前格式见[版本表](rule-system-migration.md)。原生配置保存一份根图和一张 Nodeset 定义表，调用块通过类型引用共用定义，参数分别绑定到各自路径。旧格式的包可用自带的 `run.py` 或配套框架运行。改用新版 `load_bundle()` 时，请重新构建到新目录。`--replace` 用于同格式的完整构建目录。
 
 ## 原生异步入口与生命周期
 

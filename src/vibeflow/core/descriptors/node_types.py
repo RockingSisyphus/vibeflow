@@ -92,23 +92,21 @@ def validate_node_type(node, node_type):
 
 def resolve_planned_types(graph, node_types):
     """Bind planned leaf declarations and preserve the shared Nodeset scope."""
-    from vibeflow.core.flow import GraphConfigError
+    from vibeflow.core.descriptors.catalogs import DescriptorCatalogError
     def bind(node, source):
         if not node.node_type:
             return node
         node_type = node_types.get(node.node_type)
         if node_type is None:
-            error = GraphConfigError(f"Planned Node {node.id!r} requires missing NodeType '{node.node_type}'",
-                                     "DESCRIPTOR.INVALID")
-            error.location = {"path": source, "field": "node_type"}
-            raise error
+            raise DescriptorCatalogError(
+                "DESCRIPTOR.INVALID", f"Planned Node {node.id!r} requires missing NodeType '{node.node_type}'",
+                node.id, source, details={"field": "node_type"},
+            )
         try:
             validate_node_type(node, node_type)
             return replace(node, resolved_type=node_type)
         except DescriptorModelError as exc:
-            error = GraphConfigError(str(exc), exc.code)
-            error.location = {"path": source, "field": exc.field}
-            raise error from exc
+            raise DescriptorCatalogError(exc.code, str(exc), node.id, source, details={"field": exc.field}) from exc
 
     definitions = {}
 

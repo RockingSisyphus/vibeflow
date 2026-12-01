@@ -1,11 +1,12 @@
 """Normal preview publication and user interaction, without fabricated snapshots."""
 import json
+from pathlib import Path
 import shutil
 
 import pytest
 
 from .cooperation import prepare
-from .support import ROOT, cli, command, example, workspace, write, route
+from .support import ROOT, cli, command, example, findings, workspace, write, route
 
 
 def records(work):
@@ -23,6 +24,36 @@ def call(name,definition="fixture.work",**fields):
 def definition(key,behavior,body=None):
     return dict(type_key=key,display_name=key,description="Draft "+key,status="planned",planned_behavior=behavior,
         requires=[],provides=[],rulesets=[],**({"pipeline":{"nodes":body}} if body else {}))
+
+
+@pytest.mark.parametrize("target,config_name", [
+    ("python", "config_with_imports.jsonc"), ("javascript", "greeting.jsonc"),
+])
+def test_review_publishes_selected_workflow_with_an_incomplete_project_index(tmp_path, toolchain, target, config_name):
+    work = example(tmp_path / "source", f"{target}/minimal", toolchain if target == "javascript" else None)
+    app = work / "project"
+    project_path = app / "vibeflow_project.jsonc"
+    project = json.loads(project_path.read_text(encoding="utf-8"))
+    config_path = f"configs/{config_name}"
+    project["architecture"] = {"documents": [{"workflow": config_path, "document": "ARCHITECTURE.jsonc"}]}
+    write(project_path, project)
+    write(app / "configs/draft.jsonc", '{"pipeline":')
+    workspace_path = work / "vibeflow_config.jsonc"
+    review = json.loads(cli(work, "review", "--workspace", workspace_path, "--config", app / config_path).stdout)
+    assert review["published"] and (app / "ARCHITECTURE.jsonc").is_file()
+    assert Path(review["preview"]).is_file() and any(item["id"] == review["preview_id"] for item in records(work))
+    index = json.loads("\n".join(line for line in Path(review["project_architecture"]).read_text(encoding="utf-8").splitlines()
+                                if not line.startswith("//")))
+    assert not index["inventory_complete"]
+    workflows = {item["path"]: item for root in index["roots"] for item in root["workflows"]}
+    assert workflows[config_path]["architecture_exists"]
+    assert workflows["configs/draft.jsonc"]["error"]
+
+    check = cli(work, "quality-check", "--workspace", workspace_path, "--json", success=False)
+    assert check.returncode == 1 and any(
+        item["code"] == "CONFIG.JSON" and item["source_location"]["path"].endswith("/draft.jsonc")
+        for item in findings(check)
+    ), check.stdout
 
 
 @pytest.mark.parametrize("target",["python","javascript"])

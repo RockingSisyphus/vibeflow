@@ -4,6 +4,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from vibeflow.core.contracts import (
+    ContractParseError,
     DataProvider,
     DataRequirement,
     parse_data_providers,
@@ -98,8 +99,8 @@ def _parse_graph_body(
     try:
         inputs = parse_pipeline_inputs(raw.get("inputs", ()), field=f"{field}.inputs")
         outputs = parse_pipeline_outputs(raw.get("outputs", ()), field=f"{field}.outputs")
-    except ValueError as exc:
-        raise GraphConfigError(str(exc)) from exc
+    except ContractParseError as exc:
+        raise GraphConfigError(str(exc), field=exc.field, source_path=source_path) from exc
     max_steps = _parse_max_steps(raw.get("max_steps", 1000))
     entry_mode = _parse_entry_mode(
         raw.get("entry_mode", ENTRY_MODE_SYNC),
@@ -107,9 +108,12 @@ def _parse_graph_body(
     )
     execution_lock = parse_execution_lock(raw, field=f"{field}.execution_lock")
 
-    for edge in edges:
+    for index, edge in enumerate(edges):
         if edge.source not in names or edge.target not in names:
-            raise GraphConfigError(f"edge references unknown node: {edge.source}->{edge.target}")
+            endpoint = "from" if edge.source not in names else "to"
+            raise GraphConfigError(f"edge references unknown node: {edge.source}->{edge.target}",
+                                   "CONFIG.TOPOLOGY", field=f"{field}.edges[{index}].{endpoint}",
+                                   source_path=source_path)
     from vibeflow.core.workflows.entries import parse_graph_entries
     try:
         entries = parse_graph_entries(raw, node_ids=names, workflow_root=workflow_root, field=field)
@@ -136,8 +140,8 @@ def _parse_graph_body(
 def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSpec:
     issue = next(node_shape_issues(item, field, nodeset_types=nodeset_types), None)
     if issue is not None:
-        code, _, detail = issue
-        raise GraphConfigError(detail, code)
+        code, issue_field, detail = issue
+        raise GraphConfigError(detail, code, field=issue_field)
     node_id = item["id"].strip()
     status = str(item.get("status", STATUS_IMPLEMENTED)).strip()
     definition_id = str(item.get("definition_id", "")).strip() or f"planned.{node_id}"
@@ -149,8 +153,8 @@ def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSp
     try:
         requires = parse_data_requirements(item.get("requires", []), field=f"{field}.requires", declaration=True)
         provides = parse_data_providers(item.get("provides", []), field=f"{field}.provides", declaration=True)
-    except ValueError as exc:
-        raise GraphConfigError(str(exc)) from exc
+    except ContractParseError as exc:
+        raise GraphConfigError(str(exc), field=exc.field) from exc
     join_policy = parse_join_policy(item.get("join_policy", JOIN_POLICY_SAFE_ANY), field=f"{field}.join_policy")
     execution_lock = parse_execution_lock(item, field=f"{field}.execution_lock")
     return NodeCallSpec(
@@ -279,15 +283,15 @@ def _parse_rulesets(value, *, explicit=False):
 def _parse_nodeset_requirements(value: Any, *, field: str) -> tuple[DataRequirement, ...]:
     try:
         return parse_data_requirements(value, field=field, declaration=True)
-    except ValueError as exc:
-        raise GraphConfigError(str(exc)) from exc
+    except ContractParseError as exc:
+        raise GraphConfigError(str(exc), field=exc.field) from exc
 
 
 def _parse_nodeset_providers(value: Any, *, field: str) -> tuple[DataProvider, ...]:
     try:
         return parse_data_providers(value, field=field, declaration=True)
-    except ValueError as exc:
-        raise GraphConfigError(str(exc)) from exc
+    except ContractParseError as exc:
+        raise GraphConfigError(str(exc), field=exc.field) from exc
 
 
 def _parse_max_steps(value: Any) -> int:
@@ -360,19 +364,19 @@ def _parse_node_similarity(value: Any, *, field: str) -> NodeSimilarity:
     if value in (None, {}):
         return NodeSimilarity()
     if not isinstance(value, Mapping):
-        raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field} must be an object")
+        raise GraphConfigError(f"{field} must be an object", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=field)
     unknown = sorted(set(str(key) for key in value) - {"node", "relationship", "reason"})
     if unknown:
-        raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field} contains unknown keys: {unknown}")
+        raise GraphConfigError(f"{field} contains unknown keys: {unknown}", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=field)
     node = str(value.get("node", "")).strip()
     relationship = str(value.get("relationship", "")).strip()
     reason = str(value.get("reason", "")).strip()
     if not node:
-        raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}.node must be a non-empty string")
+        raise GraphConfigError(f"{field}.node must be a non-empty string", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=f"{field}.node")
     if relationship not in SIMILAR_TO_RELATIONSHIPS:
-        raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}.relationship must be variant or copy")
+        raise GraphConfigError(f"{field}.relationship must be variant or copy", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=f"{field}.relationship")
     if not reason:
-        raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}.reason must be a non-empty string")
+        raise GraphConfigError(f"{field}.reason must be a non-empty string", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=f"{field}.reason")
     return NodeSimilarity(node=node, relationship=relationship, reason=reason)
 
 
@@ -383,9 +387,11 @@ def _validate_node_similarity_targets(nodes: tuple[NodeCallSpec, ...], *, field:
         if not target:
             continue
         if target == node.id:
-            raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}[{index}].similar_to.node cannot reference itself")
+            path = f"{field}[{index}].similar_to.node"
+            raise GraphConfigError(f"{path} cannot reference itself", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=path)
         if target not in names:
-            raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}[{index}].similar_to.node references unknown node: {target}")
+            path = f"{field}[{index}].similar_to.node"
+            raise GraphConfigError(f"{path} references unknown node: {target}", "CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID", field=path)
 
 
 def _parse_node_config_overrides(value: Any, *, field: str) -> dict[str, dict[str, Any]]:

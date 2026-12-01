@@ -45,10 +45,8 @@ class ResourcePreparationError(ValueError):
 @dataclass(frozen=True)
 class PreparedResources:
     catalogs: Any
-    bindings: Mapping
     records: tuple[Mapping, ...]
     lifecycle_selections: tuple[Mapping, ...]
-    resource_bindings: Mapping = dataclass_field(default_factory=dict)
     resource_inventory: tuple = ()
     binding_contexts: Mapping = dataclass_field(default_factory=dict, repr=False, compare=False)
     document: object | None = None
@@ -61,8 +59,10 @@ class PreparedResources:
     call_config: object | None = dataclass_field(default=None, repr=False, compare=False)
 
 
-def prepare_workflow_resources(workspace, config_path, *, node_command="node", discovery_cache=None, syntax_caches=None, binding_contexts=None) -> PreparedResources:
-    return _resource_scope(workspace, config_path, node_command=node_command, discovery_cache=discovery_cache, syntax_caches=syntax_caches, binding_contexts=binding_contexts)
+def prepare_workflow_resources(workspace, config_path, *, node_command="node", discovery_cache=None,
+                               syntax_caches=None, binding_contexts=None, raw_document=None) -> PreparedResources:
+    return _resource_scope(workspace, config_path, node_command=node_command, discovery_cache=discovery_cache,
+                           syntax_caches=syntax_caches, binding_contexts=binding_contexts, raw_document=raw_document)
 
 
 def prepare_governance_resources(workspace, config, *, root=None, node_command="node", syntax_caches=None, binding_contexts=None):
@@ -97,7 +97,8 @@ def _resource_scope(workspace, config_path, *, node_command, **scope_options):
 
 
 def _prepare_workflow_resources(workspace, config_path, *, node_command, definitions,
-                           root=None, selections=None, include_business=True, discovery_cache=None, syntax_caches=None, binding_contexts=None) -> PreparedResources:
+                           root=None, selections=None, include_business=True, discovery_cache=None,
+                           syntax_caches=None, binding_contexts=None, raw_document=None) -> PreparedResources:
     syntax_caches = {} if syntax_caches is None else syntax_caches
     binding_contexts = {} if binding_contexts is None else binding_contexts
     config_path = Path(config_path).resolve()
@@ -107,12 +108,14 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     from vibeflow.tooling.project.config_loader import load_workspace_config_document
     from vibeflow.tooling.project.config_schema import ConfigSchemaError, inspect_config, parse_plugin_selections
     from vibeflow.tooling.project.graph_config import parse_graph_config
-    document = load_workspace_config_document(config_path, workspace=workspace) if include_business else None
+    document = load_workspace_config_document(config_path, workspace=workspace,
+                                              raw_document=raw_document) if include_business else None
     graph = None
     schema_findings = ()
     if document is not None:
         inspection = inspect_config(document.data)
-        schema_findings = inspection.findings
+        schema_findings = tuple(replace(item, source_location={"path": str(config_path), **item.source_location})
+                                for item in inspection.findings)
         errors = tuple(item for item in schema_findings if item.severity == "error")
         if errors:
             raise ConfigSchemaError(errors)
@@ -213,7 +216,7 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             raise ResourcePreparationError(code, str(exc),
                                       str((owner.path / source.ref).resolve()) if source.kind == "file" else str(config_path), field, details) from exc
     try:
-        from vibeflow.core.descriptors.node_types import resolve_planned_types, validate_node_type
+        from vibeflow.core.descriptors.node_types import resolve_planned_types
         from vibeflow.tooling.project.resources.ownership import standalone_resources, workflow_node_references
         resource_inventory, resource_bindings, discovered_states = (standalone_resources(workspace, root,
             node_command=node_command, discovery_cache=discovery_cache,
@@ -223,29 +226,24 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
         references = workflow_node_references(graph) if graph is not None else {}
         resources = tuple(entry for entry in resource_inventory
                           if resource_kind(entry.descriptor) != "node" or entry.descriptor.id in references)
+        for entry in resources:
+            kind = resource_kind(entry.descriptor)
+            key = (kind, entry.descriptor.id)
+            if key in resource_bindings:
+                bindings[(entry.origin.owner.plugin_id, *key)] = resource_bindings[key]
         # A project inventory can span several Targets. Bind its type references when a Target is selected.
         catalogs = compose_contributions(tuple(contributions), resources=resources,
-            bind_node_types=root.project_target != "project", flow_bindings=bindings)
-        for entry in resource_inventory:
-            node = entry.descriptor
-            if resource_kind(node) != "node" or node.id in references:
-                continue
-            node_type = catalogs.node_types.get(node.node_type)
-            if node_type is None:
-                continue
-            try:
-                validate_node_type(node, node_type)
-            except ValueError as exc:
-                raise ResourcePreparationError("DESCRIPTOR.INVALID", str(exc), entry.origin.path,
-                    details={"location": entry.origin.to_dict()}) from exc
+            bind_node_types=root.project_target != "project", native_bindings=bindings)
         if graph is not None:
             from vibeflow.core.call_links import bind_call_links
             graph = bind_call_links(graph, catalogs.nodes)
             graph = resolve_planned_types(graph, catalogs.node_types)
-    except (ResourcePreparationError, GraphConfigError):
+    except ResourcePreparationError:
         raise
+    except GraphConfigError as exc:
+        raise ConfigSchemaError.from_graph_error(exc, path=config_path) from exc
     except DescriptorCatalogError as exc:
-        raise ResourcePreparationError(exc.code, exc.message, exc.source, details={"resource_id": exc.descriptor_id,
+        raise ResourcePreparationError(exc.code, exc.message, exc.source, exc.details.get("field", ""), details={"resource_id": exc.descriptor_id,
                                   "previous_source": exc.previous_source, **exc.details}) from exc
     except SyntaxError as exc:
         raise ResourcePreparationError("QUALITY.SYNTAX.PYTHON",str(exc),str(exc.filename or config_path),
@@ -276,8 +274,8 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     from vibeflow.tooling.application.plugin_definitions import attach_plugin_definitions
     attach_plugin_definitions(catalogs, definitions)
     from types import MappingProxyType
-    return PreparedResources(catalogs, MappingProxyType(bindings), catalogs.plugin_records, catalogs.lifecycle_selections,
-                         MappingProxyType(resource_bindings), resource_inventory, binding_contexts=binding_contexts,
+    return PreparedResources(catalogs, catalogs.plugin_records, catalogs.lifecycle_selections,
+                         resource_inventory, binding_contexts=binding_contexts,
                          document=document, schema_findings=schema_findings, graph=graph, node_references=MappingProxyType(references), syntax_caches=syntax_caches,
                          packages=freeze_json(packages, field_name="packages"))
 
@@ -297,15 +295,13 @@ def prepare_workflow_catalogs(workflow_config, *, workspace=None, node_command="
 
 def load_builtin_plugins(target="python") -> PreparedResources:
     """Use the same composition boundary for programmatic and standalone commands."""
-    from types import MappingProxyType
     from vibeflow.tooling.application.plugin_definitions import load_builtin_definitions
     from vibeflow.tooling.application.plugin_definitions import attach_plugin_definitions
     builtins = load_builtin_definitions(target)
-    bindings = MappingProxyType(_definition_bindings(builtins))
     catalogs = compose_contributions(tuple(item.contributions() for item in builtins),
-                                      bind_node_types=True, flow_bindings=bindings)
+                                      bind_node_types=True, native_bindings=_definition_bindings(builtins))
     attach_plugin_definitions(catalogs, {target: builtins})
-    return PreparedResources(catalogs, bindings, (), ())
+    return PreparedResources(catalogs, (), ())
 
 
 def _definition_bindings(definitions):

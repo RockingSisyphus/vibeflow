@@ -25,7 +25,6 @@ from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
 from vibeflow.targets.javascript.frontend.plugin_descriptors import JavascriptPluginError
 from vibeflow.targets.javascript.build.project_resources import driver_import_policy
 from vibeflow.targets.javascript.build.quality_source import javascript_quality_policy, _file_fact, _finding_fact
-from vibeflow.targets.shared.bindings import native_binding
 from vibeflow.targets.javascript.build.fact_views import JavascriptFacts, closure_import_policy
 from vibeflow.targets.javascript.build.rule_wire import rule_wire_facts
 from vibeflow.targets.javascript.build.analysis_service import JavascriptAnalysis
@@ -195,10 +194,10 @@ class _RuleSession:
                 from inspect import unwrap
                 from vibeflow.targets.shared.rule_support.source_quality import source_quality_handlers
                 project_handlers = tuple(source_quality_handlers().values())
-                bound_rules = {item.rule.id:native_binding(self.catalogs,"rule",item.rule.id) for item in plan.invocations}
+                bound_rules = {item.rule.id:self.catalogs.native_binding("rule", item.rule.id) for item in plan.invocations}
                 core_handlers = tuple(binding for rule in self.catalogs.rules
                     if getattr(getattr(self.catalogs.origins.get(("rules",rule.id)),"owner",None),"plugin_id","") == "vibeflow.core"
-                    and (binding := native_binding(self.catalogs,"rule",rule.id)) is not None)
+                    and (binding := self.catalogs.native_binding("rule", rule.id)) is not None)
                 prepared_public,prepared_private = public_view,private_view
                 if any(bound is None for bound in bound_rules.values()):
                     prepared_public = self.project_view(public_view)
@@ -209,7 +208,7 @@ class _RuleSession:
                 identities = {}
                 for invocation in plan.invocations:
                     rule = invocation.rule
-                    bound = native_binding(self.catalogs,"rule",rule.id)
+                    bound = self.catalogs.native_binding("rule", rule.id)
                     origin = self.catalogs.origins.get(("rules",rule.id))
                     view = prepared_private if bound is not None and any(bound is core for core in core_handlers) else prepared_public
                     identities[rule.id] = (view.identity,context.subject.get("source_identity"),
@@ -220,7 +219,7 @@ class _RuleSession:
                 handlers = {}
                 for invocation in plan.invocations:
                     rule = invocation.rule
-                    bound = native_binding(self.catalogs, "rule", rule.id)
+                    bound = self.catalogs.native_binding("rule", rule.id)
                     if bound is not None:
                         origin = self.catalogs.origins.get(("rules", rule.id))
                         if private_context is not None and any(bound is core for core in core_handlers):
@@ -327,7 +326,7 @@ def run_javascript_rules(
     source_scopes: dict[str, Mapping[str, Any]] = {}
     choices = []
     rule_defaults = bound_source_quality_defaults(
-        {item.id: native_binding(catalogs, "rule", item.id) for item in catalogs.rules},
+        {item.id: catalogs.native_binding("rule", item.id) for item in catalogs.rules},
         quality_policy or javascript_quality_policy(),
         rules={item.id:item for item in catalogs.rules}, origins=catalogs.origins)
     with ExitStack() as stack:
@@ -499,7 +498,7 @@ def run_javascript_workflow_rules(graph: Any, catalogs: Any, *, compiled_by_path
             if phase != "import" and compiled_for(subject) is None:
                 continue
             defaults = {**bound_source_quality_defaults(
-                {item.id: native_binding(catalogs, "rule", item.id) for item in catalogs.rules},
+                {item.id: catalogs.native_binding("rule", item.id) for item in catalogs.rules},
                 quality_policy or javascript_quality_policy(), rules={item.id: item for item in catalogs.rules},
                 origins=catalogs.origins), **(rule_defaults or {})}
             responsible_types = {node.definition_id for item in task.subjects for node in item.graph.nodes}

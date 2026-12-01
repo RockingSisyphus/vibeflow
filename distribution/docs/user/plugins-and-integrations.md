@@ -70,10 +70,10 @@ plugin = Plugin(id="layout", resources=[boundary, boundary_type])
 
 | 回调 | 输入和结果 |
 | --- | --- |
-| `validate_node(declaration)` | 检查已绑定 NodeType 的业务 Node 声明或 planned 调用。声明不合要求时抛出 `ValueError`，planned 调用可用 `FlowNodeValidationError` 指定诊断码和字段 |
+| `validate_node(declaration)` | 检查当前工作流引用的业务 Node 声明或 planned 调用。可用 `FlowNodeValidationError` 指定诊断码和字段，CLI 会附上声明的源码位置或调用的配置文件 |
 | `analyze_graph(context)` | 每个有效图中对该类型调用一次。收到本类型的调用、图的所有边及调度边，返回 `FlowTopology` 标记自己的入口和出口。插件可直接检查调度边的 `when` |
 | `plan_execution(context)` | 收到实际调用路径、生效的锁和入口模式。带 `link` 的调用还可读取 `linked_topology`，其中包含子图实际可执行的入口和出口。返回 `FlowExecution`，可声明 Target 能力要求、检查结果和节点执行作用域的 `SourceLocator` |
-| `bind_composite(call, child, descriptor)` | 收到使用 `link` 的调用、已绑定子图和外层节点声明，返回 `CompositeBinding`。使用时须同时声明 `composite_runtime` |
+| `bind_composite(call, child, descriptor)` | 收到使用 `link` 的调用、已绑定子图和外层节点声明，返回 `CompositeBinding`。在同一份 `FlowCompiler` 中注册 `composite_runtime` |
 
 自定义图分析回调用 Python 插件定义。Python 和 JavaScript 项目可选择同一个外部插件，JS/TS NodeType 也可引用它的 FlowKind ID。只需要登记 ID 时，两端可分别用 `flow_kind(id=...)` 和 `defineFlowKind({id: ...})`。可用 `inspect-resources --kind flow_kind` 查看当前 Workflow 选择的声明及来源。
 

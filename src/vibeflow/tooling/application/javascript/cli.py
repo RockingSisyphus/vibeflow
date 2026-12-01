@@ -260,8 +260,6 @@ def handle_review(args: argparse.Namespace) -> int:
 
         workspace = load_workspace_config(Path(args.workspace).resolve())
         from vibeflow.tooling.project.preparation import ProjectPreparation
-        args.preparation = ProjectPreparation(workspace, node_command=args.node_command)
-        args.governance = args.preparation.review()
         root = workspace.root_for_path(config_path)
         if root is None:
             return _finish_review_failure(
@@ -290,6 +288,8 @@ def handle_review(args: argparse.Namespace) -> int:
             )
         architecture_path = spec.document_path.resolve()
         payload["architecture"] = str(architecture_path)
+        args.workspace_config = workspace
+        args.preparation = ProjectPreparation(workspace, root=root, workflow=config_path, node_command=args.node_command)
     except Exception as exc:
         return _finish_review_failure(
             payload,
@@ -312,7 +312,6 @@ def handle_review(args: argparse.Namespace) -> int:
     try:
         from vibeflow.tooling.file_io import atomic_write
         atomic_write(architecture_path, architecture)
-        payload["project_architecture"] = str(args.preparation.publish_architecture())
     except Exception as exc:
         return _finish_review_failure(
             payload,
@@ -320,6 +319,8 @@ def handle_review(args: argparse.Namespace) -> int:
             "REVIEW.ARCHITECTURE.WRITE",
             exc,
         )
+    from vibeflow.tooling.application.presentation_targets import publish_review_index
+    payload.update(publish_review_index(args.preparation))
 
     validation = _audit_success_payload(result)
     payload["validation"] = validation

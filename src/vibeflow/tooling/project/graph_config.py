@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 from typing import Any, Mapping
 
-from vibeflow.core.flow import GraphConfig, NodeCallSpec
+from vibeflow.core.flow import GraphConfig, GraphConfigError, NodeCallSpec
 from vibeflow.core.config.graph import parse_graph_config_data
 from vibeflow.tooling.project.diagnostic_sink import emit_core_diagnostic
 
@@ -32,13 +32,14 @@ def parse_graph_config(
     actual_source_path = (
         str(Path(source_path).resolve()) if source_path is not None else ""
     )
-    graph = parse_graph_config_data(
-        config,
-        project_root=root_text,
-        root_id=root_id,
-        root_path=actual_root_path,
-        source_path=actual_source_path,
-    )
+    try:
+        graph = parse_graph_config_data(
+            config, project_root=root_text, root_id=root_id, root_path=actual_root_path,
+            source_path=actual_source_path,
+        )
+    except GraphConfigError as error:
+        from vibeflow.tooling.project.config_schema import ConfigSchemaError
+        raise ConfigSchemaError.from_graph_error(error, path=actual_source_path) from error
     if _trace_enabled():
         for index, (type_key, nodeset) in enumerate(graph.nodeset_types.items()):
             emit_core_diagnostic(

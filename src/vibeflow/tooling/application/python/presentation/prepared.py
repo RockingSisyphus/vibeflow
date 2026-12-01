@@ -206,8 +206,8 @@ def _registry_snapshot(registry: object, source_context: object | None) -> objec
     # Existing bindings are metadata only. This query surface has no get(),
     # loader, Rule handler, or lifecycle factory.
     bindings = dict(getattr(registry, "_registry", {}))
-    bindings.update({key: value for (kind, key), value in getattr(registry, "direct_bindings", {}).items()
-                     if kind == "node" and isinstance(value, type)})
+    bindings.update({key: value for key in registry.available()
+                     if isinstance(value := registry.native_binding("node", key), type)})
     object.__setattr__(snapshot, "_registry", MappingProxyType(bindings))
     for name in ("source_locations", "source_root_ids", "source_load_states"):
         object.__setattr__(snapshot, name, MappingProxyType(dict(getattr(registry, name, {}))))

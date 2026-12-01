@@ -11,11 +11,11 @@ python tools/verify_project.py --full --workers 4
 | 功能域 | 真实入口 | 判据与对照 | 退役内容 |
 | --- | --- | --- | --- |
 | 配置与 SDK | test_sdk_configuration.py、test_entries.py；SDK 工程→CLI→应用/tsc | 命名入口端口继承、共用 Nodeset 的独立覆盖、搬移 AOT 后的入口结果、嵌套入口诊断、选中入口的执行锁和 planned 范围、planned 定义归属与导入顺序无关；默认类型、空值、实例隔离和输入诊断 | 内部 Config/注册器构造、模拟导入 |
-| 图执行 | test_execution.py、test_javascript.py、test_comprehensive.py；源码/正常 AOT | 独立数字、分支、汇合、循环、嵌套、活业务对象；异步嵌套 Loop 的公开结果与迭代轨迹；共享 Nodeset 的锁继承、冲突诊断和 Architecture；错误输入与修正对照 | 手工 IR、内部执行器与计划身份断言 |
-| 资源与插件 | test_resources.py、test_session_behaviors.py、test_failure_reporting.py | 多文件修改/恢复输出、正常 Plugin 生命周期、主错误/清理错误及完成输出 | 工厂替身、内部实例/退出栈探针 |
+| 图执行 | test_execution.py、test_javascript.py、test_comprehensive.py；源码/正常 AOT | 独立数字、分支、汇合、循环、嵌套、活业务对象；应用收发多轮消息、停止等待中的 Loop 并调用清理入口；异步嵌套 Loop 的公开结果与迭代轨迹；共享 Nodeset 的锁继承、冲突诊断和 Architecture；错误输入与修正对照 | 手工 IR、内部执行器与计划身份断言、每档追踪重跑全部 JS 计算和输入错误 |
+| 资源与插件 | test_resources.py、test_plugins.py、test_session_behaviors.py、test_failure_reporting.py | 多文件修改/恢复输出、插件资源归属、配置默认值及覆盖、错误配置阻止发布、planned 与 disabled 的架构记录、搬移后计算和完成回执、生命周期的错误及清理 | 工厂替身、内部实例/退出栈探针、按钩子调用次数判断加法是否成功 |
 | Rule | test_source_policies.py、test_rules.py、test_selection.py、test_quality.py；真实声明与检查命令 | 作用域、别名、依赖、覆盖、空选择、误报对照、Node/Library 大小与复杂度、调用链；code/severity/文件/位置 | RuleContext、handler 调用、旧源码检查总包 |
 | 项目治理 | test_governance.py、test_quality.py；多 root 工程的 validate/quality/review/run | 私有/共享资源、局部/全工程范围、文件/函数阈值、依赖链/环、重复建议、声明归属及非法引用诊断 | 内部库存/资源闭包伪造 |
-| Python 部署 | test_deployment.py、test_execution.py；正常 build→删除源码→搬移运行 | Nodeset、plan/block/compiled、开发产物的 planned stub、独立预期与错误传播 | 私有 AOT 编译调用、手拼部署描述 |
+| Python 部署 | test_plugins.py、test_deployment.py、test_execution.py；正常 build→删除源码→搬移运行 | 插件加法场景验证导入 Nodeset 和 plan/block/compiled，另测开发产物的 planned stub、独立预期与错误传播 | 私有 AOT 编译调用、手拼部署描述、独立的最小 Nodeset 搬移测试 |
 | JS/TS 构建 | test_javascript.py、test_entries.py、test_resources.py | CLI 构建、原生 Node 应用、TypeScript 正反类型检查、字面文件路径、草稿定义的锁可在架构中展示并在实现后执行 | 发射器快照、模块加载改写 |
 | 协作与取消 | test_cooperation*.py、test_session_behaviors.py；真实产物/HTTP/子进程/浏览器按钮 | 并发公式、独立实例、消息、可重复终态、取消/超时/清理及错误对照 | 假描述、替代 runner、私有取消状态 |
 | 中文整数公式 | test_two_workflow_formula.py；三张图的审核与构建、计算应用 | 同步调用返回乘积、三项汇合、复用求差节点与 Nodeset、单独部署独立流程、正负与零值输入 | |

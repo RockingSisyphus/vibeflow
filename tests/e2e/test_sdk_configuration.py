@@ -179,7 +179,10 @@ export const receive = defineNode({{
         result = cli(tmp_path, "validate", "--workspace", workspace_path, "--config", config, "--json", success=False)
         assert result.returncode == 1, result.stdout + result.stderr
         assert any(
-            item["severity"] == "error" and "app.receive" in item["message"]
+            item["severity"] == "error" and item["code"] == "CONFIG.WORKFLOW_OPERATIONS.INVALID"
+            and item["details"]["field"] == "workflow_operations"
+            and item["source_location"]["path"] == str(source)
+            and "app.receive" in item["message"]
             and "at least one entry in workflow_operations" in item["message"]
             for item in findings(result)
         ), result.stdout + result.stderr
@@ -190,22 +193,47 @@ export const receive = defineNode({{
         "display_name": "Future step", "description": "Plan a different step.",
         "requires": [], "provides": [],
     }]}})
-    unused = cli(tmp_path, "validate", "--workspace", workspace_path, "--config", config, "--json", success=False)
-    assert any("app.receive" in item["message"] and "workflow_operations" in item["message"]
-               for item in findings(unused)), unused.stdout + unused.stderr
+    unused = cli(tmp_path, "validate", "--workspace", workspace_path, "--config", config, "--json")
+    assert all(item["code"] != "CONFIG.WORKFLOW_OPERATIONS.INVALID" for item in findings(unused))
 
 
-def test_planned_workflow_requires_operations_in_call_config(tmp_path):
-    app = workspace(tmp_path, "")
+@pytest.mark.parametrize("target", ["python", "javascript"])
+def test_planned_workflow_requires_operations_in_call_config(tmp_path, toolchain, target):
+    app = tmp_path / "app"
+    workspace_path = register(app, target)
+    if target == "javascript":
+        (app / "node_modules").symlink_to(toolchain / "node_modules", target_is_directory=True)
     node = {"id": "future", "status": "planned", "node_type": "vibeflow.type.workflow", "requires": [], "provides": [],
             "display_name": "Future workflow", "description": "Coordinate with a peer workflow."}
     for operations in ({}, {"workflow_operations": []}):
         config = write(app / "workflow.jsonc", {"rulesets": [], "pipeline": {"nodes": [{**node, **operations}]}})
-        result = cli(tmp_path, "validate", "--workspace", tmp_path / "vibeflow_config.jsonc",
+        result = cli(tmp_path, "validate", "--workspace", workspace_path,
                      "--config", config, "--json", success=False)
         assert result.returncode == 1, result.stdout + result.stderr
         assert any(
-            item["severity"] == "error" and item["object_id"] == str(config)
+            item["severity"] == "error" and item["code"] == "CONFIG.WORKFLOW_OPERATIONS.INVALID"
+            and item["source_location"]["path"] == str(config)
+            and item["details"]["field"] == "workflow_operations"
             and "future" in item["message"] and "at least one entry in workflow_operations" in item["message"]
             for item in findings(result)
         ), result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("target", ["python", "javascript"])
+def test_invalid_pipeline_output_reports_the_same_config_field(tmp_path, target):
+    app = tmp_path / "app"
+    workspace_path = register(app, target)
+    config = write(app / "workflow.jsonc", {"rulesets": [], "pipeline": {
+        "nodes": [{
+            "id": "future", "status": "planned", "node_type": "vibeflow.type.process",
+            "display_name": "Future", "description": "Plan the calculation", "requires": [], "provides": [],
+        }],
+        "outputs": [{"type": "example.number", "as": "result", "display_name": "Result"}],
+    }})
+    result = cli(tmp_path, "validate", "--workspace", workspace_path, "--config", config, "--json", success=False)
+    errors = [item for item in findings(result) if item.get("severity") == "error"]
+    assert result.returncode == 1 and any(
+        item["code"] == "CONFIG.SCHEMA.PARSE"
+        and item["source_location"] == {"path": str(config), "field": "pipeline.outputs[0].cardinality"}
+        for item in errors
+    ), result.stdout

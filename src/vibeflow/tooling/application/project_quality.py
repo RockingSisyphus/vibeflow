@@ -63,7 +63,7 @@ def handle_quality_check(args):
     else:
         print("Project quality: " + payload["status"])
         for item in (*payload.get("errors", ()), *payload.get("warnings", ())):
-            print(f"{item['rule_id']}: {item['message']}")
+            print(f"{item['code']}: {item['message']}")
         for item in payload.get("reports", ()):
             print(f"{item['status']}: {item['config']}")
             for finding in item.get("diagnostics", ()):

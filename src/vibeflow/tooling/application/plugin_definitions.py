@@ -8,8 +8,6 @@ def load_plugin_definition(source, *, owner, workspace, node_command, loading_co
 
 
 def attach_plugin_definitions(catalog, definitions):
-    from vibeflow.targets.shared.bindings import attach_native_bindings
-    attach_native_bindings(catalog, (value for values in definitions.values() for value in values))
     for target, values in definitions.items():
         if target == "project":
             continue

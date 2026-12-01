@@ -409,8 +409,16 @@ def javascript_builds(tmp_path_factory,toolchain):
     return built
 
 
-@pytest.mark.parametrize("row",ROWS,ids=lambda row:row["config"]+"-"+row.get("error","result"))
-@pytest.mark.parametrize("trace",["full","boundary","off"])
+def deployed_cases():
+    for row in ROWS:
+        # A nested graph in each entry mode exercises every level of public tracing.
+        # The remaining graphs exercise their results or diagnostics once.
+        traces = ("full", "boundary", "off") if row["config"] in {"nested_override", "nested_async"} else ("full",)
+        for trace in traces:
+            yield pytest.param(row, trace, id=f"{row['config']}-{row.get('error', 'result')}-{trace}")
+
+
+@pytest.mark.parametrize("row,trace", tuple(deployed_cases()))
 def test_javascript_deployed_results(javascript_builds,tmp_path,row,trace):
     request=write(tmp_path / "request.json",{**row,"options":{"trace":trace},"observe_business":True})
     result=command("node",ROOT / "tests/e2e/applications/javascript_run.mjs",javascript_builds[row["config"]],request,
@@ -428,6 +436,54 @@ def test_javascript_deployed_results(javascript_builds,tmp_path,row,trace):
         else:
             assert {"run_start","run_end"} <= kinds,payload
             assert ("node_start" in kinds)==(trace=="full"),payload
+
+
+def test_host_stops_a_waiting_loop_and_runs_its_cleanup_entry(tmp_path, toolchain):
+    source = example(tmp_path / "source", "javascript/async_addition", toolchain)
+    for name in ("stream", "cleanup"):
+        cli(source, "build", "--workspace", source / "vibeflow_config.jsonc",
+            "--config", source / f"project/configs/{name}.jsonc", "--out-dir", tmp_path / name,
+            "--target", "node", "--profile", "single-esm")
+    application = write(tmp_path / "calculator.mjs", '''
+import {runWorkflowAsync as stream} from "./stream/index.js";
+import {runWorkflowAsync as cleanup} from "./cleanup/index.js";
+
+const inputs = [{a: 4, b: 5}, {a: 7, b: -2}];
+const stop = new AbortController();
+const receipts = [];
+const app_session = {
+  session: {
+    open() { receipts.push("opened"); },
+    close() { receipts.push("closed"); },
+  },
+  queue: {
+    async receive({port}, {signal}) {
+      if (port !== "addition.in") throw Error("Unknown input port");
+      if (inputs.length) return {value: inputs.shift()};
+      return await new Promise((_, reject) => {
+        signal.addEventListener("abort", () => {
+          receipts.push("receive cancelled");
+          reject(signal.reason);
+        }, {once: true});
+        stop.abort("User closed the calculator");
+      });
+    },
+    send(message) { receipts.push(message); },
+  },
+};
+try {
+  await stream({app_session}, {entry:"stream", signal:stop.signal});
+} catch (error) {
+  receipts.push(error.code);
+}
+await cleanup({app_session}, {entry:"cleanup"});
+console.log(JSON.stringify(receipts));
+''')
+    result = command("node", application, cwd=tmp_path, timeout=15)
+    assert json.loads(result.stdout) == [
+        "opened", {"port": "addition.out", "value": 9}, {"port": "addition.out", "value": 5},
+        "receive cancelled", "VF_ABORTED", "closed",
+    ]
 
 
 def test_javascript_checks_effective_params_before_publication(tmp_path, toolchain):

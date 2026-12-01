@@ -109,14 +109,5 @@
       }
     ],
     "outputs": []
-  },
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/addition/plugin.ts",
-        "export": "plugin"
-      }
-    }
-  ]
+  }
 }
