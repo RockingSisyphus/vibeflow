@@ -14,7 +14,7 @@ from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.core.descriptors.models import SourceLocator
 from vibeflow.core.descriptors.node_types import resolve_flow_kind, resolve_node_type
 from vibeflow.core.findings import HealthFinding, HealthReport
-from vibeflow.core.workflows.entries import choose_entry
+from vibeflow.core.workflows.entries import WorkflowEntryError
 from vibeflow.targets.python.project.registry import NodeRegistry, load_node_implementation
 from vibeflow.targets.python.project.plugins import LifecycleBinding, instantiate_lifecycle
 from vibeflow.targets.python.runtime.block_observation import graph_trace_failures
@@ -117,14 +117,22 @@ class PythonBundle:
 
     def create_runtime(self, *, runtime_options=None, workflow_session=None, run_dir=None,
                        node_config_overrides=None, global_config=None, delegate_cli=False, entry=None, workflow_instance_id=None):
+        prepared = select_python_entry(self.prepared, entry)
+        return self._create_runtime(prepared, options=self.effective_options(runtime_options),
+            workflow_session=workflow_session, run_dir=run_dir, node_config_overrides=node_config_overrides,
+            global_config=global_config, delegate_cli=delegate_cli, workflow_instance_id=workflow_instance_id)
+
+    def _create_runtime(self, prepared, *, options, workflow_session=None, run_dir=None,
+                        node_config_overrides=None, global_config=None, delegate_cli=False, workflow_instance_id=None):
         from vibeflow.targets.python.runtime.engine import PipelineRuntime
+        from vibeflow.targets.python.runtime.helpers import require_executable_planned_calls
         from vibeflow.tooling.application.python.execution import _checked_runtime_binding
         from vibeflow.tooling.application.python.project.lifecycle import checked_runtime_plugins
 
-        effective = self.effective_options(runtime_options)
+        if self.data["runtime_options"]["allow_planned_stub"] and not options.allow_planned_stub:
+            require_executable_planned_calls(prepared.workflow, allow_stub=False)
         run_dir = Path(run_dir) if run_dir is not None else Path("runs") / "vibeflow"
         registry = self._registry()
-        prepared = select_python_entry(self.prepared, entry)
         if node_config_overrides or global_config is not None:
             prepared = self._bind_config(prepared, registry, node_config_overrides, global_config)
         plan = bind_python_workflow(
@@ -146,7 +154,7 @@ class PythonBundle:
             lambda action: _checked_runtime_binding(action, health=self.health, run_dir=run_dir),
         )
         return PipelineRuntime(
-            plan.graph, registry=registry, run_dir=run_dir, runtime_options=effective,
+            plan.graph, registry=registry, run_dir=run_dir, runtime_options=options,
             workflow_session=workflow_session, workflow_instance_id=workflow_instance_id,
             delegate_cli=delegate_cli, _execution_plan=plan, _resources=resources,
         )
@@ -184,13 +192,11 @@ class PythonBundle:
         from vibeflow.targets.python.runtime.options import merge_runtime_options
         return merge_runtime_options(self.data['runtime_options'], overrides)
 
-    def _run_health(self, *, entry, delegate_cli):
-        entries = {item.name: item for item in self.workflow.named_entries}
-        selected = choose_entry(entries, self.workflow.default_entry, entry)
+    def _run_health(self, *, selected, delegate_cli):
         health = self.health
         if not delegate_cli:
             return health
-        if selected is None:
+        if not selected:
             stored = self.data['delegate_findings']
         else:
             stored = self.data['delegate_findings_by_entry'][selected]
@@ -203,21 +209,30 @@ class PythonBundle:
         from vibeflow.targets.python.runtime.observation import observe_run
         from vibeflow.targets.python.runtime.summaries import summarize_mapping
         from vibeflow.tooling.application.python.run_directory import prepare_run_dir
-        from .execution import CheckedRunError, CheckedRunResult, _ensure_trace_files, _new_run_id, _write_json
+        from .execution import (
+            CheckedRunError, CheckedRunResult, _ensure_trace_files, _new_run_id, _write_json,
+            _checked_run_refusal,
+        )
+        from .reports import workflow_entry_error_report
 
         actual_id = _new_run_id() if run_id is None else run_id
         directory = prepared_run_dir or prepare_run_dir(run_root, actual_id)
         effective = self.effective_options(runtime_options)
         with observe_run(directory, effective):
-            health = self._run_health(entry=entry, delegate_cli=delegate_cli)
+            _write_json(directory / 'input_summary.json', summarize_mapping(dict(initial or {})))
+            try:
+                prepared = select_python_entry(self.prepared, entry)
+            except WorkflowEntryError as error:
+                health = workflow_entry_error_report(error, effective_policy=self.health.effective_policy)
+                raise _checked_run_refusal(actual_id, directory, health) from error
+            health = self._run_health(selected=prepared.workflow.selected_entry, delegate_cli=delegate_cli)
             _write_json(directory / 'health_report.json', health.to_dict())
             _write_json(directory / 'effective_policy.json', health.effective_policy)
             if health.status in {'FAIL', 'ERROR'}:
                 raise CheckedRunError('bundle run refused: invalid delegated CLI contract',
                                       CheckedRunResult(actual_id, directory, health))
-            _write_json(directory / 'input_summary.json', summarize_mapping(dict(initial or {})))
-            runtime = self.create_runtime(runtime_options=effective, run_dir=directory, entry=entry,
-                                          delegate_cli=delegate_cli, **runtime_arguments)
+            runtime = self._create_runtime(prepared, options=effective, run_dir=directory,
+                                           delegate_cli=delegate_cli, **runtime_arguments)
             try:
                 yield runtime, actual_id, directory, health
             finally:

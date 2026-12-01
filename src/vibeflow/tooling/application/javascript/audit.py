@@ -95,9 +95,9 @@ def audit_javascript_project(
     quality_policy = request.quality_policy or javascript_quality_policy()
     rule_report = check_source_rules(project, graph, plugin_ids=plugin_ids,
         quality_policy=quality_policy, evaluate_sources=request.audit_sources)
-    raw_global = document.data.get("global_config", {})
+    global_config = prepared.global_config
     calls = prepare_call_graph(
-        graph, catalogs, global_config=raw_global,
+        graph, catalogs, global_config=global_config,
         effect_policies=rule_report.policies, call_effect_scopes=rule_report.call_effect_scopes,
     )
     graph, compiled = calls.graph, calls.compiled
@@ -137,7 +137,7 @@ def audit_javascript_project(
         workspace_path=workspace.path,
         project_root=root.path, resource_use=prepared.resource_use, roots={item.id:item.path for item in workspace.roots},
         rule_report=rule_report,
-        global_config=raw_global,
+        global_config=global_config,
         operations=calls.configs.operations,
     )
     return JavascriptAuditResult(

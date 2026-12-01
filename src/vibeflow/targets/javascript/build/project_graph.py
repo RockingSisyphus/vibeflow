@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
+from vibeflow.targets.javascript.build.driver_session import current_scope
 from vibeflow.targets.javascript.frontend.errors import AotPlanError, ProjectBuildError
 from vibeflow.targets.javascript.frontend.flow_runtime import resolve_flow_runtimes
 from vibeflow.targets.javascript.frontend.plan_validation import JAVASCRIPT_FEATURES
@@ -43,6 +44,7 @@ class PreparedCallGraph:
         return {descriptor.id: descriptor for descriptor in self.node_calls.values()}
 
     def prepare_plan(self, *, package_root, node_command, workflow_id=None, source_by_definition=None):
+        """Return the plan and runtime bindings for the caller's check scope."""
         plan = compile_graph_plan(
             self.graph, self.compiled, workflow_id=workflow_id, source_by_definition=source_by_definition,
             compiled_by_path=self.compiled_by_path, call_configs=self.configs.calls,
@@ -58,7 +60,9 @@ class PreparedCallGraph:
                         raise ProjectBuildError("VF_ENTRY_MODE_SUSPEND_IN_SYNC",
                             f"sync workflow contains {problem} at '{'.'.join(path)}'", path)
         try:
-            runtime_sources = resolve_flow_runtimes(plan, project_root=self.graph.project_root)
+            runtime_sources = resolve_flow_runtimes(
+                plan, project_root=self.graph.project_root, package_file=current_scope().package_file,
+            )
         except AotPlanError as error:
             raise ProjectBuildError(error.code, str(error)) from error
         if runtime_sources:

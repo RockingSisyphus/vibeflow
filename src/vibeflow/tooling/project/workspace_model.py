@@ -17,7 +17,6 @@ from vibeflow.tooling.project.paths import is_relative_to
 
 WORKSPACE_CONFIG_NAME = "vibeflow_config.jsonc"
 PROJECT_CONFIG_NAME = "vibeflow_project.jsonc"
-WORKSPACE_FORBIDDEN_CONFIG_FIELDS = frozenset({"policy"})
 
 
 @dataclass(frozen=True)
@@ -73,7 +72,6 @@ class WorkspaceConfig:
 __all__ = [
     "PROJECT_CONFIG_NAME",
     "WORKSPACE_CONFIG_NAME",
-    "WORKSPACE_FORBIDDEN_CONFIG_FIELDS",
     "WorkspaceConfig",
     "WorkspaceRoot",
 ]

@@ -6,6 +6,7 @@ from vibeflow.core.contracts import (
     pipeline_inputs_to_dicts, pipeline_outputs_to_dicts, providers_to_dicts, requirements_to_dicts,
 )
 from vibeflow.core.descriptors.json_values import thaw_json
+from vibeflow.core.config.scope import parse_config_scope
 from vibeflow.core.flow import (
     CallLink, EdgeSpec, ExecutionLockSpec, GraphConfig, NodeCallSpec, NodeMetadata, NodeSimilarity, NodeStyle, NodesetTypeSpec,
 )
@@ -58,7 +59,7 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
         name: {
             "display_name": spec.display_name, "description": spec.description,
             "requires": requirements_to_dicts(spec.requires), "provides": providers_to_dicts(spec.provides),
-            "pipeline": graph_record(spec.graph), "global_config": thaw_json(spec.global_config),
+            "pipeline": graph_record(spec.graph), "global_config": thaw_json(spec.global_config.to_config()),
             "status": spec.status, "planned_behavior": spec.planned_behavior.to_dict(), "expand": spec.expand,
             "root_id": spec.root_id, "root_path": relocate(spec.root_path), "source_path": relocate(spec.source_path),
         }
@@ -111,7 +112,7 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
             type_key=name, display_name=data["display_name"], description=data["description"],
             requires=tuple(DataRequirement(**item) for item in data["requires"]),
             provides=tuple(DataProvider(**item) for item in data["provides"]),
-            graph=graph_from_record(data["pipeline"]), global_config=data["global_config"],
+            graph=graph_from_record(data["pipeline"]), global_config=parse_config_scope(data["global_config"]),
             status=data["status"], planned_behavior=PlannedBehavior(**data["planned_behavior"]),
             root_id=data["root_id"], root_path=relocate(data["root_path"]), source_path=relocate(data["source_path"]),
             expand=data["expand"],

@@ -278,6 +278,24 @@ def test_source_entry_planned_check_uses_only_referenced_definitions(entry_proje
     assert any(error["code"] == "GRAPH.PLANNED.NODE_IN_RUN" and "entry.draft" in error["message"]
         for error in draft["errors"]), draft
 
+    # An executable stub replaces the declared body, which remains a draft for review.
+    write(nodeset_dir / "draft.jsonc", {
+        "type_key": "entry.draft", "display_name": "Draft", "description": "Declares the future implementation",
+        "requires": [], "provides": [], "rulesets": [],
+        "pipeline": {"nodes": [{**boundary, "id": "start"},
+            {"id": "unfinished", "display_name": "Unfinished", "description": "A planned calculation",
+             "status": "planned", "node_type": "vibeflow.type.process", "requires": [], "provides": []},
+            {**boundary, "id": "end"}], "edges": [route("start", "unfinished"), route("unfinished", "end")]},
+    })
+    write(config.parent.parent / "stubs" / "draft.py", "def run_stub(inputs, params):\n    return {}\n")
+    draft_call = next(node for node in value["pipeline"]["nodes"] if node["id"] == "draft")
+    draft_call.update(status="planned", requires=[], provides=[],
+                      planned_behavior={"kind": "python_stub", "stub_module": "stubs/draft.py"})
+    write(workflow, value)
+    cli(root, *args, "--entry", "draft", "--run-id", "draft-stub", "--allow-planned-stub")
+    trace = (runs / "draft-stub/runtime_trace.jsonl").read_text(encoding="utf-8")
+    assert "planned_stub" in trace and "unfinished" not in trace
+
 
 @pytest.mark.parametrize("entry_project", ["python"], indirect=True)
 def test_source_entry_reports_only_its_topology_warnings(entry_project, tmp_path):
@@ -467,6 +485,34 @@ def test_named_entry_contract_errors_are_specific(entry_project,tmp_path):
                 tmp_path / "runs",cwd=tmp_path,env={"PYTHONPATH":None},success=False)
         else:result=command("node",ROOT / "tests/e2e/applications/javascript_run.mjs",built["entry"],request,cwd=tmp_path,success=False)
         assert result.returncode!=0 and needle in (result.stdout+result.stderr).lower(),result.stdout+result.stderr
+
+
+@pytest.mark.parametrize("entry_project", ["python"], indirect=True)
+@pytest.mark.parametrize("requested", [None, "gUi"])
+def test_python_source_and_bundle_cli_report_entry_selection(entry_project, tmp_path, requested):
+    _, root, config, _ = entry_project
+    runs = tmp_path / "runs"
+    options = ["--run-root", runs]
+    if requested is not None:
+        options += ["--entry", requested]
+    source = cli(tmp_path, "run", "--config", config, *options, "--run-id", "source", success=False)
+    bundle = command(sys.executable, "-B", root / "bundle/run.py", "run",
+        *options, "--run-id", "bundle", cwd=tmp_path, env={"PYTHONPATH": None}, success=False)
+
+    expected_code = "WORKFLOW.ENTRY.REQUIRED" if requested is None else "WORKFLOW.ENTRY.UNKNOWN"
+    reasons = []
+    for name, result in [("source", source), ("bundle", bundle)]:
+        payload = json.loads(result.stdout)
+        assert result.returncode == 1 and payload["status"] == "ERROR", payload
+        assert "Traceback" not in result.stderr
+        assert payload["health"] == json.loads((runs / name / "health_report.json").read_text())
+        [finding] = payload["health"]["errors"]
+        assert finding["code"] == expected_code
+        assert finding["details"]["requested_entry"] == requested
+        assert set(finding["details"]["available_entries"]) == {"cli", "gui"}
+        assert finding["message"] in payload["error"]
+        reasons.append(finding["message"])
+    assert reasons[0] == reasons[1]
 
 
 @pytest.mark.parametrize("entry_project",["javascript","javascript-async"],indirect=True)

@@ -25,7 +25,7 @@ def current_node_configuration_warnings(graph, *, owner, global_config=None, ove
             caller = child_invocation_scope(node, scope, overrides.get(node.id, {}))
             _warn(findings, node.id, "NODESET.CONFIG.OVERRIDES_GLOBAL_CONFIG",
                 f"nodeset call config overrides nodeset global_config: {node.id}",
-                normalize_config_scope(nodeset.global_config).values, caller.values,
+                nodeset.global_config.values, caller.values,
                 caller.allow_config_override, details)
     return tuple(findings)
 

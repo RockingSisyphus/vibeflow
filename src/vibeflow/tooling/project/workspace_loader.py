@@ -84,11 +84,11 @@ def load_project_target(path: str | Path) -> ProjectTarget:
     """Load and validate one project config, returning its declared Target."""
 
     config_path = Path(path).expanduser().resolve()
-    project_config = _load_project_config(
+    _, target, _, _ = _load_project_config(
         config_path,
         root_path=config_path.parent,
     )
-    return _project_target(project_config, config_path)
+    return target
 
 
 def _workspace_roots(
@@ -193,20 +193,16 @@ def _workspace_root_from_project_config(
 ) -> WorkspaceRoot:
     if not isinstance(purpose, str):
         raise WorkspaceConfigError("WORKSPACE.ROOT.PURPOSE", "root purpose must be a string", {"path": str(config_path)})
-    project_config = _load_project_config(config_path, root_path=root_path)
+    project_config, target, runtime_options, architecture_documents = _load_project_config(config_path, root_path=root_path)
     return WorkspaceRoot(
         id=root_id,
         path=root_path,
         config_path=config_path,
         project_config=project_config,
-        project_target=_project_target(project_config, config_path),
+        project_target=target,
         purpose=purpose,
-        runtime_options=_project_runtime_options(project_config, config_path),
-        architecture_documents=root_architecture_documents(
-            project_config,
-            root_path=root_path,
-            path=config_path,
-        ),
+        runtime_options=runtime_options,
+        architecture_documents=architecture_documents,
     )
 
 
@@ -214,7 +210,7 @@ def _load_project_config(
     path: Path,
     *,
     root_path: Path,
-) -> Mapping[str, Any]:
+):
     try:
         document = load_raw_config_document(path)
     except ConfigLoadError as exc:
@@ -245,12 +241,12 @@ def _load_project_config(
         )
     target = _project_target(data, path)
     _validate_project_target_fields(data, target=target, path=path)
-    _project_runtime_options(data, path)
+    runtime_options = _project_runtime_options(data, path)
     project_javascript_options(data, path)
-    root_architecture_documents(data, root_path=root_path, path=path)
+    architecture_documents = root_architecture_documents(data, root_path=root_path, path=path)
     from vibeflow.tooling.project.preview_options import validate_preview_options
     validate_preview_options(data.get("preview", {}), path=path)
-    return data
+    return data, target, runtime_options, architecture_documents
 
 
 def _project_target(

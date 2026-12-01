@@ -19,6 +19,7 @@ def add_review_parser(subparsers: argparse._SubParsersAction) -> None:
 def handle_review(args: argparse.Namespace) -> int:
     runner = _ReviewRunner(
         workspace_path=Path(args.workspace).resolve(),
+        workspace=args._workspace,
         config_path=Path(args.config).resolve(),
         preview_root=getattr(args, "preview_root", None),
     )
@@ -28,13 +29,13 @@ def handle_review(args: argparse.Namespace) -> int:
 
 
 class _ReviewRunner:
-    def __init__(self, *, workspace_path: Path, config_path: Path, preview_root=None) -> None:
+    def __init__(self, *, workspace_path: Path, workspace, config_path: Path, preview_root=None) -> None:
         self.workspace_path = workspace_path
         self.config_path = config_path
         self.preview_root = preview_root
         self.result = _review_result(config_path=config_path)
         self.preparation = None
-        self.workspace = None
+        self.workspace = workspace
         self.root = None
         self.spec = None
         self.graph = None
@@ -63,7 +64,8 @@ class _ReviewRunner:
         from vibeflow.tooling.application.python.workspace_service import WorkspaceConfigError, load_workspace_config
 
         try:
-            self.workspace = load_workspace_config(self.workspace_path)
+            if self.workspace is None:
+                self.workspace = load_workspace_config(self.workspace_path)
             selected_root = self.workspace.root_for_path(self.config_path)
             if selected_root is not None and selected_root.project_target != "python":
                 raise WorkspaceConfigError("CLI.PROJECT_TARGET.MISMATCH",

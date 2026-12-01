@@ -19,6 +19,7 @@ from vibeflow.tooling.project.architecture_types import WorkspaceConfigError
 from vibeflow.tooling.project.diagnostic_sink import core_diagnostic_sink
 from vibeflow.tooling.project.workspace_loader import (
     find_project_config,
+    load_project_workspace,
     load_project_target,
     load_workspace_config,
 )
@@ -26,6 +27,9 @@ from vibeflow.tooling.project.workspace_loader import (
 
 _PYTHON_ONLY_COMMANDS = frozenset({"inspect-node", "run", "delegate-cli"})
 _JAVASCRIPT_ONLY_COMMANDS = frozenset()
+_WORKSPACE_DISCOVERY_COMMANDS = frozenset(
+    {"run", "validate", "inspect-config", "inspect-node", "export-architecture"}
+)
 _SHARED_COMMANDS = frozenset(
     {
         "build",
@@ -74,12 +78,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _dispatch_target_help(command, raw_args)
 
     try:
-        # Target discovery is metadata routing, not the command's formal
-        # configuration load.  Suppress optional parser trace here so the
-        # selected Application can capture and publish it in its own diagnostic
-        # context exactly once.
+        # Read workspace metadata once for routing and application preparation.
+        # Workflow parsing and its trace belong to the selected application.
         with core_diagnostic_sink(lambda _message: None):
-            target = _command_target(command, raw_args)
+            target, workspace = _command_target(command, raw_args)
     except WorkspaceConfigError as exc:
         if command in {"run", "delegate-cli"}:
             _observe_startup_failure(raw_args, exc.message)
@@ -99,7 +101,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if target == "mixed":
         return _dispatch_mixed_workspace(command, raw_args)
 
-    return target_application(target, "cli").main(raw_args)
+    return target_application(target, "cli").main(raw_args, workspace=workspace)
 
 
 def _observe_startup_failure(args, message):
@@ -136,14 +138,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _command_target(command: str, args: list[str]) -> str:
+def _command_target(command: str, args: list[str]):
     workspace_value = _option_value(args, "--workspace")
     config_value = _option_value(args, "--config")
     path_value = _option_value(args, "--path")
     explicit_target = _option_value(args, "--project-target")
 
+    workspace = None
     if workspace_value:
         workspace = load_workspace_config(workspace_value)
+    elif command in _WORKSPACE_DISCOVERY_COMMANDS and config_value:
+        workspace = load_project_workspace(config_value)
+    if workspace is not None:
         selected_path = config_value or path_value
         if selected_path:
             root = workspace.root_for_path(Path(selected_path).expanduser().resolve())
@@ -153,11 +159,11 @@ def _command_target(command: str, args: list[str]) -> str:
                     f"path is not under any workspace root: {Path(selected_path).expanduser().resolve()}",
                     {"path": str(Path(selected_path).expanduser().resolve())},
                 )
-            return root.project_target
+            return root.project_target, workspace
         targets = {root.project_target for root in workspace.roots}
         if len(targets) == 1:
-            return next(iter(targets))
-        return "mixed"
+            return next(iter(targets)), workspace
+        return "mixed", workspace
 
     module_value = _option_value(args, "--module")
     discovery_path = path_value or config_value or module_value
@@ -177,7 +183,7 @@ def _command_target(command: str, args: list[str]) -> str:
                         "actual": explicit_target,
                     },
                 )
-            return discovered_target
+            return discovered_target, None
     if explicit_target and command == "quality-check":
         if explicit_target not in PROJECT_TARGETS:
             raise WorkspaceConfigError(
@@ -185,7 +191,7 @@ def _command_target(command: str, args: list[str]) -> str:
                 f"--project-target must be exactly {PROJECT_TARGET_LABEL}",
                 {"field": "--project-target", "value": explicit_target},
             )
-        return explicit_target
+        return explicit_target, None
     subject = discovery_path or "."
     message = (
         "quality-check --path outside a VibeFlow root requires --project-target"

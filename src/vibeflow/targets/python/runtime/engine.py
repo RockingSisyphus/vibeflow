@@ -190,7 +190,6 @@ class PipelineRuntime(
             self._signal = CancellationSignal()
         self._has_run = True
         with observe_run(self._run_dir, self.runtime_options) as observer:
-            observer.configure(self.runtime_options)
             observer.transition("running")
             unsubscribe = self._signal.subscribe(lambda reason: observer.transition("stopping"))
             unlink = parent_signal.subscribe(self.request_stop) if parent_signal is not None else None

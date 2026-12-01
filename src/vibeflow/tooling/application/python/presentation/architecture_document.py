@@ -15,7 +15,6 @@ from vibeflow.tooling.application.python.presentation.helpers import compile_for
 from vibeflow.tooling.application.python.presentation.review_model import (
     nodeset_for_node,
     node_review_metadata,
-    resources_payload,
     source_reference,
 )
 
@@ -46,7 +45,7 @@ def build_architecture_facts(prepared) -> dict[str, object]:
         node_definitions=_node_definitions_document(graph, registry=registry, roots=roots),
         node_types=registry.prepared_resources.catalogs.node_types.to_dict() if getattr(registry, "prepared_resources", None) else {},
         workspace_path=prepared.workspace.path if prepared.workspace is not None else None,
-        global_config=resources_payload(resources).get("global_config", {}),
+        global_config=getattr(resources, "global_config", None),
         operations=prepared.operations, edge_facts=prepared.edge_facts_for))
     if getattr(registry, "prepared_resources", None) is not None and prepared.source_config_available:
         from vibeflow.tooling.architecture.resources import resource_architecture

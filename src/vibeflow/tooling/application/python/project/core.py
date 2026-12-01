@@ -34,31 +34,6 @@ def load_workspace_resources(workspace: WorkspaceConfig, config_path=None):
     return environment.resources, environment.findings
 
 
-def workspace_finding(
-    rule_id: str,
-    message: str,
-    *,
-    root: WorkspaceRoot,
-    source_path: Path,
-    object_id: str = "workspace",
-    failure_layer: str = "workspace",
-    severity: str = "error",
-) -> HealthFinding:
-    return HealthFinding(
-        code=rule_id,
-        severity=severity,
-        object_type=failure_layer,
-        object_id=object_id,
-        source_location={"path": str(source_path)},
-        failure_layer=failure_layer,
-        message=message,
-        suggested_fix_type="fix_config",
-        root_id=root.id,
-        root_path=str(root.path),
-        source_path=str(source_path),
-    )
-
-
 def annotate_findings(findings, *, root: WorkspaceRoot, source_path: Path) -> tuple[HealthFinding, ...]:
     out: list[HealthFinding] = []
     for finding in findings:
@@ -87,5 +62,4 @@ __all__ = [
     "load_workspace_config",
     "load_workspace_resources",
     "with_health_source",
-    "workspace_finding",
 ]

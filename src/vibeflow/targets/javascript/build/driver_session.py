@@ -1,6 +1,7 @@
 """Private, bounded JSONL analysis driver owned by one formal check."""
 from contextlib import ExitStack
 from contextvars import ContextVar
+from importlib.resources import as_file, files
 import json
 from queue import Queue, Empty
 import subprocess
@@ -75,7 +76,23 @@ class DriverSession:
 
 
 class DriverScope:
-    def __init__(self):self.drivers={};self.rule_sessions={};self.stack=ExitStack();self._token=None
+    def __init__(self):
+        self.drivers = {}
+        self.rule_sessions = {}
+        self.stack = ExitStack()
+        self._package_files = {}
+        self._token = None
+
+    def package_file(self, package, resource):
+        """Keep selected package resources available to the checker and bundler."""
+        key = (package, resource)
+        if key not in self._package_files:
+            entry = files(package).joinpath(resource)
+            if not entry.is_file():
+                raise FileNotFoundError(f"{package}:{resource}")
+            self._package_files[key] = self.stack.enter_context(as_file(entry))
+        return self._package_files[key]
+
     def __enter__(self):
         self._token=_current.set(self);return self
     def request(self,payload,node_command):
@@ -92,7 +109,7 @@ class DriverScope:
                 try:driver.close()
                 except Exception as cause:errors.append(cause)
         finally:
-            self.drivers.clear();self.rule_sessions.clear();_current.reset(self._token)
+            self.drivers.clear();self.rule_sessions.clear();self._package_files.clear();_current.reset(self._token)
         finish_cleanup(error,errors)
 
 

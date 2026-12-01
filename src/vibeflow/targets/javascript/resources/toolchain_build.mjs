@@ -47,7 +47,6 @@ function esbuildDiagnostics(cause) {
 }
 
 export async function build(request, tools, session) {
-  await auditContracts(tools.typescript, request, {session});
   const profile = request.profile;
   const common = {
     absWorkingDir: path.resolve(request.packageRoot),
@@ -107,7 +106,7 @@ export async function build(request, tools, session) {
     .map((item) => path.isAbsolute(item) ? item : path.resolve(request.packageRoot, item))
     .filter((item) => !item.startsWith("<")
       && !item.includes(`${path.sep}${VIRTUAL_WORKFLOW_NAMESPACE}:`));
-  await auditContracts(tools.typescript, request, {extraFiles: closureFiles, checkDiagnostics: false, session});
+  await auditContracts(tools.typescript, request, {extraFiles: closureFiles, session});
   return {
     outputs: Object.keys(result.metafile?.outputs || {}).sort(),
     inputs: Object.keys(result.metafile?.inputs || {}).sort(),

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Mapping
 
 from vibeflow.tooling.application.python.reports import (
     _workspace_error_report,
@@ -12,21 +11,18 @@ from vibeflow.tooling.application.python.reports import (
     dedupe_findings,
     fail_report,
     graph_config_error_report,
+    workflow_entry_error_report,
 )
 from vibeflow.core.findings import HealthFinding, HealthReport
 from vibeflow.core.flow import GraphConfigError
+from vibeflow.core.workflows.entries import WorkflowEntryError, choose_entry
 from vibeflow.tooling.application.python.project.prepared_graph import PreparedWorkspaceGraph
 from vibeflow.targets.python.project.compiler import GraphCompileError, GraphCompiler
 from vibeflow.targets.python.quality.workflow.validation import validate_graph_health
 from vibeflow.targets.python.project.policy import default_effective_policy
-from vibeflow.targets.python.runtime.options import RuntimeOptions
 from vibeflow.targets.python.sdk.loading import source_paths
-from vibeflow.tooling.project.graph_config import parse_graph_config
 from vibeflow.tooling.application.python.project.declarations import collect_workflow_source_context
-from vibeflow.tooling.project.config_loader import (
-    ConfigLoadError,
-    load_workspace_config_document,
-)
+from vibeflow.tooling.project.config_loader import ConfigLoadError
 from vibeflow.tooling.project.config_schema import (
     ConfigSchemaError,
 )
@@ -39,17 +35,12 @@ from vibeflow.tooling.application.python.project.core import (
     build_workspace_node_registry,
     load_workspace_config,
     load_workspace_resources,
-    workspace_finding,
-)
-from vibeflow.tooling.application.python.project.project_options import (
-    _workspace_runtime_options,
 )
 from vibeflow.tooling.application.python.project.types import WorkspaceEnvironment
 from vibeflow.tooling.project.architecture_types import ArchitectureDocumentSpec, WorkspaceConfigError
 from vibeflow.tooling.project.workspace_model import (
     PROJECT_CONFIG_NAME,
     WORKSPACE_CONFIG_NAME,
-    WORKSPACE_FORBIDDEN_CONFIG_FIELDS,
     WorkspaceConfig,
     WorkspaceRoot,
 )
@@ -64,13 +55,7 @@ def validate_workspace_config_path(path: Path, *, workspace: WorkspaceConfig, en
         prepared = _prepare_workspace_graph(path, workspace=workspace, env=env)
         if isinstance(prepared, HealthReport):
             return prepared
-        effective_runtime_options = _workspace_runtime_options(path, workspace=workspace)
-        return _validate_prepared_workspace_graph(
-            prepared,
-            env=env,
-            workspace=workspace,
-            runtime_options=effective_runtime_options,
-        )
+        return _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace)
 
 
 def load_workspace_graph_for_export(
@@ -94,8 +79,7 @@ def _load_workspace_graph_for_presentation(path, *, workspace, validate_health, 
         if isinstance(prepared, HealthReport):
             return None, None, None, PythonResources(), prepared, prepared, None
         graph, compiled, resources = prepared.graph, prepared.compiled, prepared.resources
-        health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace,
-            runtime_options=_workspace_runtime_options(path, workspace=workspace))
+        health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace)
         if validate_health and health.status in {"FAIL", "ERROR"}:
             return None, None, None, PythonResources(), health, health, None
         presentation = None
@@ -110,9 +94,7 @@ def _validate_prepared_workspace_graph(
     *,
     env: WorkspaceEnvironment,
     workspace: WorkspaceConfig,
-    runtime_options: RuntimeOptions,
     delegate_cli: bool = False,
-    entry: str | None = None,
     rule_phase: str = "static",
 ) -> HealthReport:
     document, graph, compiled = prepared.document, prepared.graph, prepared.compiled
@@ -128,10 +110,10 @@ def _validate_prepared_workspace_graph(
         source_context=collect_workflow_source_context(env.registry, graph),
         rule_phase=rule_phase,
         compilation=prepared.compilation,
-        **({"entry": entry} if entry is not None and rule_phase == "run" else {}),
     )
     session = current_python_check(env.registry)
     compilation = session.checked_compilation(graph) if session is not None else None
+    entry = compiled.execution_entry
     if entry is None and compilation is not None and env.preparation is not None:
         checked = session.checked_call_config(compilation.workflow.graph, "", resources.global_config)
         if checked is not None:
@@ -191,14 +173,14 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
             config_path,
             env.effective_policy,
         )
+    prepared_resources = env.registry.prepared_resources
+    document = prepared_resources.document
+    graph = prepared_resources.graph
     try:
-        prepared_resources = env.registry.prepared_resources
-        document = prepared_resources.document
-    except ConfigLoadError as exc:
-        return config_load_error_report(exc, object_type="config", object_id=str(config_path))
-    forbidden = _forbidden_config_findings(document.data, root=root, source_path=config_path) if workspace.path.name == WORKSPACE_CONFIG_NAME else ()
-    preflight_findings = [*prepared_resources.schema_findings, *forbidden,
-                          *annotate_findings(env.findings, root=root, source_path=config_path)]
+        selection = choose_entry(graph.entries, graph.default_entry, entry) if for_execution else None
+    except WorkflowEntryError as exc:
+        return workflow_entry_error_report(exc, effective_policy=env.effective_policy.to_dict())
+    preflight_findings = list(annotate_findings(env.findings, root=root, source_path=config_path))
     source_policy = env.effective_policy
     env.registry.configure_rule_defaults(purity_policy=source_policy.to_purity_policy())
     from vibeflow.tooling.application.python.project.lifecycle import lifecycle_registry
@@ -242,9 +224,6 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
         env.registry.configure_rule_defaults(purity_policy=effective_policy.to_purity_policy())
         warnings = tuple(finding for finding in dedupe_findings(preflight_findings) if finding.severity == "warning")
         try:
-            graph = prepared_resources.graph
-            from vibeflow.core.workflows.entries import choose_entry
-            selection = choose_entry(graph.entries, graph.default_entry, entry) if for_execution else None
             compilation = GraphCompiler().compile_with_findings(
                 graph,
                 registry=env.registry,
@@ -266,8 +245,7 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
         except GraphCompileError as exc:
             return fail_report(exc.rule_id, str(exc), "pipeline", "pipeline", "topology",
                 effective_policy=effective_policy.to_dict(), details=exc.details)
-        return PreparedWorkspaceGraph(document, graph, compilation, resources, plugin_registry, effective_policy, warnings,
-                                      execution_entry=selection)
+        return PreparedWorkspaceGraph(document, graph, compilation, resources, plugin_registry, effective_policy, warnings)
 
 
 def _with_effective_resource_source(resources, *, root: WorkspaceRoot, source_path: Path) -> tuple[object, ...]:
@@ -310,27 +288,10 @@ def _environment_or_report(workspace: WorkspaceConfig, config_path=None, *, prep
         return _workspace_error_report("WORKSPACE.LOAD", str(exc), workspace.path, default_effective_policy())
 
 
-def _forbidden_config_findings(config: Mapping[str, Any], *, root: WorkspaceRoot, source_path: Path) -> tuple[HealthFinding, ...]:
-    findings: list[HealthFinding] = []
-    for field in sorted(WORKSPACE_FORBIDDEN_CONFIG_FIELDS & set(config)):
-        findings.append(
-            workspace_finding(
-                "WORKSPACE.CONFIG.FIELD_FORBIDDEN",
-                f"workspace mode does not allow config field '{field}'; move it to {WORKSPACE_CONFIG_NAME}",
-                root=root,
-                source_path=source_path,
-                object_id=field,
-                failure_layer="schema",
-            )
-        )
-    return tuple(findings)
-
-
 __all__ = [
     "ArchitectureDocumentSpec",
     "PROJECT_CONFIG_NAME",
     "WORKSPACE_CONFIG_NAME",
-    "WORKSPACE_FORBIDDEN_CONFIG_FIELDS",
     "WorkspaceConfig",
     "WorkspaceConfigError",
     "WorkspaceEnvironment",

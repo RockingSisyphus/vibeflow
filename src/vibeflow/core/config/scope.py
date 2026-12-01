@@ -15,11 +15,23 @@ _SCOPED_CONFIG_FIELDS = {CONFIG_VALUES_FIELD, ALLOW_CONFIG_OVERRIDE_FIELD, "valu
 class ConfigScope:
     values: Mapping[str, object] = field(default_factory=dict)
     allow_config_override: bool = False
+    declared_fields: frozenset[str] = field(default_factory=frozenset, compare=False, repr=False)
+
+    def to_config(self) -> dict[str, object]:
+        """Write the source form, including explicitly authored defaults."""
+        result = {}
+        if self.values or CONFIG_VALUES_FIELD in self.declared_fields:
+            result[CONFIG_VALUES_FIELD] = self.values
+        if self.allow_config_override or ALLOW_CONFIG_OVERRIDE_FIELD in self.declared_fields:
+            result[ALLOW_CONFIG_OVERRIDE_FIELD] = self.allow_config_override
+        return result
 
 
 @dataclass(frozen=True)
 class ConfigBindingError(ValueError):
     detail: str
+    code: str = "CONFIG.SCHEMA.PARSE"
+    field: str = ""
 
     def __str__(self) -> str:
         return self.detail
@@ -50,7 +62,7 @@ def parse_config_scope(raw: Mapping[str, Any], *, field: str = "global_config") 
     allow = raw.get(ALLOW_CONFIG_OVERRIDE_FIELD, False)
     if not isinstance(allow, bool):
         raise ConfigBindingError(f"{field}.allow_config_override must be a boolean")
-    return ConfigScope(dict(values), allow)
+    return ConfigScope(dict(values), allow, frozenset(raw))
 
 
 def normalize_config_scope(
@@ -122,26 +134,31 @@ def config_override_conflicts(
 
 def normalize_node_config_overrides(
     value: Mapping[str, Mapping[str, object]],
+    *,
+    field: str = "node_configs",
 ) -> dict[str, dict[str, object]]:
     from .concurrency import dispatch_limit
     from .node import NodeConfigError
     if not isinstance(value, Mapping):
-        raise ConfigBindingError("node_configs must be an object")
+        raise ConfigBindingError(f"{field} must be an object", "CONFIG.SCHEMA.NODE_CONFIGS_OBJECT", field)
     out: dict[str, dict[str, object]] = {}
     for key, item in value.items():
         if not isinstance(key, str) or not key.strip():
-            raise ConfigBindingError("node_configs keys must be non-empty strings")
+            raise ConfigBindingError(f"{field} keys must be non-empty strings", "CONFIG.SCHEMA.NODE_CONFIGS_KEY", field)
         path = key.strip()
+        location = f"{field}.{path}"
         if path in out:
-            raise ConfigBindingError(f"duplicate node config override for '{path}'")
+            raise ConfigBindingError(f"duplicate node config override for '{path}'", field=location)
         if not isinstance(item, Mapping):
             raise ConfigBindingError(
-                f"node config override for '{path}' must be an object"
+                f"{location} must be an object", "CONFIG.SCHEMA.NODE_CONFIG_OBJECT", location,
             )
         try:
             dispatch_limit(item)
         except NodeConfigError as error:
-            raise ConfigBindingError(f"node config override for '{path}': {error}") from error
+            location = f"{location}.max_concurrency"
+            raise ConfigBindingError(f"{location} must be a positive integer",
+                                     "CONFIG.SCHEMA.MAX_CONCURRENCY", location) from error
         out[path] = dict(item)
     return out
 

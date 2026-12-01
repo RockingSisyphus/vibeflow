@@ -1,5 +1,4 @@
 from __future__ import annotations
-from vibeflow.tooling.project.diagnostics import workspace_or_report
 
 import argparse
 import json
@@ -70,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, workspace=None) -> int:
     parser = build_parser()
     raw_args = list(sys.argv[1:] if argv is None else argv)
     if raw_args and raw_args[0] == "delegate-cli":
@@ -85,6 +84,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.delegate_argv = [*unknown, *delegated_args]
     else:
         args = parser.parse_args(raw_args)
+    args._workspace = workspace
     handlers = {
         "validate": _handle_validate,
         "inspect-node": _handle_inspect_node,
@@ -104,21 +104,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _handle_validate(args: argparse.Namespace) -> int:
+    from vibeflow.core.findings import HealthReport
     from vibeflow.tooling.application.result_scope import add_result_scope, format_result_scope
-    from vibeflow.tooling.application.python.cli.config import validate_config_path
+    from vibeflow.tooling.application.python.cli.config import config_workspace
     from vibeflow.tooling.application.python.reports import format_finding_text
+    from vibeflow.tooling.application.python.workspace_service import validate_workspace_config_path
 
-    if getattr(args, "workspace", None):
-        from vibeflow.core.findings import HealthReport
-        from vibeflow.tooling.application.python.workspace_service import validate_workspace_config_path
-
-        workspace = workspace_or_report(Path(args.workspace))
-        if isinstance(workspace, HealthReport):
-            report = workspace
-        else:
-            report = validate_workspace_config_path(Path(args.config), workspace=workspace)
-    else:
-        report = validate_config_path(Path(args.config))
+    workspace = config_workspace(args)
+    report = workspace if isinstance(workspace, HealthReport) else validate_workspace_config_path(
+        Path(args.config), workspace=workspace
+    )
     payload = add_result_scope(
         report.to_dict(),
         "vibeflow_structure",
@@ -138,6 +133,7 @@ def _handle_inspect_node(args: argparse.Namespace) -> int:
 
     payload, status = inspect_node_payload(
         node_id=args.node_id, config_path=Path(args.config),
+        workspace=args._workspace,
         module_path=Path(args.module) if args.module else None,
         class_name=args.class_name,
     )
@@ -146,12 +142,11 @@ def _handle_inspect_node(args: argparse.Namespace) -> int:
 
 
 def _handle_inspect_config(args: argparse.Namespace) -> int:
-    from vibeflow.tooling.application.python.cli.config import inspect_config_payload
+    from vibeflow.tooling.application.python.cli.config import config_workspace, inspect_config_payload
 
-    if getattr(args, "workspace", None):
-        payload, status = _inspect_workspace_config_payload(Path(args.config), Path(args.workspace))
-    else:
-        payload, status = inspect_config_payload(Path(args.config))
+    payload, status = inspect_config_payload(
+        Path(args.config), workspace=config_workspace(args), include_workspace=bool(args.workspace)
+    )
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return status
 
@@ -173,8 +168,6 @@ from vibeflow.tooling.application.python.run_observation import observed_cli_run
 
 @observed_cli_run
 def _handle_run(args: argparse.Namespace) -> int:
-    from vibeflow.targets.python.project.registry import NodeRegistry
-    from vibeflow.tooling.application.python.project.declarations import default_python_registry
     from vibeflow.tooling.application.python.execution import (CheckedRunError)
 
     try:
@@ -184,17 +177,16 @@ def _handle_run(args: argparse.Namespace) -> int:
         return 1
     try:
         from vibeflow.core.findings import HealthReport
-        from vibeflow.tooling.project.workspace_loader import load_project_workspace
-        from vibeflow.tooling.application.python.cli.execution import dispatch_workspace as run_workspace_checked
-        workspace = workspace_or_report(Path(args.workspace)) if args.workspace else workspace_or_report(Path(args.config), registered_source=True)
+        from vibeflow.tooling.application.python.source_run import run_workspace_checked
+        workspace = args._workspace
         if isinstance(workspace, HealthReport):
             print_run_report({"status": workspace.status, "error": "workspace load failed", "health": workspace.to_dict()})
             return 1
         result = run_workspace_checked(Path(args.config), workspace=workspace, initial=initial,
             run_root=Path(args.run_root) if args.run_root else None, run_id=args.run_id,
-            runtime_options=_runtime_options_from_args(args),
+            runtime_options=args._runtime_options,
             _prepared_run_dir=getattr(args, "_prepared_run_dir", None),
-            preview_root=getattr(args, "preview_root", None), entry=getattr(args, "entry", None))
+            preview_root=getattr(args, "preview_root", None), entry=getattr(args, "entry", None), _dispatch_async=True)
     except CheckedRunError as exc:
         from vibeflow.tooling.application.python.execution import (_checked_run_error_payload)
         print_run_report(_checked_run_error_payload(exc))
@@ -215,62 +207,6 @@ def _handle_quality_check(args: argparse.Namespace) -> int:
     from vibeflow.tooling.application.project_quality import handle_quality_check
 
     return handle_quality_check(args)
-
-
-def _inspect_workspace_config_payload(config_path: Path, workspace_path: Path) -> tuple[dict[str, object], int]:
-    from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
-    from vibeflow.core.findings import HealthReport
-    from vibeflow.tooling.application.python.cli.config import _inspect_workspace_graph
-
-    workspace = workspace_or_report(workspace_path)
-    if isinstance(workspace, HealthReport):
-        return {"health": workspace.to_dict()}, 1
-    prepared = _inspect_workspace_graph(config_path, workspace=workspace)
-    report = prepared if isinstance(prepared, HealthReport) else prepared.health
-    payload: dict[str, object] = {"health": report.to_dict(), "workspace": report.info.get("workspace", {})}
-    if report.status not in {"PASS", "CONCERNS"}:
-        return payload, 1
-    document, graph, compiled, resources = prepared.document, prepared.graph, prepared.compiled, prepared.resources
-    payload["config"] = {
-        "inputs": providers_to_dicts(graph.inputs),
-        "outputs": requirements_to_dicts(graph.outputs),
-        "nodes": [
-            {
-                "id": node.id,
-                "definition_id": node.definition_id,
-                "requires": requirements_to_dicts(node.requires),
-                "provides": providers_to_dicts(node.provides),
-                "status": node.status,
-                "planned_behavior": node.planned_behavior.to_dict(),
-                "similar_to": node.similar_to.to_dict(),
-                "root_id": graph.root_id,
-                "source_path": graph.source_path,
-            }
-            for node in graph.nodes
-        ],
-        "nodeset_types": [
-            {
-                "type_key": nodeset.type_key,
-                "expand": nodeset.expand,
-                "display_name": nodeset.display_name,
-                "description": nodeset.description,
-                "requires": requirements_to_dicts(nodeset.requires),
-                "provides": providers_to_dicts(nodeset.provides),
-                "status": nodeset.status,
-                "planned_behavior": nodeset.planned_behavior.to_dict(),
-                "node_count": len(nodeset.graph.nodes),
-                "root_id": nodeset.root_id,
-                "root_path": nodeset.root_path,
-                "source_path": nodeset.source_path,
-            }
-            for nodeset in graph.nodeset_types.values()
-        ],
-        "nodeset_imports": [dict(item) for item in document.nodeset_imports],
-        "resources": resources.to_dict(),
-        "max_steps": graph.max_steps,
-        "edges": [edge.to_dict() for edge in compiled.edges],
-    }
-    return payload, 0
 
 
 def _load_initial_input(path: Path) -> dict[str, object]:

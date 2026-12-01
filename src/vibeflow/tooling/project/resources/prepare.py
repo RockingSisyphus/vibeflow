@@ -9,8 +9,8 @@ from vibeflow.core.descriptors.json_values import freeze_json, thaw_json
 from vibeflow.core.descriptors.contributions import compose_contributions, resource_kind
 from vibeflow.core.descriptors.catalogs import DescriptorCatalogError
 from vibeflow.core.flow import GraphConfigError
+from vibeflow.core.config.scope import ConfigScope
 from vibeflow.core.descriptors.plugin_selection import _validate_plugin_config
-from vibeflow.core.findings import HealthFinding
 
 @dataclass
 class ResourcePreparationError(ValueError):
@@ -50,8 +50,8 @@ class PreparedResources:
     resource_inventory: tuple = ()
     binding_contexts: Mapping = dataclass_field(default_factory=dict, repr=False, compare=False)
     document: object | None = None
-    schema_findings: tuple[HealthFinding, ...] = ()
     graph: object | None = None
+    global_config: ConfigScope = dataclass_field(default_factory=ConfigScope)
     node_references: Mapping = dataclass_field(default_factory=dict)
     syntax_caches: Mapping = dataclass_field(default_factory=dict, repr=False, compare=False)
     packages: tuple = ()
@@ -106,22 +106,25 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     if root is None:
         raise ResourcePreparationError("PLUGIN.CONFIG.ROOT", "workflow must belong to a registered root", str(config_path))
     from vibeflow.tooling.project.config_loader import load_workspace_config_document
-    from vibeflow.tooling.project.config_schema import ConfigSchemaError, inspect_config, parse_plugin_selections
+    from vibeflow.tooling.project.config_schema import ConfigSchemaError, parse_project_config, parse_plugin_selections
     from vibeflow.tooling.project.graph_config import parse_graph_config
     document = load_workspace_config_document(config_path, workspace=workspace,
                                               raw_document=raw_document) if include_business else None
     graph = None
-    schema_findings = ()
+    global_config = ConfigScope()
     if document is not None:
-        inspection = inspect_config(document.data)
-        schema_findings = tuple(replace(item, source_location={"path": str(config_path), **item.source_location})
-                                for item in inspection.findings)
-        errors = tuple(item for item in schema_findings if item.severity == "error")
-        if errors:
-            raise ConfigSchemaError(errors)
-        graph = parse_graph_config(document.data, project_root=root.path, root_id=root.id,
-                                   root_path=root.path, source_path=config_path)
-        plugin_selections = inspection.plugins
+        findings = []
+        try:
+            plugin_selections, global_config = parse_project_config(document.data, path=config_path)
+        except ConfigSchemaError as error:
+            findings.extend(error.findings)
+        try:
+            graph = parse_graph_config(document.data, project_root=root.path, root_id=root.id,
+                                       root_path=root.path, source_path=config_path)
+        except ConfigSchemaError as error:
+            findings.extend(error.findings)
+        if findings:
+            raise ConfigSchemaError(findings)
     else:
         selection_errors = []
         plugin_selections = parse_plugin_selections(list(selections), selection_errors)
@@ -276,7 +279,8 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
     from types import MappingProxyType
     return PreparedResources(catalogs, catalogs.plugin_records, catalogs.lifecycle_selections,
                          resource_inventory, binding_contexts=binding_contexts,
-                         document=document, schema_findings=schema_findings, graph=graph, node_references=MappingProxyType(references), syntax_caches=syntax_caches,
+                         document=document, graph=graph, global_config=global_config,
+                         node_references=MappingProxyType(references), syntax_caches=syntax_caches,
                          packages=freeze_json(packages, field_name="packages"))
 
 

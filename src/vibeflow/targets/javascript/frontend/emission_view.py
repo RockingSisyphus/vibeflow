@@ -253,6 +253,8 @@ class BoundWorkflowView:
             )
         self.single_call = block.single_call
         self.link_inputs = block.link_inputs
+        self.plan = context.plan
+        self.runtime_plugins = context.bindings.runtime_plugins
         self.abi_version = context.plan.abi_version
         self.workflow_id = workflow_id
         self.entry_mode = context.plan.entry_mode

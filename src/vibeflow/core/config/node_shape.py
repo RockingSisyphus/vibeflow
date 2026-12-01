@@ -1,4 +1,4 @@
-"""Grammar shared by the graph parser and configuration diagnostics."""
+"""Grammar for individual Call fields."""
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -71,11 +71,6 @@ def node_shape_issues(value: Any, prefix: str, *, nodeset_types: set[str]):
         yield ("CONFIG.SCHEMA.NODE_WORKFLOW_OPERATIONS", f"{prefix}.workflow_operations",
                "workflow_operations for implemented nodes belongs on the Node definition")
 
-    if "link" in value:
-        try:
-            parse_call_link(value["link"], field=f"{prefix}.link")
-        except GraphConfigError as error:
-            yield error.rule_id, f"{prefix}.link", error.detail
     for field in ("requires", "provides"):
         if planned and field not in value:
             yield ("CONFIG.SCHEMA.NODE_CONTRACT_REQUIRED", f"{prefix}.{field}",
@@ -91,10 +86,10 @@ def _non_empty_string(value: object) -> bool:
 
 def parse_call_link(value, *, field):
     if not isinstance(value, Mapping) or set(value) != {"kind", "ref"}:
-        raise GraphConfigError(f"{field} must contain kind and ref", "CONFIG.LINK.INVALID")
+        raise GraphConfigError(f"{field} must contain kind and ref", "CONFIG.LINK.INVALID", field=field)
     if value["kind"] not in ("node", "nodeset") or not _non_empty_string(value["ref"]):
         raise GraphConfigError(f"{field} needs kind 'node' or 'nodeset' and a resource ID",
-                               "CONFIG.LINK.INVALID")
+                               "CONFIG.LINK.INVALID", field=field)
     return CallLink(value["kind"], value["ref"].strip())
 
 
@@ -122,8 +117,8 @@ def node_style_issues(value, field):
 def parse_node_style(value, *, field):
     issue = next(node_style_issues(value, field), None)
     if issue is not None:
-        code, _, message = issue
-        raise GraphConfigError(message, code)
+        code, path, message = issue
+        raise GraphConfigError(message, code, field=path)
     return NodeStyle(**{key: normalize_hex_color(item) if key in NODE_STYLE_FIELDS else item
                         for key, item in value.items()})
 
@@ -148,12 +143,13 @@ def parse_execution_lock(config, *, field):
     value = config["execution_lock"]
     issue = next(execution_lock_issues(value, field), None)
     if issue is not None:
-        code, _, message = issue
-        raise GraphConfigError(message, code)
+        code, path, message = issue
+        raise GraphConfigError(message, code, field=path)
     return ExecutionLockSpec(value["key"].strip())
 
 
 def parse_join_policy(value, *, field):
     if not isinstance(value, str) or value not in JOIN_POLICIES:
-        raise GraphConfigError(f"{field} must be one of {sorted(JOIN_POLICIES)}", "CONFIG.SCHEMA.NODE_JOIN_POLICY")
+        raise GraphConfigError(f"{field} must be one of {sorted(JOIN_POLICIES)}",
+                               "CONFIG.SCHEMA.NODE_JOIN_POLICY", field=field)
     return value

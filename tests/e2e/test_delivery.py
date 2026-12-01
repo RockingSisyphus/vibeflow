@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from .support import ROOT, command, example, write
+from .support import ROOT, command, example, serve, write
 
 
 pytestmark=pytest.mark.delivery
@@ -126,3 +126,61 @@ def test_extracted_profile_install_rename_run_and_deploy(distribution_archives,t
     result=command(sys.executable,"-B",target / "run.py","run","--input",initial,"--runtime-profile","train",
         "--run-root",tmp_path / "runs",cwd=tmp_path,env={"PYTHONPATH":None})
     assert json.loads(result.stdout)["status"] in {"PASS","CONCERNS"}
+
+
+@pytest.mark.parametrize("profile", ["collaborative", "autonomous"])
+def test_extracted_profile_builds_and_runs_browser_flow_kinds(
+    distribution_archives, tmp_path, toolchain, browser_runtime, profile,
+):
+    archive = next(path for path in distribution_archives if ("autonomous" in path.name) == (profile == "autonomous"))
+    with zipfile.ZipFile(archive) as package:
+        package.extractall(tmp_path / "extract")
+    launcher = tmp_path / "extract/vibeflow-distribution/run.py"
+    web = tmp_path / "web"
+    entries = {}
+    for name, sample, config in (
+        ("loop", "workflow_math", "loop.jsonc"),
+        ("concurrent", "managed_concurrency_math", "formula.jsonc"),
+        ("state", "integration", "global_state_locked.jsonc"),
+    ):
+        source = example(tmp_path / "projects" / name, f"javascript/{sample}", toolchain)
+        args = ("--workspace", source / "vibeflow_config.jsonc", "--config", source / "project/configs" / config)
+        built = command(sys.executable, "-B", launcher, "build", *args,
+                        "--target", "browser", "--profile", "single-esm", "--out-dir", web / name,
+                        cwd=source, env={"PYTHONPATH": None})
+        entries[name] = "./" + Path(json.loads(built.stdout)["entry"]).relative_to(web).as_posix()
+        command(sys.executable, "-B", launcher, "validate", *args, "--json",
+                cwd=source, env={"PYTHONPATH": None})
+
+    shutil.rmtree(tmp_path / "extract")
+    shutil.rmtree(tmp_path / "projects")
+    page = write(web / "index.html", """
+<meta charset="utf-8">
+<button id="run">Calculate</button>
+<pre id="result"></pre>
+<script type="module">
+import {runWorkflow} from LOOP_ENTRY;
+import {runWorkflowAsync} from CONCURRENT_ENTRY;
+import {runWorkflow as updateState} from STATE_ENTRY;
+document.querySelector("#run").addEventListener("click", async () => {
+    const loop = runWorkflow({x: 4});
+    const concurrent = await runWorkflowAsync({problem: {x: 4, y: -2, scenario: "both"}});
+    const state = updateState({});
+    document.querySelector("#result").textContent = JSON.stringify({loop, concurrent, state});
+});
+</script>
+""".replace("LOOP_ENTRY", json.dumps(entries["loop"]))
+        .replace("CONCURRENT_ENTRY", json.dumps(entries["concurrent"]))
+        .replace("STATE_ENTRY", json.dumps(entries["state"])))
+    with serve(web) as url:
+        response = command("node", ROOT / "tests/e2e/browser/application.cjs",
+                           browser_runtime / "package.json", url + "/" + page.name,
+                           cwd=tmp_path, timeout=30)
+    assert json.loads(response.stdout) == {
+        "loop": {"result": 7, "iterations": 3},
+        "state": {"count": 1},
+        "concurrent": {"result": {
+            "base": 36, "value": 75, "method": "expanded", "fast": "succeeded", "slow": "succeeded",
+            "terms": {"sum_square": 4, "product": -32, "primary": "succeeded", "backup": "cancelled"},
+        }},
+    }

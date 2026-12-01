@@ -3,7 +3,6 @@ from dataclasses import dataclass, replace
 
 from vibeflow.core.nodeset_dependencies import nodeset_call_target
 from vibeflow.core.rules.selection import resolve_graph_selection
-from vibeflow.core.config.scope import normalize_config_scope
 
 
 from vibeflow.core.graph_calls import GraphCallSubject as GraphRuleSubject, graph_call_subjects
@@ -21,7 +20,7 @@ def graph_rule_subjects(graph, *, global_config=None, node_config_overrides=None
         visited.add(id(definition.graph))
         available = graph.nodeset_types if graph.selected_entry else {**graph.nodeset_types, **definition.graph.nodeset_types}
         found.append(GraphRuleSubject("nodeset:" + definition.type_key, definition.graph, declaration_only=True,
-            definition=definition, global_config=normalize_config_scope(definition.global_config),
+            definition=definition, global_config=definition.global_config,
             available_nodeset_types=available))
         if not graph.selected_entry:
             definitions.extend(definition.graph.nodeset_types.values())

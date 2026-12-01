@@ -33,7 +33,9 @@ def main(path, argv=None):
     from vibeflow.targets.python.runtime.console_capture import capture_process_console
     from vibeflow.tooling.project.diagnostic_sink import core_diagnostic_sink
     from vibeflow.tooling.application.python.run_observation import print_run_report
-    from vibeflow.tooling.application.python.cli.delegate_cli import _finish_with_log, _artifact_line, _single_line
+    from vibeflow.tooling.application.python.cli.delegate_cli import (
+        _artifact_line, _checked_failure_lines, _finish_with_log, _single_line,
+    )
     directory = None
     try:
         bundle = load_bundle(path)
@@ -67,6 +69,8 @@ def main(path, argv=None):
                 except (Exception, SystemExit) as error:
                     observer.transition('failed', str(error))
                     if delegate:
+                        if isinstance(error, CheckedRunError):
+                            return _finish_with_log(directory, _checked_failure_lines(error), 1)
                         return _finish_with_log(directory,[f'ERROR CLI.DELEGATE.FAIL stage=runtime type={type(error).__name__}',
                             _artifact_line(directory),'INFO CLI.DELEGATE.END status=ERROR exit_code=1'],1)
                     print_run_report(_checked_run_error_payload(error) if isinstance(error,CheckedRunError) else

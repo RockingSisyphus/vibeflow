@@ -24,7 +24,7 @@ python tools/verify_project.py --full --workers 4
 | 可管理并发 | 两个 managed_concurrency_math 沙箱、test_managed_concurrency.py；Python 源码、两端构建产物及 Chromium 页面 | 等价公式逐项结果、两层管理、普通节点按并发输出选择互斥路线、按条件各启一组并发任务并独立汇合、离线审核验证条件边分组与嵌套展开、内层竞速和失败恢复、向下取消、两层超时、队列取消、单路任务的同步管理、清理顺序与错误、回调失败后的停止范围、正常取消和回调收尾异常的区分、同批路由错误报告、汇合输入、异步入口及链接体可执行边界校验 | 替身调度器、私有任务对象 |
 | 运行观察 | test_observation.py、test_concurrency.py、test_execution.py、test_javascript.py；CLI、实际宿主与页面 | 同步和异步失败钩子触发宿主停止时的主错误、三档 trace、业务开始和清理收据、容量/增量补位、断图拒绝 | 内部活动 frame、缓存和调度计数器 |
 | 展示架构 | test_preview.py、test_layout.py、test_web_app.py；正常 review→真实 Chromium | 可见资源/计划状态、折叠、详情、顺序、历史、缩放、消息交互 | 合成页面、VFLayout/VFModel 调用、控件脚本赋值与隐藏 getter |
-| 交付物 | test_delivery.py；wheel/sdist 安装及两 profile 解压搬移 | 脱离仓库构建/执行、正常审查刷新、独立 AOT 运行 | 重复 smoke 壳、内部包内容模型替代安装 |
+| 交付物 | test_delivery.py；wheel/sdist 安装及两 profile 解压搬移 | 脱离仓库构建/执行、正常审查刷新、独立 AOT 运行、由发行 ZIP 的 run.py 构建 Loop / Concurrent / Global State 并在 Chromium 中执行 | 重复 smoke 壳、内部包内容模型替代安装 |
 | 开发工具 | test_repository_checker.py、test_developer_tools.py、test_process_supervision.py、test_cli.py、test_encoding.py | 实际 CLI 状态/JSON/诊断/文件/进程退出；清理仅在本轮隔离 Git 仓库 | checker 内部 unittest、mock 打印/导入、伪编码补丁 |
 | 性能隔离 | test_performance.py；固定工程正常构建及运行 | 冷/重复/编辑/跨工程/恢复正确结果；墙钟、CPU、正常子进程 RSS 观察 | AST 身份、Program/解析次数、加载器探针及任意速度门槛 |
 

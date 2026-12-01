@@ -9,7 +9,6 @@ from typing import Any, Callable, Mapping
 
 from vibeflow.targets.javascript.build.builder import BuildRequest, BuildResult, build_aot
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
-from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources
 from vibeflow.targets.javascript.build.quality_source import javascript_quality_policy
 from vibeflow.targets.javascript.build.project_graph import bind_platform_calls, prepare_call_graph
 from vibeflow.targets.javascript.quality.rules import JavascriptRuleReport
@@ -33,7 +32,7 @@ from vibeflow.targets.javascript.build.plugin_hooks import (
     JavascriptBuildPluginReport,
     JavascriptBuildPluginRunner,
 )
-from vibeflow.core.config.scope import ConfigScope
+from vibeflow.core.config.scope import ConfigScope, normalize_config_scope
 from .source_checks import check_source_rules, check_workflow_rules, prepare_source_project, raise_on_errors
 from vibeflow.tooling.project.workspace_model import (
     WorkspaceConfig,
@@ -44,7 +43,7 @@ from vibeflow.tooling.project.workspace_model import (
 class ProjectBuildRequest:
     """A workspace-aware request for a JavaScript/TypeScript AOT build."""
 
-    workspace: str | Path
+    workspace: str | Path | WorkspaceConfig
     config: str | Path
     out_dir: str | Path
     target: str
@@ -73,7 +72,6 @@ class PreparedProjectBuild:
     catalogs: DescriptorCatalogs
     plan: WorkflowPlan
     javascript_bindings: JavascriptBindingPlan
-    flow_runtime_sources: FlowRuntimeSources
     import_policy: Mapping[str, Any]
     resource_use: object
     external_packages: tuple[str, ...]
@@ -125,6 +123,11 @@ def prepare_project_build(
 ) -> PreparedProjectBuild:
     """Load one workflow and execute its selected static and import rules."""
 
+    prepared, _ = _prepare_project_build(request, before_compile_hooks=before_compile_hooks)
+    return prepared
+
+
+def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks=()):
     if request.target not in {"browser", "node"}:
         raise ProjectBuildError(
             "VF_AOT_TARGET",
@@ -136,7 +139,7 @@ def prepare_project_build(
     config_path, package_root = project.config_path, project.package_root
     javascript = project.options
     resources = project.resources
-    document, graph = resources.document, resources.graph
+    graph = resources.graph
     graph = _apply_before_compile_hooks(
         graph,
         catalogs=catalogs,
@@ -170,9 +173,10 @@ def prepare_project_build(
         except JavascriptPluginError as exc:
             raise ProjectBuildError(exc.code, str(exc), details=exc.details) from exc
 
-    raw_global = document.data.get("global_config", {}) if request.global_config is None else request.global_config
+    global_config = (resources.global_config if request.global_config is None
+                     else normalize_config_scope(request.global_config))
     calls = prepare_call_graph(
-        graph, catalogs, target=request.target, global_config=raw_global, node_config_overrides=request.node_config_overrides,
+        graph, catalogs, target=request.target, global_config=global_config, node_config_overrides=request.node_config_overrides,
         effect_policies=rule_report.policies, call_effect_scopes=rule_report.call_effect_scopes,
         observe_root=observe_root if plugin_plan.compiler_plugins else None,
     )
@@ -189,7 +193,7 @@ def prepare_project_build(
         tuple(identifier for identifier in library_ids if prepared_resources.resource_use.allows("base_lib", identifier)),
         catalog=catalogs.base_libs, target=request.target, project_root=root.path,
     )
-    plan, flow_runtime_sources = calls.prepare_plan(package_root=package_root, node_command=request.node_command,
+    plan, runtime_sources = calls.prepare_plan(package_root=package_root, node_command=request.node_command,
         workflow_id=request.workflow_id or None, source_by_definition=source_by_definition)
 
     project_external = tuple(javascript["external_packages"])
@@ -227,7 +231,7 @@ def prepare_project_build(
         import_policy=import_policy,
     )
     warnings = [*(item.to_dict() for item in rule_report.findings if item.severity == "warning")]
-    return PreparedProjectBuild(
+    prepared = PreparedProjectBuild(
         workspace=workspace,
         root=root,
         config_path=config_path,
@@ -266,15 +270,15 @@ def prepare_project_build(
         ),
         warnings=tuple(warnings),
         javascript_bindings=javascript_bindings,
-        flow_runtime_sources=flow_runtime_sources,
         presentation_inputs={"compiled_definitions": calls.compiled_definitions,
-                             "global_config": raw_global, "operations": calls.configs.operations},
+                             "global_config": global_config, "operations": calls.configs.operations},
     )
+    return prepared, runtime_sources
 
 
 @check_scope
 def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
-    prepared = prepare_project_build(request)
+    prepared, runtime_sources = _prepare_project_build(request)
     from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview, preview_operation
     from vibeflow.tooling.application.javascript.presentation.preview import publish_build_preview
     record = incidental_preview(publish_build_preview, prepared=prepared, preview_root=request.preview_root)
@@ -282,6 +286,7 @@ def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
         result = build_aot(
             BuildRequest(
                 plan=prepared.plan,
+                flow_runtime_sources=runtime_sources,
                 project_root=prepared.root.path,
                 package_root=prepared.package_root,
                 out_dir=request.out_dir,
@@ -295,7 +300,6 @@ def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
                 app_entry=request.app_entry,
                 node_command=request.node_command,
                 javascript_bindings=prepared.javascript_bindings,
-                flow_runtime_sources=prepared.flow_runtime_sources,
                 resource_use=prepared.resource_use.to_dict(),
                 plugin_manifest={
                     "declared": list(prepared.declared_plugins),

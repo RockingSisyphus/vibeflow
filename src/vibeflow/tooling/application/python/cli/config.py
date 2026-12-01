@@ -2,34 +2,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
-from vibeflow.core.findings import HealthReport, HealthFinding
+from vibeflow.core.findings import HealthReport
+from vibeflow.tooling.project.diagnostics import workspace_or_report
 
 
-def validate_config_path(path: Path) -> HealthReport:
-    from vibeflow.tooling.project.workspace_loader import load_project_workspace
-    from vibeflow.tooling.application.python.workspace_service import validate_workspace_config_path
-    from vibeflow.tooling.project.diagnostics import workspace_or_report
-    workspace = workspace_or_report(path, registered_source=True)
-    return workspace if isinstance(workspace, HealthReport) else validate_workspace_config_path(path, workspace=workspace)
+def config_workspace(args):
+    if args._workspace is not None:
+        return args._workspace
+    if args.workspace:
+        return workspace_or_report(Path(args.workspace))
+    return workspace_or_report(Path(args.config), registered_source=True)
 
 
-def inspect_config_payload(path: Path) -> tuple[dict[str, object], int]:
-    from vibeflow.tooling.project.workspace_loader import load_project_workspace
-    from vibeflow.tooling.project.diagnostics import workspace_or_report
-    workspace = workspace_or_report(path, registered_source=True)
+def inspect_config_payload(path: Path, *, workspace, include_workspace: bool) -> tuple[dict[str, object], int]:
     if isinstance(workspace, HealthReport):
-        return {"health":workspace.to_dict()}, 1
+        return {"health": workspace.to_dict()}, 1
     prepared = _inspect_workspace_graph(path, workspace=workspace)
-    if isinstance(prepared, HealthReport):
-        report = prepared
-    else:
-        report = prepared.health
-        document, graph, compiled = prepared.document, prepared.graph, prepared.compiled
+    report = prepared if isinstance(prepared, HealthReport) else prepared.health
     payload: dict[str, object] = {"health": report.to_dict()}
+    if include_workspace:
+        payload["workspace"] = report.info.get("workspace", {})
     if report.status not in {"PASS", "CONCERNS"}:
         return payload, 1
+    document, graph, compiled = prepared.document, prepared.graph, prepared.compiled
     payload["config"] = {
         "inputs": providers_to_dicts(graph.inputs),
         "outputs": requirements_to_dicts(graph.outputs),
@@ -42,6 +38,7 @@ def inspect_config_payload(path: Path) -> tuple[dict[str, object], int]:
                 "status": node.status,
                 "planned_behavior": node.planned_behavior.to_dict(),
                 "similar_to": node.similar_to.to_dict(),
+                **({"root_id": graph.root_id, "source_path": graph.source_path} if include_workspace else {}),
             }
             for node in graph.nodes
         ],
@@ -56,11 +53,13 @@ def inspect_config_payload(path: Path) -> tuple[dict[str, object], int]:
                 "status": nodeset.status,
                 "planned_behavior": nodeset.planned_behavior.to_dict(),
                 "node_count": len(nodeset.graph.nodes),
+                **({"root_id": nodeset.root_id, "root_path": nodeset.root_path,
+                    "source_path": nodeset.source_path} if include_workspace else {}),
             }
             for nodeset in graph.nodeset_types.values()
         ],
         "nodeset_imports": [dict(item) for item in document.nodeset_imports],
-        "resources": report.info.get("resources", {}),
+        "resources": prepared.resources.to_dict() if include_workspace else report.info.get("resources", {}),
         "max_steps": graph.max_steps,
         "edges": [edge.to_dict() for edge in compiled.edges],
     }
@@ -69,10 +68,9 @@ def inspect_config_payload(path: Path) -> tuple[dict[str, object], int]:
 
 def _inspect_workspace_graph(path, *, workspace):
     """Consume one prepared/check result without invoking the export pipeline."""
-    from dataclasses import replace
     from vibeflow.tooling.application.python.workspace_service import (
         _environment_or_report, _prepare_workspace_graph, _validate_prepared_workspace_graph,
-        _workspace_runtime_options, _python_check_scope,
+        _python_check_scope,
     )
     env = _environment_or_report(workspace, path)
     if isinstance(env, HealthReport):
@@ -81,9 +79,8 @@ def _inspect_workspace_graph(path, *, workspace):
         prepared = _prepare_workspace_graph(path, workspace=workspace, env=env)
         if isinstance(prepared, HealthReport):
             return prepared
-        _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace,
-            runtime_options=_workspace_runtime_options(path, workspace=workspace))
+        _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace)
         return prepared
 
 
-__all__ = ["inspect_config_payload", "validate_config_path"]
+__all__ = ["config_workspace", "inspect_config_payload"]

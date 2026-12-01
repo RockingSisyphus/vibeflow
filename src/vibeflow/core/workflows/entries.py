@@ -71,14 +71,28 @@ def default_entry_name(entries, default=""):
     return default or (next(iter(entries)) if len(entries) == 1 else None)
 
 
+class WorkflowEntryError(ValueError):
+    def __init__(self, requested, available):
+        self.requested = requested
+        self.available = tuple(available)
+        choices = ", ".join(self.available)
+        if requested is None:
+            self.code = "WORKFLOW.ENTRY.REQUIRED"
+            message = f"select a workflow entry: {choices}"
+        else:
+            self.code = "WORKFLOW.ENTRY.UNKNOWN"
+            message = f"unknown workflow entry: {requested!r}"
+            if choices:
+                message += f"; available entries: {choices}"
+        super().__init__(message)
+
+
 def choose_entry(entries, default="", entry=None):
-    if not entries:
-        if entry is not None:
-            raise ValueError(f"unknown workflow entry: {entry}")
+    if not entries and entry is None:
         return None
     selected = entry if entry is not None else default_entry_name(entries, default)
     if selected not in entries:
-        raise ValueError("select a workflow entry: " + ", ".join(entries))
+        raise WorkflowEntryError(entry, entries)
     return selected
 
 
@@ -100,9 +114,8 @@ class CompiledEntry:
             outputs=self.outputs, entries={}, default_entry="", selected_entry=name)
 
 
-def project_entry(graph, compiled, entry=None):
-    """Select the Core result for an entry and retain the caller's graph scope."""
-    selected = choose_entry(graph.entries, graph.default_entry, entry)
+def project_entry(graph, compiled, selected):
+    """Project the caller's graph using an already selected entry."""
     if selected is None:
         return graph, compiled
     result = compiled.entries[selected]
@@ -137,12 +150,11 @@ def project_entry_config(graph, selected, active):
         outputs=graph.outputs if definition.outputs is None else definition.outputs,
         entries={}, default_entry="", selected_entry=selected)
 
-def project_execution_entry(compilation: CoreCompilation, entry=None) -> CoreCompilation:
-    """Select checked execution facts and diagnostics in the same scope."""
+def project_execution_entry(compilation: CoreCompilation, name) -> CoreCompilation:
+    """Project checked execution facts and diagnostics for the selected name."""
     from vibeflow.core.nodeset_dependencies import reachable_nodeset_types
 
     graph = compilation.workflow.graph
-    name = choose_entry(graph.entries, graph.default_entry, entry)
     if name is None:
         return compilation
     compiled = compilation.compiled_graph

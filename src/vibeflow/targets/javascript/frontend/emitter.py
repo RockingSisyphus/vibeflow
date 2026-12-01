@@ -5,9 +5,8 @@ import hashlib
 import json
 from typing import Any, Mapping
 
-from vibeflow.block_compiler.model import SourceRef, WorkflowPlan
+from vibeflow.block_compiler.model import SourceRef
 from vibeflow.core.workflows.coordination import workflow_descriptor
-from vibeflow.targets.javascript.frontend.bindings import JavascriptBindingPlan
 from vibeflow.targets.javascript.frontend.declarations import (
     declarations,
     schema_to_typescript,
@@ -17,13 +16,13 @@ from vibeflow.targets.javascript.frontend.emission_protocol import (
     EmissionWorkflow,
 )
 from vibeflow.targets.javascript.frontend.emission_view import (
-    bound_workflow_view,
+    BoundWorkflowView,
     bound_entry_view,
     emission_payload,
     module_specifier,
 )
 from vibeflow.targets.javascript.frontend.errors import AotPlanError
-from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources, resolve_flow_runtimes
+from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources
 
 from vibeflow.targets.javascript.frontend.schema import (
     JavascriptJsonValueError,
@@ -45,22 +44,18 @@ class EmittedWorkflow:
 
 
 def emit_workflow_module(
-    plan: WorkflowPlan,
+    workflow: BoundWorkflowView,
     *,
-    javascript_bindings: JavascriptBindingPlan,
     workflow_reference=None,
-    flow_runtime_sources: FlowRuntimeSources | None = None,
+    flow_runtime_sources: FlowRuntimeSources,
 ) -> EmittedWorkflow:
-    """Emit a side-effect-free ESM module from a canonical plan and bindings."""
-    workflow = bound_workflow_view(plan, javascript_bindings)
-    sources = resolve_flow_runtimes(plan) if flow_runtime_sources is None else flow_runtime_sources
-
+    """Emit ESM from the checked workflow and its native bindings."""
     runtime_plugins = tuple(
-        _plugin_binding_value(item) for item in javascript_bindings.runtime_plugins
+        _plugin_binding_value(item) for item in workflow.runtime_plugins
     )
     serializable = emission_payload(workflow)
-    serializable["named_entries"] = [item.to_dict() for item in plan.named_entries]
-    serializable["default_entry"] = plan.default_entry
+    serializable["named_entries"] = [item.to_dict() for item in workflow.named_entry_contracts]
+    serializable["default_entry"] = workflow.default_entry
     bindings: dict[tuple[str, str], str] = {}
     modules: list[str] = []
     _bind_implementations(
@@ -68,7 +63,7 @@ def emit_workflow_module(
         serializable,
         bindings=bindings,
         modules=modules,
-        runtime_modules=sources,
+        runtime_modules=flow_runtime_sources,
     )
     try:
         validate_javascript_json_value(serializable)
@@ -95,8 +90,8 @@ def emit_workflow_module(
         workflow=workflow,
         payload=serializable,
         binding_expressions=binding_expressions,
-        named_workflows={item.name: bound_entry_view(workflow, item) for item in plan.named_entries},
-        default_entry=plan.default_entry,
+        named_workflows={item.name: bound_entry_view(workflow, item) for item in workflow.named_entry_contracts},
+        default_entry=workflow.default_entry,
     ).emit()
     plugin_descriptors = [
         {
@@ -138,7 +133,7 @@ def emit_workflow_module(
         plugin_source,
         static_source,
         public_entry,
-        "export const workflowDescriptor = deepFreeze(" + json.dumps(workflow_descriptor(plan, workflow_reference), ensure_ascii=False) + ");",
+        "export const workflowDescriptor = deepFreeze(" + json.dumps(workflow_descriptor(workflow.plan, workflow_reference), ensure_ascii=False) + ");",
         "",
     ]
     return EmittedWorkflow(

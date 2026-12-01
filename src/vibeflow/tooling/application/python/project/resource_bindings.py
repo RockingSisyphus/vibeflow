@@ -1,8 +1,7 @@
 """Bind the shared resource-use result to native Python implementations."""
 from dataclasses import dataclass, field
-from typing import Mapping
-
 from vibeflow.targets.python.project.resource_bindings import PythonResourceBinding
+from vibeflow.core.config.scope import ConfigScope
 from vibeflow.core.descriptors.json_values import thaw_json
 from vibeflow.core.descriptors.resource_use import ResourceUse
 
@@ -10,7 +9,7 @@ from vibeflow.core.descriptors.resource_use import ResourceUse
 
 @dataclass(frozen=True)
 class PythonResources:
-    global_config: Mapping[str, object] = field(default_factory=dict)
+    global_config: ConfigScope = field(default_factory=ConfigScope)
     base_libs: tuple[PythonResourceBinding, ...] = ()
     plugins: tuple[PythonResourceBinding, ...] = ()
 
@@ -21,7 +20,7 @@ class PythonResources:
         return any(item.status == "planned" for item in (*self.base_libs, *self.plugins))
 
     def to_dict(self):
-        return {"global_config": thaw_json(self.global_config),
+        return {"global_config": thaw_json(self.global_config.to_config()),
                 "base_lib": {"modules": [item.to_dict() for item in self.base_libs]},
                 "plugins": [item.to_dict() for item in self.plugins],
                 "resource_use": self.resource_use.to_dict() if self.resource_use else None}
@@ -53,5 +52,4 @@ def bind_python_resources(registry, resource_use):
         descriptor = loaded.catalogs.plugins.require(selection["id"])
         if resource_use.allows("plugin", descriptor.id) and any(item.language == "python" for item in descriptor.implementations):
             plugins.append(resource_binding(registry, "plugins", descriptor, config=selection.get("config", {}), selection=selection))
-    config = loaded.document.data.get("global_config", {}) if loaded.document else {}
-    return PythonResources(dict(config), tuple(libraries), tuple(plugins), resource_use)
+    return PythonResources(loaded.global_config, tuple(libraries), tuple(plugins), resource_use)

@@ -6,13 +6,30 @@ import pytest
 
 from .observation import observe
 from .javascript_observation import observe as observe_javascript, write_project
-from .support import ROOT, cli, command, serve, write
+from .support import ROOT, cli, command, example, serve, write
 
 
 @pytest.mark.parametrize("case_id",["success","runtime_failure","startup_failure"])
 def test_cli_status_console_and_failure_reset(tmp_path,case_id):
     result=observe(tmp_path,case_id)
     assert result["matched"],result
+
+
+def test_cli_uses_the_selected_workspace_for_run_status(tmp_path):
+    work = example(tmp_path / "app", "python/minimal")
+    root = work / "project"
+    config = root / "vibeflow_project.jsonc"
+    project = json.loads(config.read_text(encoding="utf-8"))
+    default_status, selected_status = tmp_path / "default.json", tmp_path / "selected.json"
+    write(config, {**project, "runtime": {"status_file": str(default_status)}})
+    alternate = write(root / "alternate-project.jsonc", {**project, "runtime": {"status_file": str(selected_status)}})
+    workspace = write(work / "alternate-workspace.jsonc", {
+        "roots": [{"id": "alternate", "path": "project", "config": alternate.name}],
+    })
+    cli(work, "run", "--workspace", workspace, "--config", root / "configs/config_with_imports.jsonc",
+        "--run-id", "example", "--run-root", tmp_path / "runs")
+    assert json.loads(selected_status.read_text(encoding="utf-8"))["state"] == "succeeded"
+    assert not default_status.exists()
 
 
 def test_node_status_heartbeat_survives_busy_application(tmp_path,toolchain):

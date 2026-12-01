@@ -35,3 +35,8 @@ build_python_aot(PythonBuildRequest(
     assert any(event["kind"] == "planned_stub" and
         Path(event["details"]["stub_path"]).is_relative_to(relocated) for event in events)
 
+    write(request, {"initial": {"calc.a": 2, "calc.b": 5}, "runtime_options": {"allow_planned_stub": False}})
+    refused = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py", "bundle", relocated,
+        request, tmp_path / "refused", cwd=tmp_path, env={"PYTHONPATH": None}, success=False)
+    assert refused.returncode == 1 and "planned_scale" in refused.stdout and "cannot run" in refused.stdout
+

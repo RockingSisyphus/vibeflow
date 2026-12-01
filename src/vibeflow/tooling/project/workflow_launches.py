@@ -15,7 +15,7 @@ def source_launches(workspace, *, preparation=None, config=None):
     for path in paths:
         prepared = preparation.workflow_resources(path)
         bound = bind_graph_config(prepared.graph, prepared.catalogs.nodes.get,
-            global_config=prepared.document.data.get("global_config", {}))
+            global_config=prepared.global_config)
         if bound.findings:
             from .resources import ResourcePreparationError
             finding = bound.findings[0]

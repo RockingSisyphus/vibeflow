@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from vibeflow.core.rules.selection.models import selection_data
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
+from vibeflow.core.config.scope import ConfigScope, normalize_config_scope
 from vibeflow.core.flow_kinds import flow_kind_id
 from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.graph_calls import graph_call_subjects
@@ -26,14 +27,14 @@ class ArchitectureInputs:
     node_definitions: Mapping
     node_types: Mapping
     workspace_path: Path | None = None
-    global_config: Mapping = field(default_factory=dict)
+    global_config: ConfigScope | None = None
     health_classes: Mapping = field(default_factory=dict)
     operations: Mapping = field(default_factory=dict)
     edge_facts: Callable = graph_edge_facts
 
 
-def configuration(values, source):
-    return {"values": plain(values), "source": dict(source)}
+def configuration(scope, source):
+    return {"values": plain(normalize_config_scope(scope).to_config()), "source": dict(source)}
 
 
 def source_reference(graph):

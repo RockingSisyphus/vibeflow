@@ -6,7 +6,7 @@ from time import sleep
 import pytest
 from tests.e2e.async_cases import async_case
 from tests.e2e.host_projects import python_project,node_module,register
-from tests.e2e.support import ROOT, cli, write
+from tests.e2e.support import ROOT, cli, example, write
 from vibeflow.coordination import WorkflowClient,WorkflowServer
 
 @pytest.fixture(scope="module",autouse=True)
@@ -26,6 +26,39 @@ def test_source_service_rejects_an_invalid_explicit_configuration(tmp_path, kind
     error = json.loads(result.stdout)
     assert result.returncode == 1 and error["code"].startswith("CONFIG."), error
     assert "url" not in error
+
+
+@async_case
+async def test_source_host_runs_an_imported_nodeset_and_reports_a_missing_import(tmp_path):
+    project = example(tmp_path / "app", "python/minimal")
+    config = project / "project/configs/config_with_imports.jsonc"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    data["nodeset_imports"][0]["path"] = "nodeset_types/missing.jsonc"
+    invalid = write(config.with_name("missing_import.jsonc"), data)
+    launches = []
+    for path in (config, invalid):
+        command = [
+            sys.executable, "-B", "-m", "vibeflow.coordination", "run-python",
+            "--workspace", str(project / "vibeflow_config.jsonc"), "--config", str(path),
+            "--run-root", str(tmp_path / "runs"), "--preview-root", str(tmp_path / "preview"),
+        ]
+        launches.append({
+            "workflow": {"root": "minimal", "path": f"configs/{path.name}"},
+            "launch": {"kind": "process", "command": command, "cwd": str(tmp_path)},
+        })
+
+    with WorkflowServer(launches=launches) as server:
+        caller = await WorkflowClient.open(server.url)
+        try:
+            results = []
+            for registration in launches:
+                child = await caller.call(registration["workflow"], launch=registration["launch"], timeout=10)
+                results.append(await caller.wait(child["id"], timeout=15))
+            success, failure = results
+            assert success["state"] == "succeeded" and success["outputs"] == {"value.out": 5}, success
+            assert failure["state"] == "failed" and "missing.jsonc" in failure["error"]["message"], failure
+        finally:
+            await caller.finish()
 
 
 @pytest.mark.parametrize("host", ["python", "node"])

@@ -61,6 +61,12 @@ class PipelineRuntimeError(RuntimeError):
         return f"Pipeline runtime error: {self.detail}"
 
 
+class PlannedExecutionError(PipelineRuntimeError):
+    def __init__(self, finding):
+        super().__init__(finding.message)
+        self.finding = finding
+
+
 @dataclass
 class BoundaryRuntimeError(PipelineRuntimeError):
     pass

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from vibeflow.block_compiler.model import WorkflowPlan
+from vibeflow.targets.javascript.build.driver_session import check_scope, current_scope
 from vibeflow.targets.javascript.frontend.build_contracts import (
     node_contract_check as _node_contract_check,
     runtime_plugin_contract_check as _runtime_plugin_contract_check,
@@ -64,6 +65,7 @@ from vibeflow.targets.shared.aot import BuildResult, staged_build, write_manifes
 from vibeflow.targets.shared.aot_publish import AotPublishError
 
 
+@check_scope
 def build_aot(request: BuildRequest) -> BuildResult:
     try:
         workflow = bound_workflow_view(request.plan, request.javascript_bindings)
@@ -97,9 +99,11 @@ def build_aot(request: BuildRequest) -> BuildResult:
     try:
         sources = request.flow_runtime_sources
         if sources is None:
-            sources = resolve_flow_runtimes(request.plan, project_root=project_root)
+            sources = resolve_flow_runtimes(
+                request.plan, project_root=project_root, package_file=current_scope().package_file,
+            )
         emitted = emit_workflow_module(
-            request.plan, javascript_bindings=request.javascript_bindings,
+            workflow,
             workflow_reference=request.workflow_reference, flow_runtime_sources=sources,
         )
     except AotPlanError as exc:

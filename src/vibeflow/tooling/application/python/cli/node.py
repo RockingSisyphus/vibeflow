@@ -4,16 +4,15 @@ from vibeflow.tooling.project.workspace_loader import load_project_workspace
 from vibeflow.tooling.application.python.project.declarations import declared_python_registry, collect_node_source_context
 from vibeflow.targets.python.quality.rule_adapter import execute_python_node_rules
 from vibeflow.targets.python.project.policy import default_effective_policy
-from vibeflow.tooling.project.config_loader import ConfigLoadError, load_config_document
+from vibeflow.tooling.project.config_loader import ConfigLoadError
 from vibeflow.targets.python.project.check_session import python_check_scope
 from vibeflow.tooling.application.python.reports import config_load_error_report
 
 
-def inspect_node_payload(*, node_id, config_path, module_path=None, class_name=None):
+def inspect_node_payload(*, node_id, config_path, workspace=None, module_path=None, class_name=None):
     try:
-        document = load_config_document(config_path)
         policy = default_effective_policy()
-        workspace = load_project_workspace(config_path)
+        workspace = workspace or load_project_workspace(config_path)
         registry = declared_python_registry(workspace, config_path)
         descriptor = registry.descriptor(node_id)
         path, symbol, _, _ = registry.source_locations[node_id]

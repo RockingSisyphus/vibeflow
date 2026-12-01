@@ -6,7 +6,20 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.7.0。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.7.1。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.7.1 本地构建
+
+修复 JavaScript 编译器在从内核 ZIP 加载 FlowKind 运行模块时触发的 `VF_AOT_FLOW_RUNTIME`。类型检查和打包共用实际文件，临时文件随命令结束清理。
+
+2026-12-01，`python tools/verify_project.py --full --workers 12` 的五个阶段通过，878 项端到端测试和 2 个子测试通过。两个正式 ZIP 与验收候选包逐字节一致，均通过内核校验。两种 profile 都从解包后的 `run.py` 构建 Loop、Concurrent 和 Global State，并在移走源码工程和内核后通过 Chromium 运行验证。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.7.1.zip` | 2,452,919 |
+| `vibeflow-distribution-autonomous-1.7.1.zip` | 2,452,453 |
+
+两份 ZIP 和 `SHA256SUMS-1.7.1.txt` 位于 `dist/`，校验通过。
 
 ## 1.7.0 本地构建
 
@@ -21,7 +34,7 @@ Python 和 JavaScript 各自注册 FlowKind 实现。循环和可管理并发使
 | `vibeflow-distribution-1.7.0.zip` | 2,452,731 |
 | `vibeflow-distribution-autonomous-1.7.0.zip` | 2,452,263 |
 
-两份 ZIP 和 `SHA256SUMS-1.7.0.txt` 位于 `dist/`，校验通过。
+两份 ZIP 和 `SHA256SUMS-1.7.0.txt` 随 1.7.1 构建转入 `archive/`，校验通过。
 
 ## 1.6.1 本地构建
 

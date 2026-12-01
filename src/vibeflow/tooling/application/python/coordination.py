@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from vibeflow.core.workflows.entries import default_entry_name
-from vibeflow.tooling.project.config_loader import ConfigLoadError, load_workspace_config_document
+from vibeflow.tooling.project.config_loader import ConfigLoadError, load_raw_config_document
 
 
 def _preferred_entry(args_entry, declaration):
@@ -39,7 +39,9 @@ async def run_python(args):
         root = workspace.root_for_path(config_path)
         workflow = {"root":root.id, "path":config_path.relative_to(root.path).as_posix()}
         try:
-            document = load_workspace_config_document(config_path, workspace=workspace)
+            # Registration uses root metadata. The checked run expands imports
+            # from this same document when the caller starts the workflow.
+            document = load_raw_config_document(config_path)
         except ConfigLoadError as error:
             # The registered instance still reports a configuration failure to its caller.
             document_error = error
@@ -58,8 +60,13 @@ async def run_python(args):
             result = await bundle.run_async(**options) if bundle.workflow.entry_mode == 'async' else bundle.run(**options)
         else:
             from vibeflow.tooling.application.python.source_run import run_workspace_checked, run_workspace_checked_async
-            options.update(workspace=workspace, preview_root=args.preview_root)
-            if document.data.get("pipeline", {}).get("entry_mode", "sync") == "async":
+            from vibeflow.tooling.project.inventory import WorkflowDocument
+            from vibeflow.tooling.project.preparation import ProjectPreparation
+
+            preparation = ProjectPreparation(workspace, root=root, workflow=config_path,
+                known_workflows=(WorkflowDocument(root.id, document),))
+            options.update(workspace=workspace, preview_root=args.preview_root, _preparation=preparation)
+            if isinstance(declaration, Mapping) and declaration.get("entry_mode") == "async":
                 result = await run_workspace_checked_async(config_path, **options)
             else:
                 result = run_workspace_checked(config_path, **options)

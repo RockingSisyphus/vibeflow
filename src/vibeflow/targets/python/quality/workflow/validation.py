@@ -23,7 +23,7 @@ class _HealthValidationState:
 
 def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     global_config=None, purity_policy=None,
-    source_context=None, rule_phase="static", quality_policy=None, compilation=None, entry=None):
+    source_context=None, rule_phase="static", quality_policy=None, compilation=None):
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
     from vibeflow.core.compiler import CoreCompilations
     from vibeflow.targets.python.project.check_session import CheckedPythonScope, current_python_check
@@ -74,9 +74,9 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
         session.compilation_input = graph
         session.compilation = compilation
     full_graph = compilation.workflow.graph
-    if rule_phase == "run" and entry is not None:
+    if rule_phase == "run" and compilation.compiled_graph.execution_entry is not None:
         from vibeflow.core.workflows.entries import project_execution_entry
-        compilation = project_execution_entry(compilation, entry)
+        compilation = project_execution_entry(compilation, compilation.compiled_graph.execution_entry)
     graph, compiled = compilation.workflow.graph, compilation.compiled_graph
     _append_findings(state, compilation.findings)
     from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources
@@ -100,7 +100,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
         _append_findings(state, config.findings)
         if session is not None:
             session.remember_call_config(full_graph, graph.selected_entry, global_config,
-                                         CheckedPythonScope(compilation, config, planned, flow_sources))
+                                         CheckedPythonScope(compilation, config, flow_sources))
     execute_workflow_rules(graph, state, registry=registry, source_context=source_context, phase=rule_phase,
         purity_policy=purity_policy, quality_policy=quality_policy,
         global_config=global_config, compiled=compiled, source_report=source_report,

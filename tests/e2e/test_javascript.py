@@ -9,6 +9,23 @@ from .host_projects import register
 from .support import ROOT, cli, command, example, write, route
 
 
+def test_single_esm_reports_unsupported_local_resource_without_publishing(tmp_path, toolchain):
+    source = example(tmp_path / "source", "javascript/workflow_math", toolchain)
+    project = source / "project"
+    node = project / "nodes/loops.ts"
+    node.write_text(node.read_text(encoding="utf-8") +
+        '\nexport function localAsset() { return new URL("./style.css", import.meta.url); }\n',
+        encoding="utf-8")
+    output = tmp_path / "bundle"
+    result = cli(source, "build", "--workspace", source / "vibeflow_config.jsonc",
+        "--config", project / "configs/loop.jsonc", "--target", "browser", "--profile", "single-esm",
+        "--out-dir", output, success=False)
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and report["code"] == "VF_IMPORT_POLICY", report
+    assert {item["code"] for item in report["diagnostics"]} == {"VF_SINGLE_ESM_RESOURCE"}
+    assert not output.exists()
+
+
 ROWS=[
  {"config":"linear","initial":{"x":10,"a":8,"b":3},"expected":{"result":15}},
  {"config":"nested_override","initial":{"x":5},"expected":{"result":19,"defaultResult":11}},

@@ -17,7 +17,7 @@ def add_build_parser(subparsers):
 def handle_build(args):
     from vibeflow.tooling.application.python.build import PythonBuildError, PythonBuildRequest, build_python_aot
     try:
-        result = build_python_aot(PythonBuildRequest(workspace=args.workspace,config=args.config,
+        result = build_python_aot(PythonBuildRequest(workspace=args._workspace or args.workspace,config=args.config,
             out_dir=args.out_dir,include=tuple(args.include),replace=args.replace,preview_root=getattr(args, "preview_root", None)))
         payload = {'status':result.health.status,'out_dir':str(result.out_dir),'entry':str(result.entry),
             'manifest':str(result.manifest),'files':list(result.files),

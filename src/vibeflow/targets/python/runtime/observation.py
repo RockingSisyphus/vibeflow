@@ -75,7 +75,6 @@ def _console_streams():
 
 class RunObservation:
     def __init__(self, run_dir, *, interval: float = 60, status_file=None):
-        self._origin = Path.cwd()
         self.run_dir = Path(run_dir).resolve()
         self.status_file = Path(status_file).resolve() if status_file else self.run_dir / "status.json"
         self.interval = interval
@@ -139,17 +138,6 @@ class RunObservation:
             self._state = state
             self._error = error
             self.write_kernel(f"STATE {state}" + (f" {error}" if error else ""))
-            self.publish()
-
-    def configure(self, options):
-        """Apply the effective root workflow options before business execution."""
-        if self._state != "starting":
-            return
-        self.interval = options.status_interval
-        self._wake.set()
-        if options.status_file is not None:
-            self.status_file = (self._origin / options.status_file).resolve()
-            self.status_file.parent.mkdir(parents=True, exist_ok=True)
             self.publish()
 
     def publish(self):

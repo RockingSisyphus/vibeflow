@@ -8,7 +8,8 @@ from vibeflow.core.planned import (
     PLANNED_BEHAVIOR_PYTHON_STUB,
     effective_planned_behavior,
 )
-from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
+from vibeflow.core.findings import HealthFinding
+from vibeflow.targets.python.runtime.errors import PlannedExecutionError
 
 
 def planned_items(graph: GraphConfig) -> tuple[dict[str, object], ...]:
@@ -55,15 +56,21 @@ __all__ = [
 ]
 
 
-def assert_planned_runtime_allowed(items, *, allow_stub: bool) -> None:
-    blocked = planned_run_blockers(items, allow_stub=allow_stub)
+def require_executable_planned_calls(workflow, *, allow_stub: bool) -> None:
+    """Apply Python's planned-call policy to the blocks in the executable plan."""
+    planned = [
+        {"id": ".".join((*block.path, call.id)), "definition_id": call.definition_id,
+         "behavior": call.planned_behavior}
+        for block in workflow.blocks for call in block.nodes if call.status == STATUS_PLANNED
+    ]
+    blocked = [call for call in planned if not allow_stub or call["behavior"] != PLANNED_BEHAVIOR_PYTHON_STUB]
     if not blocked:
         return
-    if allow_stub:
-        names = ", ".join(str(item["id"]) for item in blocked)
-        raise PipelineRuntimeError("only planned python_stub nodes/nodeset_types can run with allow_planned_stub: " + names)
-    raise PipelineRuntimeError("planned nodes/nodeset_types cannot run")
-
-
-def planned_run_blockers(items, *, allow_stub):
-    return tuple(item for item in items if not allow_stub or item["behavior"] != PLANNED_BEHAVIOR_PYTHON_STUB)
+    reason = ("only planned python_stub nodes/nodeset_types can run with allow_planned_stub"
+              if allow_stub else "planned nodes/nodeset_types cannot run")
+    names = ", ".join(f"{call['id']} ({call['definition_id']})" for call in blocked)
+    raise PlannedExecutionError(HealthFinding(
+        code="GRAPH.PLANNED.NODE_IN_RUN", severity="error", object_type="pipeline", object_id="pipeline",
+        failure_layer="topology", message=f"{reason}: {names}", suggested_fix_type="implement_node",
+        details={"planned": planned, "allow_planned_stub": allow_stub},
+    ))

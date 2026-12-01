@@ -11,9 +11,11 @@ import shutil
 from vibeflow.core.findings import HealthReport
 from vibeflow.targets.shared.aot import BuildResult, artifact_manifest, staged_build, write_manifest
 from vibeflow.targets.python.runtime.preparation import prepare_python_workflow, bind_python_workflow
+from vibeflow.targets.python.runtime.errors import PlannedExecutionError
 from vibeflow.tooling.application.python.bundle_manifest import PYTHON_AOT
 from vibeflow.tooling.application.python.bundle_snapshot import encode_native_graph
 from vibeflow.tooling.application.python.delegate_contract import delegate_cli_contract_findings
+from vibeflow.tooling.project.workspace_model import WorkspaceConfig
 
 
 @dataclass(frozen=True)
@@ -30,7 +32,7 @@ class PythonBuildError(ValueError):
 
 @dataclass(frozen=True)
 class PythonBuildRequest:
-    workspace: object
+    workspace: str | Path | WorkspaceConfig
     config: str | Path
     out_dir: str | Path
     include: tuple[str, ...] = ()
@@ -47,7 +49,7 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
     from vibeflow.targets.python.project.check_session import python_check_scope
     from vibeflow.core.descriptors.json_values import thaw_json
 
-    workspace = request.workspace if hasattr(request.workspace,'roots') else load_workspace_config(request.workspace)
+    workspace = request.workspace if isinstance(request.workspace, WorkspaceConfig) else load_workspace_config(request.workspace)
     config = Path(request.config).resolve()
     from vibeflow.tooling.project.preparation import ProjectPreparation
     preparation = ProjectPreparation(workspace, root=workspace.root_for_path(config),
@@ -61,15 +63,15 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             raise PythonBuildError(checked)
         options = _workspace_runtime_options(config,workspace=workspace,overrides=request.runtime_options)
         health = _validate_prepared_workspace_graph(checked,env=environment,workspace=workspace,
-            runtime_options=options,rule_phase='run')
+            rule_phase='run')
         if health.status in {'FAIL','ERROR'}:
             raise PythonBuildError(health)
         compilation = checked.compilation
-        prepared = prepare_python_workflow(compilation,
-            registry=environment.registry,global_config=checked.resources.global_config)
-        from vibeflow.targets.python.runtime.helpers import planned_run_blockers
-        if planned_run_blockers(health.info["planned"], allow_stub=options.allow_planned_stub):
-            raise ValueError('GRAPH.PLANNED.NODE_IN_RUN: planned nodes cannot run; implement them or enable allow_planned_stub for python_stub')
+        try:
+            prepared = prepare_python_workflow(compilation, registry=environment.registry,
+                global_config=checked.resources.global_config, allow_planned_stub=options.allow_planned_stub)
+        except PlannedExecutionError as error:
+            raise PythonBuildError(replace(health, status="FAIL", errors=(*health.errors, error.finding))) from error
         native_plan = bind_python_workflow(prepared, source_roots=environment.registry.source_roots,
                                            namespaces=environment.registry.source_namespaces)
         framework = Path(__file__).resolve().parents[3]

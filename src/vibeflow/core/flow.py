@@ -10,6 +10,7 @@ from vibeflow.core.planned import PlannedBehavior, blocking_planned_behavior
 from vibeflow.core.workflows.entries import EntrySpec
 
 if TYPE_CHECKING:
+    from vibeflow.core.config.scope import ConfigScope
     from vibeflow.core.descriptors.node_types import ResolvedNodeTypeDescriptor
 
 STATUS_PLANNED = "planned"
@@ -185,7 +186,7 @@ class NodesetTypeSpec:
     requires: tuple[DataRequirement, ...]
     provides: tuple[DataProvider, ...]
     graph: "GraphConfig"
-    global_config: dict[str, Any] = field(default_factory=dict)
+    global_config: ConfigScope | None = None
     status: str = STATUS_IMPLEMENTED
     planned_behavior: PlannedBehavior = field(default_factory=blocking_planned_behavior)
     root_id: str = ""
@@ -194,6 +195,8 @@ class NodesetTypeSpec:
     expand: bool = True
 
     def __post_init__(self) -> None:
+        from vibeflow.core.config.scope import normalize_config_scope
+        object.__setattr__(self, "global_config", normalize_config_scope(self.global_config))
         if not isinstance(self.expand, bool):
             raise ValueError("nodeset expand must be a boolean")
         if self.graph.entries or self.graph.default_entry or self.graph.selected_entry:
@@ -238,3 +241,19 @@ class GraphConfigError(ValueError):
 
     def __str__(self) -> str:
         return f"Graph config error: {self.detail}"
+
+
+class GraphConfigErrors(GraphConfigError):
+    """Independent declaration errors found while parsing one graph."""
+
+    def __init__(self, errors):
+        self.errors = tuple(errors)
+        first = self.errors[0]
+        super().__init__(first.detail, first.rule_id, source_path=first.source_path, field=first.field)
+
+    @classmethod
+    def raise_if_any(cls, errors):
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise cls(errors)

@@ -146,7 +146,7 @@ def build_execution_plan(
     session = current_python_check(registry)
     compilations = session.core_compilations if session is not None else CoreCompilations()
     compilation = session.checked_compilation(graph) if session is not None else None
-    if compilation is None:
+    if compilation is None or (graph.entries and compilation.compiled_graph.execution_entry is None):
         from vibeflow.core.workflows.entries import choose_entry
         from vibeflow.targets.python.project.compiler import GraphCompiler
         compilation = GraphCompiler().compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry,
@@ -156,7 +156,7 @@ def build_execution_plan(
         collect_workflow_source_context(registry, compilation.workflow.graph)
     prepared = prepare_python_workflow(compilation, registry=registry,
         global_config=global_config, node_config_overrides=node_config_overrides,
-        entry=entry, for_execution=True, allow_planned_stub=normalize_options(runtime_options).allow_planned_stub,
+        for_execution=True, allow_planned_stub=normalize_options(runtime_options).allow_planned_stub,
         core_compilations=compilations)
     plan = bind_python_workflow(prepared, source_roots=getattr(registry, "source_roots", ()),
                                 namespaces=registry.source_namespaces)

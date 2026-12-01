@@ -164,8 +164,6 @@ class RuntimeNodeMixin:
                     attach_error(primary, cleanup)
 
     def _execute_planned_stub_outputs(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
-        if not self.runtime_options.allow_planned_stub:
-            raise PipelineRuntimeError(f"planned python_stub node '{frame.id}' requires allow_planned_stub")
         if frame.is_nodeset:
             self._assert_planned_stub_nodeset_contract(frame)
         try:

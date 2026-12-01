@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from vibeflow.core.flow import EdgeSpec, GraphConfigError
+from vibeflow.core.flow import EdgeSpec, GraphConfigError, GraphConfigErrors
 
 
 def edge_shape_issues(value, prefix):
-    """Share the authoring contract between the diagnostic and parsing entry points."""
+    """Describe malformed edge declarations."""
     def issue(code, field, message):
         path = f"{prefix}.{field}" if field else prefix
         return code, path, f"{path} {message}"
@@ -43,15 +43,16 @@ def edge_shape_issues(value, prefix):
         yield issue("CONFIG.SCHEMA.EDGE_FIELD", field, "is not an edge field")
 
 
-def parse_edge(item, *, index: int) -> EdgeSpec:
-    prefix = f"pipeline.edges[{index}]"
-    for code, _, message in edge_shape_issues(item, prefix):
-        raise GraphConfigError(message, code)
+def parse_edge(item, *, field: str) -> EdgeSpec:
+    GraphConfigErrors.raise_if_any([
+        GraphConfigError(message, code, field=path) for code, path, message in edge_shape_issues(item, field)
+    ])
     try:
         return EdgeSpec(item["from"].strip(), item["to"].strip(), when=item.get("when", ""),
             schedule=item["schedule"], transfer=item["transfer"])
     except ValueError as error:
-        raise GraphConfigError(f"{prefix}.when {error}", "CONFIG.SCHEMA.EDGE_WHEN") from error
+        path = f"{field}.when"
+        raise GraphConfigError(f"{path} {error}", "CONFIG.SCHEMA.EDGE_WHEN", field=path) from error
 
 
-__all__ = ["edge_shape_issues", "parse_edge"]
+__all__ = ["parse_edge"]

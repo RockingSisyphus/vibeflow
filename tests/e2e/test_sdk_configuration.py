@@ -237,3 +237,60 @@ def test_invalid_pipeline_output_reports_the_same_config_field(tmp_path, target)
         and item["source_location"] == {"path": str(config), "field": "pipeline.outputs[0].cardinality"}
         for item in errors
     ), result.stdout
+
+
+@pytest.mark.parametrize("target", ["python", "javascript"])
+@pytest.mark.parametrize("mode", [[], {}, "background"])
+def test_invalid_entry_mode_reports_its_config_field(tmp_path, target, mode):
+    app = tmp_path / "app"
+    workspace_path = register(app, target)
+    config = write(app / "workflow.jsonc", {"rulesets": [], "pipeline": {
+        "entry_mode": mode,
+        "nodes": [{"id": "future", "status": "planned", "node_type": "vibeflow.type.process",
+                   "display_name": "Future", "description": "Plan the calculation", "requires": [], "provides": []}],
+    }})
+    result = cli(tmp_path, "validate", "--workspace", workspace_path, "--config", config, "--json", success=False)
+    assert result.returncode == 1 and any(
+        item["code"] == "CONFIG.SCHEMA.ENTRY_MODE"
+        and item["source_location"] == {"path": str(config), "field": "pipeline.entry_mode"}
+        for item in findings(result)
+    ), result.stdout
+
+
+def test_validate_reports_independent_graph_field_errors_together(tmp_path):
+    project = tmp_path / "project"
+    write_project(project, "integer", 1)
+    config = project / "workflow.jsonc"
+    workflow = json.loads(config.read_text(encoding="utf-8"))
+    del workflow["pipeline"]["nodes"][1]["display_name"]
+    workflow["pipeline"]["edges"][0]["schedule"] = "yes"
+    workflow["pipeline"]["entry_mode"] = "background"
+    workflow["pipeline"]["inputs"] = "invalid"
+    workflow["global_config"] = {"values": {}}
+    write(config, workflow)
+    result = cli(tmp_path, "validate", "--workspace", tmp_path / "vibeflow_config.jsonc",
+                 "--config", config, "--json", success=False)
+    assert result.returncode == 1
+    assert {item["source_location"].get("field", item["object_id"])
+            for item in findings(result) if item["severity"] == "error"} == {
+        "pipeline.nodes[1].display_name", "pipeline.edges[0].schedule", "pipeline.entry_mode",
+        "pipeline.inputs", "global_config",
+    }
+
+
+def test_validate_reports_invalid_imported_nodeset_and_root_fields_together(tmp_path):
+    source = example(tmp_path / "source", "python/minimal")
+    configs = source / "project/configs"
+    workflow = configs / "config_with_imports.jsonc"
+    nodeset = configs / "nodeset_types/add_one.jsonc"
+    data = json.loads(workflow.read_text(encoding="utf-8"))
+    child = json.loads(nodeset.read_text(encoding="utf-8"))
+    data["pipeline"]["entry_mode"] = "background"
+    child["pipeline"]["max_steps"] = 0
+    write(workflow, data)
+    write(nodeset, child)
+    result = cli(source, "validate", "--workspace", source / "vibeflow_config.jsonc",
+                 "--config", workflow, "--json", success=False)
+    errors = {item["code"]: item["source_location"] for item in findings(result)}
+    assert errors["CONFIG.SCHEMA.ENTRY_MODE"] == {"path": str(workflow), "field": "pipeline.entry_mode"}
+    assert errors["CONFIG.SCHEMA.MAX_STEPS"] == {"path": str(nodeset), "field": "nodeset_types[0].pipeline.max_steps"}

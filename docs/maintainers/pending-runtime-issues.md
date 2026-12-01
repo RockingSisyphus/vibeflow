@@ -18,12 +18,6 @@
 
 后续验收应验证协作入口能及时传递停止信号并等真实清理结束，再确认终态。同时保留直接 `invoke_sync` 的调用线程语义。 [标准 HTTP 宿主](../../src/vibeflow/tooling/application/python/coordination.py) · [同进程协调](../../src/vibeflow/coordination/engine.py)
 
-## `pipeline.entry_mode` 为列表或对象时返回内部错误
-
-在正常 workflow 中把 `pipeline.entry_mode` 分别设为 `[]`、`{}`，然后运行 `vibeflow validate --json`。两种 Target 都以退出码 1 结束。Python 返回 `WORKSPACE.LOAD`，JavaScript 返回 `VF_AUDIT_FAILED`，消息为 `unhashable type`。同一配置使用无效字符串时，两个 Target 都返回 `CONFIG.SCHEMA.ENTRY_MODE`。
-
-后续验收应覆盖列表、对象及无效字符串，确认每种输入都收到指向 `pipeline.entry_mode` 的配置诊断。 [配置校验](../../src/vibeflow/tooling/project/config_schema.py)
-
 ## Python 命名入口被另一入口的调用级 Node Rule 拒绝
 
 `good` 和 `bad` 两个命名入口各自调用同一个已实现 Node，然后汇到同一个结束节点。仅在 `bad` 的调用 `blocked_call` 上选择一套局部 Ruleset。该 Ruleset 的 `run` 阶段执行一条 `scope="call"` 的插件 Rule，返回 `AUDIT.UNSELECTED` 错误，用于标识执行了这一处检查。
@@ -31,11 +25,3 @@
 运行 `vibeflow run --entry good` 和 `vibeflow run --entry bad` 均以 1 退出。前者的 `health_report.json` 选中了 `good`，错误仍指向 `blocked_call`。仅清空该调用的 `rulesets` 后，两入口均以 0 退出。当前工作树和 1.5.6 均复现。
 
 验收应确认 `good` 可运行，`bad` 仍收到该调用的诊断，构建对完整执行范围执行这条 Rule。覆盖同一个 Node 在两个入口采用不同局部规则的情况。 [源码事实准备](../../src/vibeflow/tooling/application/python/workspace_service.py#L125) · [规则验证次序](../../src/vibeflow/targets/python/quality/workflow/validation.py#L41)
-
-## Python Nodeset stub 被它替代的 body 中的 planned 节点阻塞
-
-配置 `development` 和 `plain` 两个命名入口。`development` 中的 `temporary_group` 是一个 `planned` Nodeset 调用，指定可运行的 `python_stub`，调用契约与 `audit.reusable` 一致。`audit.reusable` 的原 body 中有一个未实现的 `blocking` 节点 `unfinished`。`plain` 直接到结束节点。
-
-`vibeflow run --entry development --allow-planned-stub` 以 1 退出，报告 `GRAPH.PLANNED.NODE_IN_RUN` 并列出 `nodeset.audit.reusable.unfinished`，stub 无运行轨迹。`plain` 以 0 退出。只将 `unfinished` 换为已实现节点，`development` 即以 0 退出，轨迹包含 `planned_stub`。将 `audit.reusable` 本身声明为无 body 的 `blocking` 草稿时，调用处已有 stub，`development` 仍被拒绝。当前工作树和 1.5.6 均复现。
-
-验收应核对 stub 调用按自身的有效行为决定是否可运行，实际进入原 body 时才检查其中的运行阻塞，完整审查继续展示 planned 定义和草稿内容。 [planned 清单](../../src/vibeflow/targets/python/runtime/helpers.py#L14) · [运行前拒绝逻辑](../../src/vibeflow/tooling/application/python/preflight.py#L24)

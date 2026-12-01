@@ -192,13 +192,13 @@ def _expand_nodeset_imports(
     cache: dict[Path, ConfigDocument],
     workspace: object | None,
 ) -> tuple[Mapping[str, Any], tuple[Mapping[str, Any], ...]]:
-    imports = data.get("nodeset_imports")
     if "nodeset_types" in data:
         raise _nodeset_import_error("CONFIG.NODESETS.INLINE_REMOVED", "inline nodeset_types are removed; import one nodeset JSONC file per type_key with nodeset_imports", path)
-    if imports is None:
+    if "nodeset_imports" not in data:
         if _is_nodeset_definition(data):
             return {str(key): deepcopy(value) for key, value in data.items()}, ()
         return data, ()
+    imports = data["nodeset_imports"]
     if not isinstance(imports, list):
         raise _nodeset_import_error("CONFIG.NODESET_IMPORTS.SHAPE", "nodeset_imports must be a list", path)
 
@@ -227,7 +227,6 @@ def _expand_nodeset_imports(
     _validate_unique_nodeset_type_keys(expanded_nodesets, path)
     expanded = {str(key): deepcopy(value) for key, value in data.items() if key != "nodeset_imports"}
     expanded["nodeset_types"] = expanded_nodesets
-    expanded["__vibeflow_expanded_nodesets__"] = True
     return expanded, tuple(import_records)
 
 
@@ -352,7 +351,7 @@ def _nodeset_definitions_from_document(data: Mapping[str, Any], path: Path) -> l
     if isinstance(nested, list):
         definitions.extend(deepcopy(nested))
     if _is_nodeset_definition(data):
-        definitions.append({str(key): deepcopy(value) for key, value in data.items() if key not in {"nodeset_types", "__vibeflow_expanded_nodesets__"}})
+        definitions.append({str(key): deepcopy(value) for key, value in data.items() if key != "nodeset_types"})
     if not definitions:
         raise _nodeset_import_error("CONFIG.NODESET_IMPORT.EMPTY", f"nodeset import must point to a nodeset definition file: {path}", path)
     return definitions

@@ -59,7 +59,7 @@ def graph_call_subjects(graph, *, global_config=None, node_config_overrides=None
                 continue
             if not include_planned and (child.status == STATUS_PLANNED or effective_planned_behavior(node, child).kind == "python_stub"):
                 continue
-            child_config = merge_config_scopes(normalize_config_scope(child.global_config),
+            child_config = merge_config_scopes(child.global_config,
                 child_invocation_scope(node, config, local.get(node.id, {})))
             walk(child.graph, definitions, (*prefix, node.id), (*active, key), child_config,
                  node.node_config_overrides, children.get(node.id, {}), call=node, definition=child,

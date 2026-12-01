@@ -1,5 +1,4 @@
 from __future__ import annotations
-from vibeflow.tooling.project.diagnostics import workspace_or_report
 
 from pathlib import Path
 import json
@@ -75,13 +74,10 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
 
 def _workspace_graph_or_report(args):
     from vibeflow.core.findings import HealthReport
+    from vibeflow.tooling.application.python.cli.config import config_workspace
     from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
 
-    if getattr(args, "workspace", None):
-        workspace = workspace_or_report(Path(args.workspace))
-    else:
-        from vibeflow.tooling.project.workspace_loader import load_project_workspace
-        workspace = workspace_or_report(Path(args.config), registered_source=True)
+    workspace = config_workspace(args)
     if isinstance(workspace, HealthReport):
         return workspace
     graph, compiled, registry, resources, error, _, prepared = load_workspace_graph_for_export(

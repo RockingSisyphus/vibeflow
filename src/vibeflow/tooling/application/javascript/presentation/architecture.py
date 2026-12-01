@@ -45,7 +45,7 @@ def build_architecture_facts(
         target="javascript", descriptor=catalogs.nodes.get, compile_graph=compile_graph,
         node_definitions=definitions, node_types=catalogs.node_types.to_dict(),
         workspace_path=workspace_path, health_classes=health_classes,
-        global_config=global_config or {},
+        global_config=global_config,
         operations=operations or {}))
     if rule_report is not None:
         payload["rule_checks"] = {"findings": [finding.common_dict() for finding in findings]}

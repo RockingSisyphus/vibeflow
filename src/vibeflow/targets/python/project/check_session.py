@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 class CheckedPythonScope:
     compilation: CoreCompilation
     config: GraphConfigBindings
-    planned: tuple[dict[str, object], ...]
     flow_sources: Mapping[SourceLocator, CheckedFlowSource]
 
 

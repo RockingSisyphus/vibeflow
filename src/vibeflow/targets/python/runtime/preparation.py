@@ -30,7 +30,7 @@ class PreparedPythonWorkflow:
 
 
 def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_config=None, node_config_overrides=None,
-                            entry=None, for_execution=False, allow_planned_stub=False,
+                            for_execution=False, allow_planned_stub=False,
                             core_compilations: CoreCompilations | None = None):
     from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
     from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources
@@ -39,9 +39,9 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
         overrides = normalize_node_config_overrides(node_config_overrides or {})
     except ValueError as error:
         raise PipelineRuntimeError(str(error)) from error
-    from vibeflow.core.workflows.entries import choose_entry, project_execution_entry
+    from vibeflow.core.workflows.entries import project_execution_entry
     full_graph = compilation.workflow.graph
-    selection = choose_entry(full_graph.entries, full_graph.default_entry, entry) if for_execution else None
+    selection = compilation.compiled_graph.execution_entry if for_execution else None
     session = current_python_check(registry)
     if core_compilations is None:
         core_compilations = session.core_compilations if session is not None else CoreCompilations()
@@ -108,10 +108,8 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
             compiled_by_path=compilations, call_configs=config.calls, call_execution_facts=call_facts)
     except ValueError as exc:
         raise PipelineRuntimeError(str(exc)) from exc
-    if for_execution:
-        from vibeflow.targets.python.runtime.helpers import assert_planned_runtime_allowed, planned_items
-        planned = checked.planned if checked is not None else planned_items(graph)
-        assert_planned_runtime_allowed(planned, allow_stub=allow_planned_stub)
+    from vibeflow.targets.python.runtime.helpers import require_executable_planned_calls
+    require_executable_planned_calls(workflow, allow_stub=allow_planned_stub)
     module_origins = {source.locator.ref: source.environment_path for source in flow_sources.values()
                       if source.environment_path is not None}
     return PreparedPythonWorkflow(workflow, graph, globals_by_block, module_origins)

@@ -16,7 +16,6 @@ class PreparedWorkspaceGraph:
     plugin_registry: object
     effective_policy: object
     warnings: tuple
-    execution_entry: str | None = None
     health: HealthReport | None = None
     presentation: object | None = field(default=None, init=False, repr=False)
 

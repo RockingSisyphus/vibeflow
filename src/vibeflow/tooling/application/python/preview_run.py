@@ -70,8 +70,7 @@ def start_run_preview(prepared, run_dir, health=None):
     if session is None or session["record"] is not None:
         return
     workspace = preview_workspace(session["config"], session["workspace"])
-    from vibeflow.core.workflows.entries import choose_entry
-    entry = choose_entry(prepared.graph.entries, prepared.graph.default_entry, session["entry"])
+    entry = health.info.get("entry") if health is not None else None
     session["error_path"] = Path(run_dir) / "preview.error.txt"
     session["record"] = incidental_preview(python_preview, prepared=prepared, config=session["config"],
         workspace=workspace, preview_root=session["preview_root"], category="run", status="running",

@@ -47,10 +47,6 @@ def _non_empty_path_argument(value: str) -> str:
 
 
 def handle_delegate_cli(args) -> int:
-    from vibeflow.tooling.application.python.cli import (
-        workspace_or_report,
-        _runtime_options_from_args,
-    )
     from vibeflow.tooling.application.python.run_directory import prepare_run_dir as _prepare_run_dir
     from vibeflow.tooling.application.python.execution import (CheckedRunError, CheckedRunResult, _new_run_id, _write_refused_artifacts)
     from vibeflow.tooling.application.python.run_directory import RunDirectoryExistsError
@@ -85,15 +81,14 @@ def handle_delegate_cli(args) -> int:
     try:
         owned_run_dir = getattr(args, "_prepared_run_dir", None) or _prepare_run_dir(run_root, actual_run_id)
         with core_diagnostic_sink(collect):
-            workspace = workspace_or_report(Path(args.workspace))
+            workspace = args._workspace
             if isinstance(workspace, HealthReport):
                 _write_refused_artifacts(owned_run_dir, workspace, include_effective_policy=True)
                 result = CheckedRunResult(actual_run_id, owned_run_dir, workspace)
                 raise CheckedRunError("delegate CLI refused: workspace load failed", result)
 
             initial = {CLI_ARGV_TYPE: list(getattr(args, "delegate_argv", ()))}
-            options = _runtime_options_from_args(args)
-            from vibeflow.tooling.application.python.cli.execution import dispatch_workspace as run_workspace_checked
+            from vibeflow.tooling.application.python.source_run import run_workspace_checked
 
             with source_paths((workspace.root_for_path(Path(args.config).resolve()).path, workspace.root)):
                 result = run_workspace_checked(
@@ -102,23 +97,18 @@ def handle_delegate_cli(args) -> int:
                     initial=initial,
                     run_root=run_root,
                     run_id=actual_run_id,
-                    runtime_options=options,
+                    runtime_options=args._runtime_options,
                     delegate_cli=True,
                     _prepared_run_dir=owned_run_dir,
                     preview_root=getattr(args, "preview_root", None),
-                entry=getattr(args, "entry", None),
+                    entry=getattr(args, "entry", None),
+                    _dispatch_async=True,
                 )
     except RunDirectoryExistsError:
         _minimal_stderr("run directory already exists")
         return 1
     except CheckedRunError as exc:
-        messages.extend(
-            (
-                f"ERROR CLI.DELEGATE.FAIL stage=health status={exc.result.health.status} reason={_single_line(exc)}",
-                _artifact_line(exc.result.run_dir),
-                "INFO CLI.DELEGATE.END status=ERROR exit_code=1",
-            )
-        )
+        messages.extend(_checked_failure_lines(exc))
         return _finish_with_log(exc.result.run_dir, messages, 1)
     except SystemExit:
         if owned_run_dir is None:
@@ -162,6 +152,14 @@ def handle_delegate_cli(args) -> int:
         )
     )
     return _finish_with_log(result.run_dir, messages, exit_code)
+
+
+def _checked_failure_lines(error) -> list[str]:
+    return [
+        f"ERROR CLI.DELEGATE.FAIL stage=health status={error.result.health.status} reason={_single_line(error)}",
+        _artifact_line(error.result.run_dir),
+        "INFO CLI.DELEGATE.END status=ERROR exit_code=1",
+    ]
 
 
 def _artifact_line(run_dir: Path) -> str:

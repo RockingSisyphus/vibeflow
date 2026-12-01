@@ -23,6 +23,7 @@ def error_report(
     *,
     source_location: dict[str, object] | None = None,
     effective_policy: Mapping[str, object] | None = None,
+    details: Mapping[str, object] | None = None,
 ) -> HealthReport:
     return HealthReport(
         status="ERROR",
@@ -36,9 +37,18 @@ def error_report(
                 failure_layer=failure_layer,
                 message=message,
                 suggested_fix_type="fix_config",
+                details=dict(details or {}),
             ),
         ),
         effective_policy=dict(effective_policy or {}),
+    )
+
+
+def workflow_entry_error_report(error, *, effective_policy):
+    return error_report(
+        error.code, str(error), "workflow_entry", error.requested or "--entry", "execution",
+        effective_policy=effective_policy,
+        details={"requested_entry": error.requested, "available_entries": list(error.available)},
     )
 
 

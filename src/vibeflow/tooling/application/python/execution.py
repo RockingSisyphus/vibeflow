@@ -39,6 +39,12 @@ class CheckedRunError(RuntimeError):
         return self.message
 
 
+def _checked_run_refusal(run_id, run_dir, health):
+    _write_refused_artifacts(run_dir, health, include_effective_policy=True)
+    reason = health.errors[0].message if health.errors else f"health status {health.status}"
+    return CheckedRunError(f"run refused: {reason}", CheckedRunResult(run_id, run_dir, health))
+
+
 def _checked_run_error_payload(error):
     from vibeflow.tooling.application.result_scope import add_result_scope
     result = error.result

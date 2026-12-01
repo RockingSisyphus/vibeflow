@@ -21,9 +21,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 @check_scope
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, workspace=None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+    args._workspace = workspace
     from vibeflow.tooling.application.project_quality import handle_quality_check
     handlers = {
         "build": handle_build,
@@ -130,7 +131,7 @@ def handle_build(args: argparse.Namespace) -> int:
     try:
         result = build_project_aot(
             ProjectBuildRequest(
-                workspace=Path(args.workspace),
+                workspace=args._workspace or Path(args.workspace),
                 config=Path(args.config),
                 out_dir=Path(args.out_dir),
                 target=args.target,
@@ -258,7 +259,7 @@ def handle_review(args: argparse.Namespace) -> int:
     try:
         from vibeflow.tooling.project.workspace_loader import load_workspace_config
 
-        workspace = load_workspace_config(Path(args.workspace).resolve())
+        workspace = args._workspace or load_workspace_config(args.workspace)
         from vibeflow.tooling.project.preparation import ProjectPreparation
         root = workspace.root_for_path(config_path)
         if root is None:
@@ -288,8 +289,7 @@ def handle_review(args: argparse.Namespace) -> int:
             )
         architecture_path = spec.document_path.resolve()
         payload["architecture"] = str(architecture_path)
-        args.workspace_config = workspace
-        args.preparation = ProjectPreparation(workspace, root=root, workflow=config_path, node_command=args.node_command)
+        preparation = ProjectPreparation(workspace, root=root, workflow=config_path, node_command=args.node_command)
     except Exception as exc:
         return _finish_review_failure(
             payload,
@@ -298,7 +298,7 @@ def handle_review(args: argparse.Namespace) -> int:
             exc,
         )
 
-    result, error = _audit(args)
+    result, error = _audit(args, workspace=workspace, preparation=preparation)
     if error is not None:
         return _finish_review_failure(
             payload,
@@ -320,7 +320,7 @@ def handle_review(args: argparse.Namespace) -> int:
             exc,
         )
     from vibeflow.tooling.application.presentation_targets import publish_review_index
-    payload.update(publish_review_index(args.preparation))
+    payload.update(publish_review_index(preparation))
 
     validation = _audit_success_payload(result)
     payload["validation"] = validation
@@ -361,7 +361,7 @@ def _diagnostic_text(finding: Mapping[str, object]) -> str:
     return f"  {identity}: {position}{owner_text} {finding.get('message', '')}"
 
 
-def _audit(args: argparse.Namespace):
+def _audit(args: argparse.Namespace, *, workspace=None, preparation=None):
     from vibeflow.tooling.application.javascript.audit import (
         JavascriptAuditRequest,
         audit_javascript_project,
@@ -371,16 +371,12 @@ def _audit(args: argparse.Namespace):
         return (
             audit_javascript_project(
                 JavascriptAuditRequest(
-                    workspace=(
-                        args.workspace_config
-                        if getattr(args, "workspace_config", None) is not None
-                        else Path(args.workspace)
-                    ),
+                    workspace=workspace or args._workspace or Path(args.workspace),
                     config=Path(args.config),
                     node_command=str(args.node_command),
                     quality_policy=getattr(args, "quality_policy", None),
                     catalogs=getattr(args, "catalogs", None),
-                    preparation=getattr(args, "preparation", None), governance=getattr(args, "governance", None),
+                    preparation=preparation, governance=getattr(args, "governance", None),
                 )
             ),
             None,

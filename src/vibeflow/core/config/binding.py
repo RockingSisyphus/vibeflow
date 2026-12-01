@@ -5,7 +5,7 @@ from collections.abc import Mapping
 
 from vibeflow.core.config.concurrency import MAX_CONCURRENCY, business_config, dispatch_limit
 from vibeflow.core.config.node import NodeConfigError, NodeConfigSpec, merge_node_config
-from vibeflow.core.config.scope import GLOBAL_CONFIG_PARAMETER, normalize_config_scope, scoped_node_params
+from vibeflow.core.config.scope import GLOBAL_CONFIG_PARAMETER, scoped_node_params
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.graph_calls import GraphCallSubject, call_config_finding, graph_call_subjects
@@ -45,7 +45,7 @@ def declared_config(descriptor):
 
 def resolve_call_config(node, subject, schema):
     """Apply the checked precedence for a single call in its invocation scope."""
-    scope = normalize_config_scope(subject.global_config)
+    scope = subject.global_config
     local = node.params
     override = subject.overrides.get(node.id, {})
     limit = dispatch_limit({**local, **override})
