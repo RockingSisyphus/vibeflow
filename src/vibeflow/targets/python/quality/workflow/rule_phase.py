@@ -64,7 +64,7 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
                         if item.call_path and not (item.declaration_only or item.planned) else None)).compiled_graph
             except GraphCompileError as exc:
                 compiled_cache[key] = None
-                _append_findings(state, (HealthFinding(rule_id=exc.rule_id, severity="error",
+                _append_findings(state, (HealthFinding(code=exc.rule_id, severity="error",
                     object_type="nodeset", object_id=item.owner, failure_layer="topology",
                     message=str(exc), details=dict(exc.details or {})),))
         return compiled_cache[key]
@@ -89,7 +89,7 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
         try:
             current_compiled = compiled_for(invocation)
         except GraphCompileError as exc:
-            _append_findings(state, (HealthFinding(rule_id=exc.rule_id, severity="error", object_type="nodeset", object_id=owner,
+            _append_findings(state, (HealthFinding(code=exc.rule_id, severity="error", object_type="nodeset", object_id=owner,
                 failure_layer="topology", message=str(exc), details=dict(exc.details or {})),))
             continue
         try:
@@ -138,7 +138,7 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
                 **item.details, "rule_contexts":[association]}) for item in result.findings))
             for invocation_id, value in result.results.items():
                 if value.state != "completed" and not any(item.severity == "error" for item in value.findings):
-                    _append_findings(state, (HealthFinding(rule_id="RULE.EXECUTION.UNAVAILABLE", severity="error", object_type="workflow", object_id=owner,
+                    _append_findings(state, (HealthFinding(code="RULE.EXECUTION.UNAVAILABLE", severity="error", object_type="workflow", object_id=owner,
                         message=f"rule '{invocation_id}' did not complete ({value.state})", failure_layer="rule",
                         definition_id=next(item.rule.id for item in plan.invocations if item.id == invocation_id),
                         details={"state": value.state, **association}),))

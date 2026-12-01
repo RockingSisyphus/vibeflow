@@ -13,6 +13,8 @@ flowchart LR
 
 普通节点可分发工作，也可使用 `join_policy: all` 等待所有直接前驱本轮完成。多值输入使用 `cardinality: all`，保留完整 envelope；结果按图中节点声明顺序交付，不按实际完成先后排序。收集节点完成后可以直接分发下一轮工作。
 
+同一前驱到汇合点有多条调度边时，任意一条触发就算该前驱到齐。如果两个必等的前驱只会在互斥条件下到达，Workflow 规则报告 `GRAPH.JOIN.ALL_BRANCHES_MUTUALLY_EXCLUSIVE`，并列出冲突的边。例如，轻量订单直接到达汇合点，重型订单经人工审核再到达时，汇合点应使用 `any_active`。如果运行实际耗尽了可执行的调用却没有到达当前图的结束节点，执行器报告 `VF_END_NOT_REACHED`。
+
 标准 Workflow 规则用警告 `GRAPH.JOIN.FORK_CONFLICT` 提示同一节点在多前驱 all 汇合后再次分发多路。分支无法到达结束节点仍是 `GRAPH.FLOW.CANNOT_REACH_END` 错误。
 
 这里的连接均设置 `schedule: true`。仅传数据的边使用 `schedule: false, transfer: true`。每个工作节点须有调度路径经过收集节点到达结束节点。

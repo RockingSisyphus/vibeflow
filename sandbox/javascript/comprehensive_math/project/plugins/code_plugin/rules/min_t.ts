@@ -8,8 +8,8 @@ export function check(context: any, inputs: unknown, params: {minimum: number}) 
   const evidence = {actual: (symbol.text.match(/t/g) ?? []).length,
     minimum: params.minimum, path: symbol.path, line: symbol.line, column: symbol.column};
   const findings = evidence.actual < evidence.minimum ? [{
-    code: "MATH.MIN_T", severity: "warning", subject_type: "node",
-    subject_id: context.subject.descriptor.id,
+    code: "MATH.MIN_T", severity: "warning", object_type: "node",
+    object_id: context.subject.descriptor.id,
     source_location: {path: evidence.path, line: evidence.line, column: evidence.column},
     message: `Node source has ${evidence.actual} lowercase t characters; expected at least ${evidence.minimum}.`,
     details: {...evidence, counting_scope: "declared implementation"},

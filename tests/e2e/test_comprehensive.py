@@ -24,6 +24,7 @@ def composite(tmp_path_factory,request,toolchain):
     validated=cli(source,"validate","--workspace",source / "vibeflow_config.jsonc","--config",config,"--json")
     selected=[item for item in findings(validated) if item["code"] in {"MATH.MIN_T","MATH.T_ADVICE"}]
     assert {item["code"] for item in selected}=={"MATH.MIN_T","MATH.T_ADVICE"}
+    assert all(item["object_type"] == "node" and item["object_id"] == "math.square" for item in selected)
     assert all(item["severity"]=="warning" and item["source_location"]["path"].endswith("square.py" if language=="python" else "square.ts") for item in selected)
     assert all(item["details"]["minimum"]==10 and item["details"]["actual"]==6 for item in selected)
     args=["build","--workspace",source / "vibeflow_config.jsonc","--config",config,"--out-dir",root / "bundle"]

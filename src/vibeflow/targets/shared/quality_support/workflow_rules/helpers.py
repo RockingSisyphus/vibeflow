@@ -20,7 +20,7 @@ def _data_finding(
     if details:
         payload.update(details)
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity=severity,
         object_type="contract_key",
         object_id=key,

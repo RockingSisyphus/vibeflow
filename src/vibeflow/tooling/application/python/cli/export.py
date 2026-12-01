@@ -42,7 +42,7 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
     if bool(getattr(args, "check", False)):
         if not output_value:
             finding = HealthFinding(
-                rule_id="ARCHITECTURE.DOCUMENT.READ",
+                code="ARCHITECTURE.DOCUMENT.READ",
                 severity="error",
                 object_type="architecture_document",
                 object_id="--output",
@@ -56,7 +56,6 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
         finding = check_architecture_document(
             Path(output_value),
             expected_payload=payload,
-            expected_text=text,
             workflow_path=Path(args.config),
             workspace_path=Path(args.workspace) if getattr(args, "workspace", None) else None,
         )

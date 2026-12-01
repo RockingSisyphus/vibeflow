@@ -27,11 +27,11 @@ def _duplicate_group_finding(matches: list[tuple[str, FunctionQuality]]) -> Qual
         for path, function in matches
     ]
     return QualityFinding(
-        "QUALITY.DUPLICATE.AST_FINGERPRINT",
-        "warning",
-        "function_group",
-        ", ".join(targets),
-        "similar function AST fingerprint detected",
+        code="QUALITY.DUPLICATE.AST_FINGERPRINT",
+        severity="warning",
+        object_type="function_group",
+        object_id=", ".join(targets),
+        message="similar function AST fingerprint detected",
         suggested_fix_type="extract_shared_helper",
         details={
             "functions": targets,

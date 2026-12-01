@@ -68,9 +68,9 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
         package=uses.get(("plugin_declaration",plugin_id),{})
         style=use.get("style", package.get("style",{}) if kind == "plugin" else {})
         status=use.get("status","implemented")
-        related=[item for item in diagnostics if item.get("object_id",item.get("subject_id"))==descriptor.id
+        related=[item for item in diagnostics if item.get("object_id")==descriptor.id
                  and item.get("object_type",kind) in {kind}
-                 or not item.get("object_id",item.get("subject_id"))
+                 or not item.get("object_id")
                  and item.get("source_location",{}).get("path") in {row["path"] for row in source_rows}]
         markers=(["planned"] if status=="planned" else [])+(["external"] if getattr(descriptor,"external",False) else [])
         severity={item.get("severity") for item in related}

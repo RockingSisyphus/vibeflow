@@ -5,6 +5,9 @@ from vibeflow.core.rules.models import plain
 from vibeflow.targets.javascript.build.graph_wire import graph_wire
 
 
+_NATIVE_FACTS = {"catalogs", "prefetched_quality", "analysis_cache", "entry_branch_analysis"}
+
+
 def rule_wire_facts(facts: Mapping[str, Any]) -> Mapping[str, Any]:
     """Encode the native shared Nodeset registry as finite declarations and refs."""
     def encode(key, value):
@@ -15,11 +18,11 @@ def rule_wire_facts(facts: Mapping[str, Any]) -> Mapping[str, Any]:
             return {**plain(finite), "graph": graph_wire(value.graph, plain)}
         return plain(value)
     portable = {key: plain(value) for key, value in facts.items()
-                if key not in {"graph", "global_graph", "declaration_graph", "definition", "graphs", "catalogs", "prefetched_quality", "analysis_cache"}}
+                if key not in _NATIVE_FACTS and key not in {"graph", "global_graph", "declaration_graph", "definition", "graphs"}}
     for key in ("graph", "global_graph", "declaration_graph", "definition"):
         if facts.get(key) is not None:
             portable[key] = encode(key, facts[key])
     if "graphs" in facts:
         portable["graphs"] = [{key: encode(key, value)
-            for key, value in item.items()} for item in facts["graphs"]]
+            for key, value in item.items() if key not in _NATIVE_FACTS} for item in facts["graphs"]]
     return portable

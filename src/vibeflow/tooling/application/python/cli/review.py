@@ -9,7 +9,7 @@ from typing import Mapping
 def add_review_parser(subparsers: argparse._SubParsersAction) -> None:
     review = subparsers.add_parser(
         "review",
-        help="refresh registered architecture, validate it, and publish offline preview data",
+        help="validate the workflow, refresh its registered architecture, and publish offline preview data",
     )
     review.add_argument("--workspace", required=True, help="workspace vibeflow_config.jsonc path")
     review.add_argument("--config", required=True, help="registered executable workflow config path")
@@ -42,7 +42,6 @@ class _ReviewRunner:
         self.compiled = None
         self.registry = None
         self.resources = None
-        self.health = None
         self.presentation = None
         self.validation_status = "ERROR"
 
@@ -52,7 +51,6 @@ class _ReviewRunner:
             self._locate_architecture,
             self._preflight,
             self._regenerate_architecture,
-            self._validate,
             self._publish_preview,
         )
         for stage in stages:
@@ -75,10 +73,9 @@ class _ReviewRunner:
             from vibeflow.tooling.project.preparation import ProjectPreparation
             self.preparation = ProjectPreparation(self.workspace)
             self.governance = self.preparation.review()
-            self.result["project_architecture"] = str(self.preparation.publish_architecture())
         except WorkspaceConfigError as exc:
             finding = HealthFinding(
-                rule_id=exc.rule_id,
+                code=exc.rule_id,
                 severity="error",
                 object_type="workspace",
                 object_id=str(self.workspace_path),
@@ -157,14 +154,15 @@ class _ReviewRunner:
             )
             self._fail_finding("preflight", "ERROR", finding)
             return False
-        self.graph, self.compiled, self.registry, self.resources, report, self.health, self.presentation = loaded
+        self.graph, self.compiled, self.registry, self.resources, report, health, self.presentation = loaded
         if report is not None:
             self._fail_report("preflight", report)
             return False
+        self.result["validation"] = health.to_dict()
+        self.validation_status = health.status
         return True
 
     def _regenerate_architecture(self) -> bool:
-        from vibeflow.tooling.architecture.documents import architecture_finding_status, check_architecture_document
         from vibeflow.tooling.application.python.presentation.architecture_document import build_architecture_document, render_architecture_payload
 
         try:
@@ -176,19 +174,9 @@ class _ReviewRunner:
                 prepared=self.presentation,
             )
             text = render_architecture_payload(payload)
-            self.spec.document_path.parent.mkdir(parents=True, exist_ok=True)
             from vibeflow.tooling.file_io import atomic_write
             atomic_write(self.spec.document_path, text)
-            self.preparation.publish_architecture()
-            finding = check_architecture_document(
-                self.spec.document_path,
-                expected_payload=payload,
-                expected_text=text,
-                workflow_path=self.spec.workflow_path,
-                project_config_path=self.root.config_path,
-                workspace_path=self.workspace.path,
-                registration_field=self.spec.registration_field,
-            )
+            self.result["project_architecture"] = str(self.preparation.publish_architecture())
         except Exception as exc:
             finding = _review_finding(
                 "REVIEW.ARCHITECTURE.WRITE",
@@ -198,36 +186,6 @@ class _ReviewRunner:
                 failure_layer="source",
             )
             self._fail_finding("architecture", "ERROR", finding)
-            return False
-        if finding is not None:
-            self._fail_finding("architecture", architecture_finding_status(finding), finding)
-            return False
-        return True
-
-    def _validate(self) -> bool:
-        from vibeflow.tooling.application.python.presentation.architecture_validation import _validate_registered_architecture_document
-
-        try:
-            validation = _validate_registered_architecture_document(
-                self.health,
-                document_path=self.config_path,
-                workspace=self.workspace,
-                prepare_presentation=lambda: self.presentation,
-            )
-        except Exception as exc:
-            finding = _review_finding(
-                "REVIEW.VALIDATION",
-                f"could not complete formal workspace validation: {exc}",
-                object_type="workflow",
-                object_id=str(self.config_path),
-                failure_layer="topology",
-            )
-            self._fail_finding("validation", "ERROR", finding)
-            return False
-        self.result["validation"] = validation.to_dict()
-        self.validation_status = validation.status
-        if validation.status in {"FAIL", "ERROR"}:
-            self._fail_report("validation", validation)
             return False
         return True
 
@@ -280,7 +238,7 @@ def _review_finding(
     from vibeflow.core.findings import HealthFinding
 
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type=object_type,
         object_id=object_id,

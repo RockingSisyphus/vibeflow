@@ -103,8 +103,7 @@ def _prepare_run(config_path, *, workspace, initial, run_root, run_id,
         _write_json(run_dir / "effective_policy.json", prepared.effective_policy.to_dict())
         selected = prepared.execution_entry
         health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace,
-            runtime_options=options, rule_phase="run", entry=selected, delegate_cli=delegate_cli,
-            check_architecture_document=selected is None)
+            runtime_options=options, rule_phase="run", entry=selected, delegate_cli=delegate_cli)
         if health.status in {"FAIL", "ERROR"}:
             _write_refused_artifacts(run_dir, health)
             raise CheckedRunError(f"run refused: health status {health.status}", CheckedRunResult(run_id, run_dir, health))

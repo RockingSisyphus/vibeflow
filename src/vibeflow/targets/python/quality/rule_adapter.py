@@ -88,7 +88,7 @@ def graph_error_finding(registry, error, *, object_type, object_id, fallback_pat
     if source:
         resource = str(error.details.get("resource_id", ""))
         kind = str(error.details.get("resource_kind", "ruleset"))
-        return HealthFinding(rule_id=error.code,severity="error",object_type=object_type,object_id=object_id,
+        return HealthFinding(code=error.code,severity="error",object_type=object_type,object_id=object_id,
             message=error.message,failure_layer="rule",source_location={"path":source,"line":1,"column":1},
             source_path=source,details=dict(error.details),rule_source=f"{kind}:{resource}",
             definition_id=resource if kind == "rule" else "")
@@ -127,7 +127,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
     except RuleGraphError as exc:
         finding = graph_error_finding(registry,exc,object_type="rule",object_id=str(exc.details.get("resource_id","")))
         return PythonRuleReport(findings=(finding,),effect_scopes={node.definition_id:"unavailable" for node in source_context.nodes})
-    syntax = tuple(HealthFinding(rule_id="QUALITY.SYNTAX.PYTHON", severity="error", object_type="file",
+    syntax = tuple(HealthFinding(code="QUALITY.SYNTAX.PYTHON", severity="error", object_type="file",
         object_id=source.path, message=source.parse_error, source_location={"path":source.path,
             "line":source.parse_line, "column":source.parse_column}, failure_layer="implementation")
         for source in source_context.files if source.parse_error)
@@ -182,7 +182,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
                     except Exception as exc:
                         failure = getattr(exc,"findings",())
                         if not failure:
-                            failure = (HealthFinding(rule_id="RULE.IMPLEMENTATION.LOAD",severity="error",object_type="node",
+                            failure = (HealthFinding(code="RULE.IMPLEMENTATION.LOAD",severity="error",object_type="node",
                                 object_id=node.definition_id,message=str(exc),failure_layer="rule",
                                 source_location={"path":registry.source_info(node.definition_id).path,"line":1,"column":1}),)
                         findings.extend(failure)
@@ -191,7 +191,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
                 plan = complete_source_policy_plan(plan, purity_policy, handlers=handlers)
                 implementation_identity = session.implementation_identity(plan,handlers)
                 if plan.graph_scope == "effective_subtree":
-                    findings.append(HealthFinding(rule_id="RULE.GRAPH_SCOPE.NODE", severity="error", object_type="node",
+                    findings.append(HealthFinding(code="RULE.GRAPH_SCOPE.NODE", severity="error", object_type="node",
                         object_id=node.definition_id, message="Node selections cannot use an effective_subtree Ruleset", failure_layer="rule"))
                     unavailable_types.add(node.definition_id)
                     continue
@@ -265,7 +265,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
                         root_id=item.root_id or (source.root_id if source else node.root_id),source_path=item.source_path or location))
                 for invocation_id,item in result.results.items():
                     if item.state != "completed" and not any(finding.severity == "error" for finding in item.findings):
-                        findings.append(HealthFinding(rule_id="RULE.SOURCE.UNAVAILABLE",severity="error",object_type="node",object_id=node.definition_id,
+                        findings.append(HealthFinding(code="RULE.SOURCE.UNAVAILABLE",severity="error",object_type="node",object_id=node.definition_id,
                             message=f"rule '{invocation_id}' did not complete ({item.state})",failure_layer="rule",
                             definition_id=next(value.rule.id for value in plan.invocations if value.id == invocation_id),
                             source_location={"path":node.path,"line":1},source_path=node.path,root_id=node.root_id,
@@ -315,7 +315,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
     if phase == "import" and not any(item.severity == "error" for item in findings):
         for node in source_context.nodes:
             if selected_types is None or node.definition_id in selected_types:
-                related = tuple(item for item in findings if item.details.get("definition_id", item.subject_id) == node.definition_id)
+                related = tuple(item for item in findings if item.details.get("definition_id", item.object_id) == node.definition_id)
                 from vibeflow.targets.python.project.fact_views import catalog_key
                 session.node_import_results[node.definition_id] = ((session.snapshot(source_context), catalog_key(registry)), replace(report, findings=related))
     return report

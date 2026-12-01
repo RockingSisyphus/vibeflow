@@ -1,6 +1,7 @@
 """Native JavaScript analysis bindings contributed by the standard plugin."""
 from typing import Any, Mapping
 from vibeflow.core.rules import RuleContext, RuleRecord, RuleResult
+from vibeflow.targets.shared.rule_support.implementation import IMPLEMENTATION_DIAGNOSTICS
 from vibeflow.targets.shared.rule_support.import_policy import normalized_import_policy
 
 
@@ -46,9 +47,9 @@ def javascript_source_bindings() -> Mapping[str, Any]:
             if isinstance(result, RuleResult):
                 return result
             found, _ = result
-            records = [{"rule_id":item.rule_id,"severity":item.severity,"message":item.message,
+            records = [{"code":item.code,"severity":item.severity,"message":item.message,
                 "suggested_fix_type":item.suggested_fix_type,"details":dict(item.details)} for item in found]
-            return RuleResult({"diagnostics": RuleRecord("vibeflow.implementation_diagnostics.v1", records)}, tuple(found))
+            return RuleResult({"diagnostics": RuleRecord(IMPLEMENTATION_DIAGNOSTICS, records)}, tuple(found))
         return check
     return {"vibeflow.async_lifecycle": asynchronous, "vibeflow.no_side_effects": effects, "vibeflow.node_interface": interface,
             "vibeflow.node_architecture": architecture, "vibeflow.input_writes": input_writes,

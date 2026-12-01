@@ -6,9 +6,9 @@ export const analyze = defineRule({id:"selection.analyze", level:"graph", scope:
   return {records:{coverage:{type_id:"selection.coverage",value}}};
 }});
 export const graphCheck = defineRule({id:"selection.graph_check", level:"graph", scope:"call", inputs:{coverage:"selection.coverage"}, check(context,inputs) {
-  return {findings:[{code:"SELECTION.GRAPH",severity:"warning",subject_id:"selection",message:"Graph responsibility proof",details:inputs.coverage.value}]};
+  return {findings:[{code:"SELECTION.GRAPH",severity:"warning",object_id:"selection",message:"Graph responsibility proof",details:inputs.coverage.value}]};
 }});
 export const localCheck = defineRule({id:"selection.local_check", scope:"call", check(context) {
-  return {findings:[{code:"SELECTION.LOCAL",severity:"warning",subject_id:"selection.node",message:"Local selection proof",details:{
+  return {findings:[{code:"SELECTION.LOCAL",severity:"warning",object_id:"selection.node",message:"Local selection proof",details:{
     phase:context.phase,path:context.subject.call_path,forbidden:["graph","global_graph","node_catalog","catalogs"].filter(key=>key in context.facts)}}]};
 }});

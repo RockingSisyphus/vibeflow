@@ -152,7 +152,7 @@ class StaticWorkflowEmitter:
         if node.execution_lock is not None:
             description["executionLock"] = self.data.share(node.execution_lock.to_dict())
         if node.flow_runtime is not None:
-            description["flowScope"] = Expression(node.flow_runtime.export)
+            description["flowScope"] = Expression(self.binding_expressions[raw["flow_runtime_id"]])
         if node.implementation is not None:
             description["source"] = self.data.share(node.implementation.to_dict())
         if node.completion == "suspend":
@@ -191,4 +191,5 @@ class StaticWorkflowEmitter:
                 seed, readiness.policy, [edges[pair] for pair in readiness.tokens],
                 self.data.share([item.type for item in node.requires if item.cardinality == "exactly_one"]),
             )
-        return ([indices[name] for name in selected.entries], checks if named else list(checks.values()))
+        return ([indices[name] for name in selected.entries], checks if named else list(checks.values()),
+                [indices[name] for name in sorted(selected.exits)])

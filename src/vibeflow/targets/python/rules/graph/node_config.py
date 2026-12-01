@@ -32,6 +32,6 @@ def current_node_configuration_warnings(graph, *, owner, global_config=None, ove
 
 def _warn(findings, node_id, code, message, base, override, allow, details):
     if not allow and (conflicts := config_override_conflicts(base, override)):
-        findings.append(HealthFinding(rule_id=code, severity="warning", object_type="node",
+        findings.append(HealthFinding(code=code, severity="warning", object_type="node",
             object_id=node_id, failure_layer="config", message=message, suggested_fix_type="review_config",
             details={**details, "conflicts": conflicts}))

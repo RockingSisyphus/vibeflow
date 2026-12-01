@@ -15,7 +15,7 @@ import {
   resolvedImportFile,
 } from "./typescript_imports.mjs";
 import {collectQualityFacts, qualitySyntaxDiagnostics} from "./typescript_quality.mjs";
-import {auditCompletionAndPromiseOwnership} from "./typescript_completion.mjs";
+import {auditCompletionAndPromiseOwnership, promiseLikeType} from "./typescript_completion.mjs";
 import {fail} from "./toolchain_errors.mjs";
 import {
   auditHostIo,
@@ -27,16 +27,32 @@ import {
   publicSourceViews,
 } from "./typescript_rules.mjs";
 
-function checkFlowRuntimeExports(ts, checker, program, bindings) {
-  for (const {module, export: name} of bindings) {
+function checkFlowRuntimeExports(ts, checker, program, bindings, asynchronous) {
+  const knownTypes = type => (type.isUnionType() ? type.getTypes() : [type])
+    .filter(item => !(item.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never)));
+  const callSignatures = type => checker.getSignaturesOfType(type, ts.SignatureKind.Call);
+  const returnType = signature => checker.getReturnTypeOfSignature(signature);
+  for (const {module, export: name, scope} of bindings) {
     const source = program.getSourceFile(path.resolve(module));
     let type = source && checker.getTypeAtLocation(source);
     for (const member of name.split(".")) {
       const symbol = type && checker.getPropertyOfType(type, member);
       type = symbol && checker.getTypeOfSymbolAtLocation(symbol, source);
     }
-    if (!type || !checker.getSignaturesOfType(type, ts.SignatureKind.Call).length) {
+    const signatures = type ? callSignatures(type) : [];
+    if (!signatures.length) {
       fail("VF_AOT_FLOW_RUNTIME", `FlowKind runtime '${module}' must export a callable '${name}'`);
+    }
+    if (!scope) continue;
+    const label = `FlowKind scope '${name}' in '${module}'`;
+    for (const signature of signatures) {
+      for (const result of knownTypes(returnType(signature))) {
+        const cleanup = callSignatures(result);
+        if (!cleanup.length) fail("VF_AOT_FLOW_RUNTIME", `${label} must return a cleanup function`);
+        if (!asynchronous && cleanup.some(item => promiseLikeType(ts, checker, returnType(item), source))) {
+          fail("VF_AOT_FLOW_RUNTIME", `${label} requires synchronous cleanup for a sync workflow`);
+        }
+      }
     }
   }
 }
@@ -86,7 +102,7 @@ export async function auditContracts(ts, request, {
     if (qualityOnly) {
       return collectQualityFacts(ts, program, checker, project, sourceFiles, request, session);
     }
-    checkFlowRuntimeExports(ts, checker, program, request.flowRuntimeExports || []);
+    checkFlowRuntimeExports(ts, checker, program, request.flowRuntimeExports || [], request.flowRuntimeAsyncCleanup);
     const policy = normalizeImportPolicy(
       request.importPolicy,
       request.packageRoot,

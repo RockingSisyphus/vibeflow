@@ -49,7 +49,7 @@ def governance_resources(source_rules=()):
 
 
 def _finding(context, code, message, path, **details):
-    return HealthFinding(rule_id=code, severity="error", object_type=context.scope["level"],
+    return HealthFinding(code=code, severity="error", object_type=context.scope["level"],
         object_id=context.subject["id"], message=message, source_location={"path": path},
         failure_layer="rule", details=details)
 

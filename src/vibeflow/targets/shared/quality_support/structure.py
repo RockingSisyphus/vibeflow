@@ -214,7 +214,7 @@ def _prefix_cluster_findings(
         if file_count > thresholds.max_prefix_cluster_files:
             findings.append(
                 QualityFinding(
-                    rule_id="QUALITY.STRUCTURE.PREFIX_CLUSTER_SHOULD_BE_PACKAGE",
+                    code="QUALITY.STRUCTURE.PREFIX_CLUSTER_SHOULD_BE_PACKAGE",
                     severity="warning",
                     object_type="prefix_cluster",
                     object_id=cluster.cluster_name,
@@ -278,7 +278,7 @@ def _internal_module_imported_finding(
     import_sites_by_edge: Mapping[tuple[str, str], Sequence[Mapping[str, object]]],
 ) -> QualityFinding:
     return QualityFinding(
-        rule_id="QUALITY.STRUCTURE.INTERNAL_MODULE_IMPORTED_EXTERNALLY",
+        code="QUALITY.STRUCTURE.INTERNAL_MODULE_IMPORTED_EXTERNALLY",
         severity="warning",
         object_type="dependency_pair",
         object_id=f"{source} -> {target}",
@@ -316,7 +316,7 @@ def _public_entry_bypass_findings(
         ]
         findings.append(
             QualityFinding(
-                rule_id="QUALITY.STRUCTURE.PUBLIC_ENTRY_BYPASSED",
+                code="QUALITY.STRUCTURE.PUBLIC_ENTRY_BYPASSED",
                 severity="warning",
                 object_type="dependency_cluster",
                 object_id=f"{source} -> {cluster_name}",
@@ -403,7 +403,7 @@ def _structure_finding(
     conventions: QualityStructureConventions,
 ) -> QualityFinding:
     return QualityFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="warning",
         object_type="directory",
         object_id=directory.directory,

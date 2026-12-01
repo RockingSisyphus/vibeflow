@@ -48,7 +48,7 @@ def closure_import_policy(policy: Mapping[str, Any], catalogs: Any, sources: lis
 def identity_facts(facts):
     """Finite graph inputs, retaining every observable field and opaque extra."""
     result = dict(facts)
-    for name in ("catalogs","analysis_cache"):
+    for name in ("catalogs", "analysis_cache", "entry_branch_analysis"):
         result.pop(name,None)
     for name in ("graph","global_graph","declaration_graph"):
         if result.get(name) is not None:

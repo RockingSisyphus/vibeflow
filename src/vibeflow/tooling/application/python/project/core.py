@@ -1,7 +1,7 @@
 """Assemble native Python bindings from one workflow's selected plugins."""
 from __future__ import annotations
 
-from dataclasses import replace, fields
+from dataclasses import replace
 from pathlib import Path
 
 from vibeflow.core.findings import Finding, HealthFinding
@@ -45,7 +45,7 @@ def workspace_finding(
     severity: str = "error",
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity=severity,
         object_type=failure_layer,
         object_id=object_id,
@@ -64,9 +64,9 @@ def annotate_findings(findings, *, root: WorkspaceRoot, source_path: Path) -> tu
     for finding in findings:
         if not isinstance(finding, Finding):
             raise TypeError("workspace diagnostics must be Finding values")
-        if not isinstance(finding, HealthFinding):
-            finding = HealthFinding(**{item.name:getattr(finding, item.name) for item in fields(Finding)},
-                failure_layer="governance", rule_source="rule:" + finding.definition_id)
+        finding = HealthFinding.from_finding(
+            finding, failure_layer="governance", rule_source="rule:" + finding.definition_id,
+        )
         out.append(with_health_source(finding, root=root, source_path=source_path))
     return tuple(out)
 

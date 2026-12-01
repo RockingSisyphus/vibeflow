@@ -108,4 +108,4 @@ def check_workflow_rules(project, graph, report, *, compiled_by_path, quality_po
 def raise_on_errors(findings):
     first = next((finding for finding in findings if finding.severity == "error"), None)
     if first is not None:
-        raise ProjectBuildError(first.rule_id, first.message, diagnostics=tuple(item.to_dict() for item in findings))
+        raise ProjectBuildError(first.code, first.message, diagnostics=tuple(item.to_dict() for item in findings))

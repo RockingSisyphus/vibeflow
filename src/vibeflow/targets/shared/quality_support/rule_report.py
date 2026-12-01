@@ -31,7 +31,7 @@ def source_quality_report(facts, policy, executions, checked_rulesets):
             result = execution.results[invocation.id]
             if result.state != "completed":
                 if not any(item.severity == "error" for item in result.findings):
-                    findings.append(HealthFinding(rule_id="RULE.EXECUTION.UNAVAILABLE", severity="error",
+                    findings.append(HealthFinding(code="RULE.EXECUTION.UNAVAILABLE", severity="error",
                         object_type="rule", object_id=invocation.id, definition_id=invocation.rule.id,
                         failure_layer="rule", message=f"selected rule did not complete ({result.state})",
                         details={"state": result.state, "ruleset": execution.plan.ruleset_id}))
@@ -69,7 +69,7 @@ def source_quality_report(facts, policy, executions, checked_rulesets):
                     summaries.append((origin, plain(value)))
             except (TypeError, ValueError) as exc:
                 availability[name] = "unavailable"
-                findings.append(HealthFinding(rule_id="RULE.REPORT.RECORD_INVALID", severity="error",
+                findings.append(HealthFinding(code="RULE.REPORT.RECORD_INVALID", severity="error",
                     object_type="rule", object_id=origin, failure_layer="rule", message=str(exc), details={"record": name}))
     findings = _dedupe_findings(findings)
     incomplete = any(execution.status == "ERROR" for execution in executions) or any(state == "unavailable" for state in availability.values())

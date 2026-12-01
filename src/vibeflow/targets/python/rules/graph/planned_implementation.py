@@ -5,7 +5,7 @@ from vibeflow.targets.python.project.planned_files import validate_python_stub_f
 
 
 def python_stub_findings(request):
-    warning = HealthFinding(rule_id="GRAPH.PLANNED.PYTHON_STUB_DEV_ONLY", severity="warning",
+    warning = HealthFinding(code="GRAPH.PLANNED.PYTHON_STUB_DEV_ONLY", severity="warning",
         object_type=request.object_type, object_id=request.object_id, failure_layer="topology",
         message=f"{request.object_type} '{request.object_id}' uses planned python_stub for development tests only",
         suggested_fix_type="replace_stub_with_implementation", details=behavior_details(request.behavior))

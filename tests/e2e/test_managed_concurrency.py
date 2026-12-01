@@ -59,6 +59,25 @@ def formula(request, tmp_path_factory, toolchain):
     return language, source, config, args, regular, queued, build
 
 
+@pytest.mark.parametrize(("language", "suffix", "mapper"), [
+    ("python", "py", '    def link_outputs(self, outputs, params):\n        return outputs["result"]\n'),
+    ("javascript", "mjs", "  link_outputs(outputs) { return outputs.result; },\n"),
+])
+def test_missing_link_mapper_is_reported_as_an_invalid_node_definition(tmp_path, toolchain, language, suffix, mapper):
+    source = example(tmp_path / "source", language + "/managed_concurrency_math",
+                     toolchain if language == "javascript" else None)
+    definitions = source / f"project/nodes/formula.{suffix}"
+    original = definitions.read_text()
+    assert mapper in original
+    write(definitions, original.replace(mapper, "", 1))
+    result = cli(source, "validate", "--workspace", source / "vibeflow_config.jsonc",
+                 "--config", source / "project/configs/formula.jsonc", "--json", success=False)
+    assert result.returncode == 1
+    assert any(item["code"] == "DESCRIPTOR.INVALID" and "link_outputs" in item["message"]
+               for item in findings(result)), result.stdout
+    assert "RULE.EXECUTION" not in result.stdout
+
+
 def input_for(case):
     x, y, _ = CASES[case]
     return {"problem": {"x": x, "y": y, "scenario": case}}

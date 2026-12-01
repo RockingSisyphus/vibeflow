@@ -349,17 +349,16 @@ def plugin_error(
     *,
     details: Mapping[str, object] | None = None,
 ) -> HealthFinding:
-    fields: dict[str, object] = {
-        "rule_id": rule_id,
-        "severity": "error",
-        "object_type": "plugin",
-        "object_id": object_id,
-        "failure_layer": "plugin",
-        "message": message,
-        "suggested_fix_type": "fix_plugin",
-        "details": dict(details or {}),
-    }
-    return HealthFinding(**fields)
+    return HealthFinding(
+        code=rule_id,
+        severity="error",
+        object_type="plugin",
+        object_id=object_id,
+        failure_layer="plugin",
+        message=message,
+        suggested_fix_type="fix_plugin",
+        details=dict(details or {}),
+    )
 
 
 def _plugin_name(plugin: object) -> str:

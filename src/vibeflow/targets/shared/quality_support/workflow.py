@@ -24,8 +24,8 @@ def validate_workflow_quality(
 ) -> WorkflowHealthReport:
     """Build the workflow report from ordinary, already-normalized facts."""
 
-    normalized = tuple(_as_health_finding(item) for item in request.findings)
-    skipped = tuple(_as_health_finding(item) for item in request.skipped)
+    normalized = tuple(HealthFinding.from_finding(item) for item in request.findings)
+    skipped = tuple(HealthFinding.from_finding(item) for item in request.skipped)
     errors = tuple(item for item in normalized if item.severity == "error")
     warnings = tuple(item for item in normalized if item.severity == "warning")
     if errors:
@@ -39,24 +39,6 @@ def validate_workflow_quality(
         skipped=skipped,
         info=dict(request.info),
         effective_policy=dict(request.effective_policy),
-    )
-
-
-def _as_health_finding(finding: Finding) -> HealthFinding:
-    if isinstance(finding, HealthFinding):
-        return finding
-    return HealthFinding(
-        rule_id=finding.code,
-        severity=finding.severity,
-        object_type=finding.subject_type,
-        object_id=finding.subject_id,
-        source_location=finding.source_location,
-        message=finding.message,
-        suggested_fix_type=finding.suggested_fix,
-        details=finding.details,
-        root_id=finding.root_id,
-        root_path=finding.root_path,
-        source_path=finding.source_path,
     )
 
 

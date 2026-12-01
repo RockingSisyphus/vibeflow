@@ -77,7 +77,9 @@ plugin = Plugin(id="layout", resources=[boundary, boundary_type])
 
 自定义图分析回调用 Python 插件定义。Python 和 JavaScript 项目可选择同一个外部插件，JS/TS NodeType 也可引用它的 FlowKind ID。只需要登记 ID 时，两端可分别用 `flow_kind(id=...)` 和 `defineFlowKind({id: ...})`。可用 `inspect-resources --kind flow_kind` 查看当前 Workflow 选择的声明及来源。
 
-Python 节点执行作用域的导出函数接收 `FlowRuntimeContext` 并返回同步 context manager，包住同步或异步的普通节点调用。在生效的执行锁内进入和退出作用域，可用 `context.emit(..., boundary=True)` 把事件写入边界级追踪，也可按键登记一次性的失败观察。项目文件可用绝对 `SourceLocator("file", ..., "scope")` 定位，构建会把该文件随 Python bundle 一起迁移。使用模块名时，先在源码根目录按模块名查找，再从当前 Python 环境解析模块。安装在工作区内虚拟环境里的模块仍按环境依赖加载，并随 bundle 打包。JavaScript 接受编译结果，要求 Python 节点执行作用域的 FlowKind 会在 JavaScript 的能力检查阶段被拒绝。JavaScript 内置的 Global State 插件使用自己的运行实现，并通过 `execution_lock` 协调同一运行环境中的共享状态。
+Python 节点执行作用域的导出函数接收 `FlowRuntimeContext` 并返回同步 context manager，包住同步或异步的普通节点调用。在生效的执行锁内进入和退出作用域，可用 `context.emit(..., boundary=True)` 把事件写入边界级追踪，也可按键登记一次性的失败观察。项目文件可用绝对 `SourceLocator("file", ..., "scope")` 定位，构建会把该文件随 Python bundle 一起迁移。使用模块名时，先在源码根目录按模块名查找，再从当前 Python 环境解析模块。安装在工作区内虚拟环境里的模块仍按环境依赖加载，并随 bundle 打包。
+
+JavaScript Target 通过同一套 `SourceLocator` 模块绑定加载普通节点执行作用域和复合运行策略。普通作用域可使用 `@vibeflow/plugin` 的 `FlowRuntime` 类型。导出函数接收 `FlowRuntimeContext`，并立即返回一个接收 `failed` 的清理函数。同步工作流要求同步清理，异步工作流会等待清理返回的 Promise。执行锁保持到清理结束。要求 Python 执行作用域的 FlowKind 会在 JavaScript 的能力检查阶段被拒绝。两种 Target 的内置 Global State 插件分别提供自己的运行实现，并通过 `execution_lock` 协调同一运行环境中的共享状态。
 
 执行规划接收实际调用路径和生效的 `lock_key`，包括从上层调用继承的锁。两种 Target 从编译结果接收执行规划诊断，`rulesets: []` 只关闭所选规则。Python 的 `validate` 定位所用运行作用域的源码，定位失败报告 `FLOW.RUNTIME.BINDING`。项目内的模块名和文件引用会解析为可随 bundle 搬移的文件。模块导入和导出函数绑定在执行准备时发生。
 

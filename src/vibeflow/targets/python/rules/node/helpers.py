@@ -26,7 +26,7 @@ def source_info(file, symbol=None):
 
 def finding(context, rule_id, message, *, path="", line=1, column=1, severity="error", details=None, suggested_fix_type=""):
 
-    return HealthFinding(rule_id=rule_id, severity=severity, object_type=str(context.subject.get("kind", "node")), object_id=str(context.subject.get("definition_id", context.subject.get("id", ""))),
+    return HealthFinding(code=rule_id, severity=severity, object_type=str(context.subject.get("kind", "node")), object_id=str(context.subject.get("definition_id", context.subject.get("id", ""))),
                          source_location={"path": path, "line": line, "column": column}, message=message,
                          failure_layer="implementation", rule_source="ruleset.selection", details=details or {}, suggested_fix_type=suggested_fix_type)
 

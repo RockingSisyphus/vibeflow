@@ -38,7 +38,7 @@ def inspect_node_payload(*, node_id, config_path, module_path=None, class_name=N
     except ConfigLoadError as exc:
         return {"health":config_load_error_report(exc, object_type="config", object_id=str(config_path)).to_dict()}, 1
     except (OSError,ImportError,AttributeError,TypeError,ValueError) as exc:
-        report = HealthReport(status="ERROR", errors=(HealthFinding(rule_id="NODE.INSPECT.LOAD_ERROR", severity="error",
+        report = HealthReport(status="ERROR", errors=(HealthFinding(code="NODE.INSPECT.LOAD_ERROR", severity="error",
             object_type="node", object_id=node_id, failure_layer="source", message=str(exc)),))
         return {"health":report.to_dict()},1
 

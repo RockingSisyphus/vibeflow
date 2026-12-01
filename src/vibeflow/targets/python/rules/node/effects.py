@@ -34,7 +34,7 @@ def no_side_effects(context, inputs, params):
                     resolved_calls=context.require("source_context").resolved_function_calls(helper.path))
                 support_scanner.visit(helper._tree)
                 diagnostics.extend(support_scanner.findings)
-        return RuleResult(records={"effect_policy":policy_record},findings=tuple(finding(context,item.rule_id,item.message,
+        return RuleResult(records={"effect_policy":policy_record},findings=tuple(finding(context,item.code,item.message,
             path=str(item.source_location.get("path",source.path)),line=int(item.source_location.get("line",1)),column=int(item.source_location.get("column",1)),
             details=item.details) for item in diagnostics))
     if context.subject.get("kind") == "plugin":

@@ -66,6 +66,10 @@ class BoundaryRuntimeError(PipelineRuntimeError):
     pass
 
 
+class WorkflowEndNotReached(PipelineRuntimeError):
+    code = "VF_END_NOT_REACHED"
+
+
 class DelegateCliExit(BaseException):
     """Internal control flow for an authorized business CLI exit."""
 

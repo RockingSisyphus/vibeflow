@@ -2,7 +2,7 @@
 const {createRequire}=require('node:module');
 const {pathToFileURL}=require('node:url');
 const assert=require('node:assert/strict');
-const [manifest,entry]=process.argv.slice(2);
+const [manifest,entry,currentId,archivedId]=process.argv.slice(2);
 const puppeteer=createRequire(manifest)('puppeteer');
 (async()=>{
  const browser=await puppeteer.launch({headless:true,args:['--no-sandbox'],
@@ -12,6 +12,9 @@ const puppeteer=createRequire(manifest)('puppeteer');
   const page=await browser.newPage();await page.setViewport({width:1500,height:1000});
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(pathToFileURL(entry).href);await page.waitForSelector('[data-call-path="add_one_flow"]');
+  await page.select('#navigation','history');
+  await page.waitForSelector(`[data-record-id="${currentId}"]`);
+  assert.equal(await page.$(`[data-record-id="${archivedId}"]`),null);
   assert.match(await page.$eval('body',e=>e.textContent),/Add One Flow/);
   await page.click('#fit');
   await page.click('[data-call-path="seed"]');

@@ -25,11 +25,8 @@ def check_architecture_document(
     document_path: Path,
     *,
     expected_payload: Mapping[str, object],
-    expected_text: str,
     workflow_path: Path,
-    project_config_path: Path | None = None,
     workspace_path: Path | None = None,
-    registration_field: str = "",
 ) -> HealthFinding | None:
     document_path = document_path.resolve()
     workflow_path = workflow_path.resolve()
@@ -41,8 +38,6 @@ def check_architecture_document(
     details = _finding_details(
         document_path=document_path,
         workflow_path=workflow_path,
-        project_config_path=project_config_path,
-        registration_field=registration_field,
         command=command,
         expected_payload=expected_payload,
     )
@@ -175,7 +170,7 @@ def _workflow_command(workflow_path, workspace_path, command, wrapper_command):
 
 
 def architecture_finding_status(finding: HealthFinding) -> str:
-    return "ERROR" if finding.rule_id in _SOURCE_ERROR_RULES else "FAIL"
+    return "ERROR" if finding.code in _SOURCE_ERROR_RULES else "FAIL"
 
 
 def _finding(
@@ -187,7 +182,7 @@ def _finding(
     source_location: Mapping[str, object] | None = None,
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type="architecture_document",
         object_id=str(document_path),
@@ -203,22 +198,15 @@ def _finding_details(
     *,
     document_path: Path,
     workflow_path: Path,
-    project_config_path: Path | None,
-    registration_field: str,
     command: str,
     expected_payload: Mapping[str, object],
 ) -> dict[str, object]:
-    details: dict[str, object] = {
+    return {
         "document_path": str(document_path),
         "workflow_path": str(workflow_path),
         "regenerate_command": command,
         "source_paths": _source_paths(expected_payload),
     }
-    if project_config_path is not None:
-        details["project_config_path"] = str(project_config_path.resolve())
-    if registration_field:
-        details["registration_field"] = registration_field
-    return details
 
 
 def _source_paths(payload: object) -> list[str]:
@@ -295,15 +283,3 @@ def _portable_cli_path(path: Path, *, base: Path) -> str:
 
 def render_architecture_payload(payload):
     return ARCHITECTURE_DOCUMENT_HEADER + json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-
-
-def parse_architecture_text(text, *, project_target=None):
-    if not text.startswith(ARCHITECTURE_DOCUMENT_HEADER):
-        raise ValueError("generated Architecture document has no VibeFlow header")
-    payload=json.loads(text[len(ARCHITECTURE_DOCUMENT_HEADER):])
-    if not isinstance(payload, Mapping) or project_target is not None and payload.get("project_target") != project_target:
-        raise ValueError("generated Architecture document has an invalid target")
-    return payload
-
-
-

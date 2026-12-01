@@ -37,6 +37,6 @@ def check_termination(context, _inputs, _params):
     path = context.subject.get("call_path") or ()
     if not path or metadata.get("long_lived_endpoint") is not True:
         return RuleResult()
-    return RuleResult(findings=(HealthFinding(rule_id="CONFIG.LOOP.PERMANENT", severity="warning",
+    return RuleResult(findings=(HealthFinding(code="CONFIG.LOOP.PERMANENT", severity="warning",
         object_type="node", object_id=path[-1], message="Loop is declared as a long-lived endpoint",
         failure_layer="config", details={"call_path": list(path)}),))

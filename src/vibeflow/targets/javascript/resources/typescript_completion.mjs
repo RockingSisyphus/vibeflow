@@ -26,56 +26,29 @@ function hasModifier(ts, node, kind) {
 }
 
 function callableReturnType(ts, checker, declaration) {
-  try {
-    const location = declaration.name || declaration;
-    const type = checker.getTypeAtLocation(location);
-    const signatures = checker.getSignaturesOfType(type, ts.SignatureKind.Call);
-    const signature = signatures[0];
-    if (!signature) return { type: null, text: "" };
-    const returnType = typeof checker.getReturnTypeOfSignature === "function"
-      ? checker.getReturnTypeOfSignature(signature)
-      : signature.getReturnType();
-    return { type: returnType, text: checker.typeToString(returnType) };
-  } catch {
-    return {
-      type: null,
-      text: declaration.type?.getText?.() || "",
-    };
-  }
+  const type = checker.getTypeAtLocation(declaration.name || declaration);
+  const [signature] = type ? checker.getSignaturesOfType(type, ts.SignatureKind.Call) : [];
+  return signature ? checker.getReturnTypeOfSignature(signature) : null;
 }
 
-function promiseLikeTypeText(value) {
-  const alternatives = String(value || "")
-    .split("|")
-    .map((item) => item.trim().replace(/^\((.*)\)$/s, "$1").trim());
-  return alternatives.some(
-    (item) => /^(?:Promise|PromiseLike)\s*</.test(item),
-  );
+export function promiseLikeType(ts, checker, type, location) {
+  const then = type && checker.getPropertyOfType(type, "then");
+  if (!then) return false;
+  const thenType = checker.getTypeOfSymbolAtLocation(then, location);
+  return checker.getSignaturesOfType(thenType, ts.SignatureKind.Call).length > 0;
 }
 
-function promiseLikeType(ts, checker, type, fallbackText = "") {
-  if (type) {
-    const members = Array.isArray(type.types) ? type.types : [];
-    if (members.length
-        && members.some((member) => promiseLikeType(ts, checker, member))) {
-      return true;
-    }
-    try {
-      if (typeof checker.getPromisedTypeOfPromise === "function"
-          && checker.getPromisedTypeOfPromise(type)) {
-        return true;
-      }
-    } catch {
-      // Structural thenable detection and the textual fallback remain.
-    }
-    try {
-      if (checker.getPropertyOfType(type, "then")) return true;
-    } catch {
-      // The textual fallback supports TypeScript API variants that do not
-      // expose property lookup for this type.
-    }
+function mayBePromiseLikeType(ts, checker, type, location) {
+  const variants = type?.isUnionType() ? type.getTypes() : [type];
+  return variants.some(variant => promiseLikeType(ts, checker, variant, location));
+}
+
+function isPromiseChain(ts, checker, expression) {
+  if (!ts.isPropertyAccessExpression(expression) || !["then", "catch", "finally"].includes(expression.name.text)) {
+    return false;
   }
-  return promiseLikeTypeText(fallbackText);
+  const receiver = expression.expression;
+  return promiseLikeType(ts, checker, checker.getTypeAtLocation(receiver), receiver);
 }
 
 export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, policy, project) {
@@ -87,20 +60,15 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
   const completion = owner.completion || "immediate";
   const subject = owner.kind === "plugin" ? `plugin '${owner.id}' factory` : `node '${owner.id}'`;
   const declaredAsync = hasModifier(ts, declaration, ts.SyntaxKind.AsyncKeyword);
-  const callableReturn = callableReturnType(ts, checker, declaration);
-  const returnType = callableReturn.text;
-  const returnsPromise = promiseLikeType(
-    ts,
-    checker,
-    callableReturn.type,
-    returnType,
-  );
+  const returnType = callableReturnType(ts, checker, declaration);
+  const returnsPromise = mayBePromiseLikeType(ts, checker, returnType, declaration);
   if (completion === "immediate" && (declaredAsync || returnsPromise)) {
+    const returned = returnType ? checker.typeToString(returnType) : "a Promise";
     findings.push(importFinding(
       sourceFile,
       declaration,
       "VF_COMPLETION_IMMEDIATE_PROMISE",
-      `${subject} declares immediate completion but '${owner.export}' is async or returns ${returnType || "a Promise"}`,
+      `${subject} declares immediate completion but '${owner.export}' is async or returns ${returned}`,
     ));
   }
   if (owner.kind !== "plugin"
@@ -128,13 +96,7 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
             || ts.isArrowFunction(node)
             || ts.isMethodDeclaration(node))) {
         const asyncHook = hasModifier(ts, node, ts.SyntaxKind.AsyncKeyword);
-        const hookReturn = callableReturnType(ts, checker, node);
-        const hookReturnsPromise = promiseLikeType(
-          ts,
-          checker,
-          hookReturn.type,
-          hookReturn.text,
-        );
+        const hookReturnsPromise = mayBePromiseLikeType(ts, checker, callableReturnType(ts, checker, node), node);
         if (completion === "immediate" && (asyncHook || hookReturnsPromise)) {
           findings.push(importFinding(
             sourceFile,
@@ -161,8 +123,7 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
             `runtime plugin '${owner.id}' cannot register long-lived listeners or timers; express the resource lifecycle in explicit workflow nodes`,
           ));
         }
-        const promiseChain = ts.isPropertyAccessExpression(expression)
-          && new Set(["then", "catch", "finally"]).has(expression.name.text);
+        const promiseChain = isPromiseChain(ts, checker, expression);
         if (promiseChain && ts.isExpressionStatement(node.parent)) {
           findings.push(importFinding(
             sourceFile,
@@ -173,18 +134,7 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
         }
       }
       if (ts.isVoidExpression(node)) {
-        let discardedPromise = false;
-        try {
-          const expressionType = checker.getTypeAtLocation(node.expression);
-          discardedPromise = promiseLikeType(
-            ts,
-            checker,
-            expressionType,
-            checker.typeToString(expressionType),
-          );
-        } catch {
-          // Retain syntax-based checks when the checker cannot prove the type.
-        }
+        const discardedPromise = mayBePromiseLikeType(ts, checker, checker.getTypeAtLocation(node.expression), node.expression);
         if (discardedPromise) {
           findings.push(importFinding(
             sourceFile,
@@ -295,19 +245,7 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
       return;
     }
     if (ts.isVoidExpression(node)) {
-      let discardedPromise = false;
-      try {
-        const expressionType = checker.getTypeAtLocation(node.expression);
-        discardedPromise = promiseLikeType(
-          ts,
-          checker,
-          expressionType,
-          checker.typeToString(expressionType),
-        );
-      } catch {
-        // A plain `void value` remains legal when the checker cannot prove
-        // that the operand is Promise-like.
-      }
+      const discardedPromise = mayBePromiseLikeType(ts, checker, checker.getTypeAtLocation(node.expression), node.expression);
       if (discardedPromise) {
         findings.push(importFinding(
           sourceFile,
@@ -329,22 +267,9 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
         findings.push(importFinding(sourceFile, node, "VF_NODE_RESOURCE_UNOWNED",
           `node '${owner.id}' must await its timer or release its handle in finally`));
       }
-      let callReturnsPromise = false;
-      try {
-        const callType = checker.getTypeAtLocation(node);
-        callReturnsPromise = promiseLikeType(
-          ts,
-          checker,
-          callType,
-          checker.typeToString(callType),
-        );
-      } catch {
-        // The syntax checks below remain authoritative when a checker cannot
-        // expose a type for this expression.
-      }
-      const isPromiseChain = ts.isPropertyAccessExpression(node.expression)
-        && new Set(["then", "catch", "finally"]).has(node.expression.name.text);
-      if (isPromiseChain && ts.isExpressionStatement(node.parent)) {
+      const callReturnsPromise = mayBePromiseLikeType(ts, checker, checker.getTypeAtLocation(node), node);
+      const promiseChain = isPromiseChain(ts, checker, node.expression);
+      if (promiseChain && !callReturnsPromise && ts.isExpressionStatement(node.parent)) {
         findings.push(importFinding(
           sourceFile,
           node,
@@ -352,7 +277,7 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
           `node '${owner.id}' cannot start an unowned Promise chain`,
         ));
       }
-      if ((completion === "immediate" && callReturnsPromise)
+      if ((completion === "immediate" && (callReturnsPromise || promiseChain))
           || (callReturnsPromise && ts.isExpressionStatement(node.parent))) {
         findings.push(importFinding(
           sourceFile,
@@ -364,25 +289,13 @@ export function auditCompletionAndPromiseOwnership(ts, sourceFile, checker, poli
             ? `immediate node '${owner.id}' cannot call Promise-returning code`
             : `node '${owner.id}' cannot discard Promise-returning work`,
         ));
-      } else if (completion === "immediate"
-          && ((ts.isIdentifier(node.expression)
-              && node.expression.text === "Promise")
-            || (ts.isPropertyAccessExpression(node.expression)
-              && (node.expression.expression.getText(sourceFile) === "Promise"
-                || new Set(["then", "catch", "finally"]).has(node.expression.name.text))))) {
-        findings.push(importFinding(
-          sourceFile,
-          node,
-          "VF_COMPLETION_IMMEDIATE_PROMISE",
-          `immediate node '${owner.id}' cannot create or chain Promise work`,
-        ));
       }
     }
     if (ts.isNewExpression(node)) auditPromiseResources(node);
     if (completion !== "immediate" && ts.isNewExpression(node)
         && ts.isExpressionStatement(node.parent)) {
       const type = checker.getTypeAtLocation(node);
-      if (promiseLikeType(ts, checker, type, checker.typeToString(type)))
+      if (mayBePromiseLikeType(ts, checker, type, node))
         findings.push(importFinding(sourceFile,node,"VF_PROMISE_UNOWNED",
           `node '${owner.id}' cannot discard constructed Promise work`));
     }

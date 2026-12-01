@@ -10,7 +10,7 @@ def check(context, inputs, params):
     for symbol in sources.symbols:
         if symbol.name != "model_forward" or background.owners(symbol.id):
             continue
-        findings.append(HealthFinding(rule_id="EXAMPLE.MODEL.LOCATION", severity="error",
+        findings.append(HealthFinding(code="EXAMPLE.MODEL.LOCATION", severity="error",
             object_type="file", object_id=symbol.path, failure_layer="implementation",
             message="An unowned module model_forward does not belong to a model_block Node.",
             source_location={"path":symbol.path, "line":symbol.line, "column":1},

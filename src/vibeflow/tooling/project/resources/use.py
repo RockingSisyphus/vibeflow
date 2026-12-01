@@ -28,7 +28,7 @@ def collect_resource_uses(preparation, executions):
         for result in execution.results.values():
             if result.state != "completed":
                 unavailable = True
-                findings.append(HealthFinding(rule_id="RESOURCE.RULE.UNAVAILABLE", severity="error", object_type="rule",
+                findings.append(HealthFinding(code="RESOURCE.RULE.UNAVAILABLE", severity="error", object_type="rule",
                     object_id="resource preparation", message="a selected governance Rule did not complete"))
                 continue
             for record in result.records.values():
@@ -53,7 +53,7 @@ def collect_resource_uses(preparation, executions):
                         values[key] = use
                 except (KeyError, TypeError, ValueError) as error:
                     unavailable = True
-                    findings.append(HealthFinding(rule_id="RESOURCE.RECORD.INVALID", severity="error", object_type="rule",
+                    findings.append(HealthFinding(code="RESOURCE.RECORD.INVALID", severity="error", object_type="rule",
                         object_id=RESOURCE_USE_TYPE, message=str(error)))
     for path, prepared in tuple(preparation.workflows.items()):
         key = workflow_identity(preparation.workspace, path)

@@ -77,6 +77,8 @@ def test_typed_rule_records_and_unavailable_provider(rule_project,mode,code,tota
         matches=[item for item in findings(result) if item["code"].startswith(error)]
         assert matches,result.stdout
         assert all(item["severity"]==("warning" if mode=="warning" else "error") for item in matches)
+        if mode in {"warning", "error"}:
+            assert all(item["definition_id"]=="example.number_provider" and "rule_id" not in item for item in matches)
 
 
 @pytest.mark.parametrize("replace_provider",[False,True])

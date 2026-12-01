@@ -27,7 +27,7 @@ class ConfigSchemaError(ValueError):
     """Preserve formal schema findings across Target adapters."""
     def __init__(self, findings):
         self.findings = tuple(findings)
-        self.code = self.findings[0].rule_id
+        self.code = self.findings[0].code
         self.diagnostics = tuple(item.to_dict() for item in self.findings)
         super().__init__(self.findings[0].message)
 

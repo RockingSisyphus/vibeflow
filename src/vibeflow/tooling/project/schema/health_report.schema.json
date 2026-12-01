@@ -50,7 +50,6 @@
     "finding": {
       "type": "object",
       "required": [
-        "rule_id",
         "severity",
         "object_type",
         "object_id",
@@ -63,10 +62,6 @@
         "code"
       ],
       "properties": {
-        "rule_id": {
-          "type": "string",
-          "minLength": 1
-        },
         "severity": {
           "type": "string",
           "enum": [

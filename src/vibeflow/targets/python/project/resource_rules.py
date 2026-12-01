@@ -30,7 +30,7 @@ def review_python_resource(resource, *, base_path, registry=None, phase="import"
     if not path.is_file():
         path = resolve_local_module_path(reference, project_root=root)
     if path is None or not path.is_file():
-        return (HealthFinding(rule_id="RESOURCE.SOURCE.UNAVAILABLE", severity="error", object_type="plugin",
+        return (HealthFinding(code="RESOURCE.SOURCE.UNAVAILABLE", severity="error", object_type="plugin",
             object_id=resource.id, message=f"declared Python source is unavailable: {reference}",
             source_location={"path":source_path or str(root)}),)
     files = []
@@ -38,7 +38,7 @@ def review_python_resource(resource, *, base_path, registry=None, phase="import"
     entries = tuple(file for _,file,_ in resource_paths(resource, root, getattr(registry,"source_roots",(root,)))) if implementation else (path,)
     for fact in (fact for entry in entries for fact in collect_python_source_facts(entry, project_root=root, source_roots=getattr(registry, "source_roots", (root,)),_parsed=session.parsed_sources,_parse_cache=session.parse_cache)):
         if fact.load_error:
-            return (HealthFinding(rule_id="RESOURCE.SOURCE.UNAVAILABLE",severity="error",object_type="plugin",
+            return (HealthFinding(code="RESOURCE.SOURCE.UNAVAILABLE",severity="error",object_type="plugin",
                 object_id=resource.id,message=fact.load_error,source_location={"path":fact.path,"line":1}),)
         owner = Path(fact.root_path) if fact.root_path else root
         module = ".".join(Path(fact.path).relative_to(owner).with_suffix("").parts).removesuffix(".__init__")
@@ -79,7 +79,7 @@ def review_python_resource(resource, *, base_path, registry=None, phase="import"
                 for item in value.findings)
             for invocation_id, value in result.results.items():
                 if value.state != "completed" and not any(item.severity == "error" for item in value.findings):
-                    findings.append(HealthFinding(rule_id="RULE.EXECUTION.UNAVAILABLE",severity="error",object_type="plugin",
+                    findings.append(HealthFinding(code="RULE.EXECUTION.UNAVAILABLE",severity="error",object_type="plugin",
                         object_id=resource.id,message=f"rule '{invocation_id}' did not complete ({value.state})",
                         source_location={"path":str(path),"line":1},details={"state":value.state,"phase":phase}))
     except RuleGraphError as error:
@@ -154,7 +154,7 @@ def review_reached_base_libs(registry, sources, *, rules, rulesets, handlers, ph
                                 for item in value.findings)
                 for invocation_id, value in result.results.items():
                     if value.state != "completed" and not any(item.severity == "error" for item in value.findings):
-                        findings.append(HealthFinding(rule_id="RULE.EXECUTION.UNAVAILABLE",severity="error",object_type="base_lib",
+                        findings.append(HealthFinding(code="RULE.EXECUTION.UNAVAILABLE",severity="error",object_type="base_lib",
                             object_id=descriptor.id,message=f"rule '{invocation_id}' did not complete ({value.state})",
                             source_location={"path":source.path,"line":1},details={"state":value.state,"phase":phase}))
             except RuleGraphError as error:

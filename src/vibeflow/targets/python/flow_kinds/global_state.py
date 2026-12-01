@@ -13,7 +13,7 @@ from vibeflow.targets.shared.flow_plugin import builtin_flow_plugin
 def plan_execution(context):
     path = ".".join(context.path)
     findings = () if context.lock_key is not None else (HealthFinding(
-        rule_id="GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED",
+        code="GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED",
         severity="warning", object_type="node", object_id=path, failure_layer="topology",
         message=f"global_state node '{path}' has no effective execution_lock and will run without coordination",
         details={

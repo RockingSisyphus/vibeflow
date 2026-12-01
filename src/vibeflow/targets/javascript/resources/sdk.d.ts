@@ -22,6 +22,14 @@ export interface FlowKindOptions {
   readonly id: string;
 }
 export function defineFlowKind(options: FlowKindOptions): Resource;
+export interface FlowRuntimeContext {
+  readonly location: Readonly<{nodeId: string; nodePath: string; blockPath: string; type: string}>;
+  readonly lock: Readonly<{key?: string; domain?: string; scope?: string}>;
+  readonly failureObservers: Map<string, {report(failure: Error): void}>;
+  emit(kind: string, details?: Readonly<Record<string, unknown>>): void;
+}
+/** Open the scope immediately. Only async workflows may await its cleanup. */
+export type FlowRuntime = (context: FlowRuntimeContext) => (failed: boolean) => void | Promise<void>;
 interface LinkedChildRequest {
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly segment: string | undefined;

@@ -30,7 +30,7 @@ def check(context, inputs, params):
     findings = ()
     if evidence["actual"] < evidence["minimum"]:
         findings = (HealthFinding(
-            rule_id="MATH.MIN_T", severity="warning", object_type="node",
+            code="MATH.MIN_T", severity="warning", object_type="node",
             object_id=descriptor.id, rule_source="rule:math.min_t",
             message=f"Node source has {evidence['actual']} lowercase t characters; expected at least {evidence['minimum']}.",
             source_location={key: evidence[key] for key in ("path", "line", "column")},

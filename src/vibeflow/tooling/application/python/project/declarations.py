@@ -146,7 +146,7 @@ class PythonRuleBindingError(NodeRegistryError):
         from vibeflow.core.findings import HealthFinding
         symbol = implementation["export"]
         message = f"rule '{rule_id}' handler '{symbol}' could not be bound: {cause}"
-        self.findings = (HealthFinding(rule_id="RULE.IMPLEMENTATION.LOAD", severity="error",
+        self.findings = (HealthFinding(code="RULE.IMPLEMENTATION.LOAD", severity="error",
             object_type="rule", object_id=rule_id, definition_id=rule_id, failure_layer="rule",
             message=message, source_location=location or {"path":str(manifest)},
             details={"implementation":implementation}),)

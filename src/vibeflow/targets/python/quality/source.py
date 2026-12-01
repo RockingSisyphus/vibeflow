@@ -122,7 +122,7 @@ def _syntax_error(
         ),
         findings=(
             QualityFinding(
-                rule_id="QUALITY.SYNTAX.PYTHON",
+                code="QUALITY.SYNTAX.PYTHON",
                 severity="error",
                 object_type="file",
                 object_id=source.relative_path,

@@ -12,11 +12,7 @@ def _base_runtime_source() -> str:
     return "\n".join((abi, *(read_text(name) for name in names)))
 
 
-_BASE_RUNTIME_SOURCE = _base_runtime_source()
-
-
-def runtime_source(sources):
-    return "\n".join((_BASE_RUNTIME_SOURCE, *sources.inline))
+RUNTIME_SOURCE = _base_runtime_source()
 
 
 ABORT_SIGNAL_DECLARATION = """\
@@ -70,7 +66,7 @@ export class VibeFlowWorkflowError extends Error {
 __all__ = [
     "ABORT_SIGNAL_DECLARATION",
     "DECLARATION_PREAMBLE",
-    "runtime_source",
+    "RUNTIME_SOURCE",
 ]
 
 WORKFLOW_CONTEXT_DECLARATION = read_text("workflow_contracts.d.ts")

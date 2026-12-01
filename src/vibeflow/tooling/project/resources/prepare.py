@@ -125,7 +125,7 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
         if selection_errors:
             issue = selection_errors[0]
             raise ResourcePreparationError(
-                issue.rule_id, issue.message, str(config_path),
+                issue.code, issue.message, str(config_path),
                 str(issue.source_location.get("field", issue.object_id)),
                 {"selection_errors": [item.to_dict() for item in selection_errors]},
             )

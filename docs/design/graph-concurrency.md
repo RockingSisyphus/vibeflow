@@ -8,7 +8,7 @@ NodeCallSpec 描述正常调用，Nodeset 和 Loop 复用普通子图。断路�
 
 Core 对同一调用发往不同目标的调度边成对分析。静态分析比较运行时使用的布尔值或字符串条件。相同字段的两个不同等值条件可证明互斥，相同条件和两个无条件出口可同时触发，使用不同字段的条件只能标为可能同时触发。纯传输边不参加分发。
 
-标准 Workflow 规则按调度边的条件判断分流关系。对可同时触发或可能同时触发的边对，首个必经合流点需要有多条调度前驱并使用 `join_policy: all`。未满足时分别报告 `GRAPH.MAINLINE.UNDECLARED_SYNC_FANOUT` 或 `GRAPH.MAINLINE.POSSIBLY_CONCURRENT_FANOUT`，并列出相关边对。所有分支共用 `vibeflow.graph.flow` 的可达性检查。多前驱 all 节点继续分发可同时触发或可能同时触发的边时，两 Target 共用的 join 检查产生警告级 `GRAPH.JOIN.FORK_CONFLICT`。
+标准 Workflow 规则按调度边的条件判断分流关系。对可同时触发或可能同时触发的边对，首个必经合流点需要有多条调度前驱并使用 `join_policy: all`。未满足时分别报告 `GRAPH.MAINLINE.UNDECLARED_SYNC_FANOUT` 或 `GRAPH.MAINLINE.POSSIBLY_CONCURRENT_FANOUT`，并列出相关边对。所有分支共用 `vibeflow.workflow.flow` 的可达性检查。多前驱 all 节点继续分发可同时触发或可能同时触发的边时，两 Target 共用的 join 检查产生警告级 `GRAPH.JOIN.FORK_CONFLICT`。
 
 便携计划的 Block 种类为 workflow 和 nodeset。Loop 与 Concurrent 通过绑定在调用上的 FlowKind 策略运行链接的 Nodeset，两者使用同一种子图表示。Block Compiler 的公共计划只保存数据。Core 在编译时调用插件，再把图事实和执行请求交给 Block Compiler。计划 ABI 由 `block_compiler.model.WORKFLOW_ABI_VERSION` 定义。
 

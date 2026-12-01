@@ -6,16 +6,18 @@
 | --- | --- |
 | Workflow ABI | `vibeflow.workflow.v21` |
 | Plugin ABI | `vibeflow.plugin.v6` |
-| Rule ABI | `vibeflow.rule.v5` |
-| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v13` |
+| Rule ABI | `vibeflow.rule.v6` |
+| AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v14` |
 | Workflow 启动清单 | `vibeflow.workflow-launches.v2` |
-| 预览快照 | v9，查看器可读取 v7 和 v8 历史 |
+| 预览快照 | v9 |
 
 旧计划、manifest、启动清单与项目索引通过重新生成升级。在项目根目录运行 `python run.py preview --workspace vibeflow_config.jsonc` 更新查看器和 `PROJECT_ARCHITECTURE.jsonc`，再用 `review` 刷新已登记的 workflow 架构文档并生成新快照。
 
 Workflow ABI v19 在 Block 计划中保存入口和出口，在调用计划中保存 FlowKind ID、所需能力及可选执行作用域的源码定位。现有内置 ID、NodeType ID 和 Config 写法继续可用。用新工具加载前须重新构建旧计划和 AOT 产物。自定义 FlowKind 的 `semantics` 布尔声明迁到 [FlowCompiler 回调](plugins-and-integrations.md#注册-flowkind)。根端口及执行属性保存在 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。
 
 JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript 升至 7，并更新对应锁文件。
+
+原 `vibeflow.graph` 下的 `flow`、`join`、`duplicates`、`planned` 和 `nodeset_types` 检查改用 `vibeflow.workflow` Ruleset，局部调整可以按调用路径覆盖参数。Rule finding 使用 `object_type`、`object_id` 和 `suggested_fix_type`，诊断码写入 `code`，定位写入 `source_location`。Python 的 `HealthFinding` 和 `QualityFinding` 构造参数及报告统一用 `code`。通用诊断可以省略 `object_type` 和 `object_id`。报告里的 `definition_id` 标明产生诊断的 Rule；Ruleset 仍用 `rule_id` 选择 Rule。实现度量规则的诊断记录使用 `vibeflow.implementation_diagnostics.v2`，其中的诊断编号也统一为 `code`。
 
 ## 参数与编译图
 

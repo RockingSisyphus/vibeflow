@@ -1,24 +1,24 @@
 from __future__ import annotations
 
+from dataclasses import replace
 
 from vibeflow.core.contracts import (
     CARDINALITY_EXACTLY_ONE,
     CARDINALITY_OPTIONAL_ONE,
 )
 from vibeflow.core.flow import STATUS_PLANNED
-from vibeflow.core.findings import HealthFinding
 from vibeflow.core.readiness import initial_input_nodes
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _provider_source_details
 from vibeflow.targets.shared.quality_support.workflow_rules.runtime_inputs import (
     append_runtime_requirement_findings, append_data_bypass_payload_findings,
 )
-from vibeflow.targets.shared.quality_support.workflow_rules.branch_paths import BranchPaths
 
 def append_data_contract_warnings(
     graph,
     compiled,
     state,
     *,
+    paths,
     owner: str = "pipeline",
 ) -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
@@ -32,7 +32,6 @@ def append_data_contract_warnings(
         if edge.condition is not None:
             condition_keys_by_source.setdefault(edge.source, set()).add(edge.condition.key)
     initial = initial_input_nodes(graph, compiled)
-    paths = BranchPaths(graph, compiled)
     for node in graph.nodes:
         if node.status == STATUS_PLANNED:
             continue
@@ -93,7 +92,7 @@ def _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, stat
             if _sources_are_cyclic_alternatives(node.id, matched_sources, graph):
                 state.warnings.append(finding)
             elif _direct_sources_are_unconditional(node.id, incoming.get(node.id, ()), graph):
-                state.errors.append(_replace_severity(finding, "error"))
+                state.errors.append(replace(finding, severity="error"))
             else:
                 state.warnings.append(finding)
 
@@ -152,20 +151,6 @@ def _source_name(provider, direct) -> str:
         if provider in node.provides:
             return node.id
     return str(getattr(provider, "key", provider))
-
-def _replace_severity(finding: HealthFinding, severity: str) -> HealthFinding:
-    return HealthFinding(
-        rule_id=finding.rule_id,
-        severity=severity,
-        object_type=finding.object_type,
-        object_id=finding.object_id,
-        source_location=finding.source_location,
-        rule_source=finding.rule_source,
-        failure_layer=finding.failure_layer,
-        message=finding.message,
-        suggested_fix_type=finding.suggested_fix_type,
-        details=finding.details,
-    )
 
 def _walk(starts: set[str], adjacency: dict[str, list[str]]) -> set[str]:
     seen = set(starts)

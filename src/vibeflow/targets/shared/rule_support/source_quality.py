@@ -71,14 +71,14 @@ def _facts(context):
 
 
 def _unavailable(context):
-    return RuleResult(findings=(HealthFinding(rule_id="RULE.FACT.UNAVAILABLE", severity="error",
+    return RuleResult(findings=(HealthFinding(code="RULE.FACT.UNAVAILABLE", severity="error",
         object_type=str(context.subject.get("kind", "source")),
         object_id=str(context.subject.get("definition_id", context.subject.get("id", "scope"))),
         failure_layer="rule", message="source_quality facts are unavailable for the current check scope"),), state="unavailable")
 
 
 def _syntax_findings(facts):
-    return tuple(item for item in facts.findings if item.rule_id.startswith("QUALITY.SYNTAX."))
+    return tuple(item for item in facts.findings if item.code.startswith("QUALITY.SYNTAX."))
 
 
 def _files(context, inputs, params):
@@ -90,7 +90,7 @@ def _files(context, inputs, params):
     syntax = _syntax_findings(facts)
     findings = list(syntax)
     for file in facts.files:
-        syntax_failed = any(item.rule_id.startswith("QUALITY.SYNTAX.") and _finding_belongs_to_file(item, file) for item in facts.findings)
+        syntax_failed = any(item.code.startswith("QUALITY.SYNTAX.") and _finding_belongs_to_file(item, file) for item in facts.findings)
         if not syntax_failed:
             findings.extend(_file_findings(file, facts.root, policy))
     return RuleResult(findings=tuple(findings), state="unavailable" if syntax else "completed")

@@ -32,7 +32,7 @@ def check(context, inputs, params):
             continue
         owners = sources.owners(symbol.id)
         findings.append(HealthFinding(
-            rule_id="EXAMPLE.MODEL.LOCATION", severity="error", object_type="node",
+            code="EXAMPLE.MODEL.LOCATION", severity="error", object_type="node",
             object_id=descriptor.id, failure_layer="implementation",
             message=f"{marker} must be defined directly in a {model_tag} Node; referencing a helper does not grant model ownership.",
             source_location={"path": symbol.path, "line": symbol.line, "column": 1},
@@ -42,7 +42,7 @@ def check(context, inputs, params):
     if model_tag in descriptor.tags and len(direct) != 1:
         line = implementation.line if implementation is not None else 1
         findings.append(HealthFinding(
-            rule_id="EXAMPLE.MODEL.ONE_BLOCK", severity="error", object_type="node",
+            code="EXAMPLE.MODEL.ONE_BLOCK", severity="error", object_type="node",
             object_id=descriptor.id, failure_layer="implementation",
             message=f"A {model_tag} Node must contain exactly one direct {marker} method; found {len(direct)}.",
             source_location={"path": current.path, "line": line, "column": 1},

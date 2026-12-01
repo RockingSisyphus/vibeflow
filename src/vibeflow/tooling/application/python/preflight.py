@@ -33,7 +33,7 @@ def refuse_planned_run(run_dir: Path, presentation, health: HealthReport, *, run
     if runtime_options.allow_planned_stub:
         reason = "only planned python_stub nodes/nodeset_types can run with allow_planned_stub"
     error = HealthFinding(
-        rule_id="GRAPH.PLANNED.NODE_IN_RUN",
+        code="GRAPH.PLANNED.NODE_IN_RUN",
         severity="error",
         object_type="pipeline",
         object_id="pipeline",

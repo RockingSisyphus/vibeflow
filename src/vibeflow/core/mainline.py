@@ -12,7 +12,7 @@ EDGE_CLASS_DATA_BYPASS = "data_bypass"
 
 @dataclass(frozen=True)
 class MainlineFinding:
-    rule_id: str
+    code: str
     source: str
     target: str
     message: str
@@ -172,7 +172,7 @@ def _finding(
     }
     if branch_pairs:
         details["branch_pairs"] = [[left.to_dict(), right.to_dict()] for left, right in branch_pairs]
-    return MainlineFinding(rule_id=rule_id, source=edge.source, target=edge.target, message=why_invalid, details=details)
+    return MainlineFinding(code=rule_id, source=edge.source, target=edge.target, message=why_invalid, details=details)
 
 
 def _outgoing(edges: tuple[EdgeSpec, ...]) -> dict[str, tuple[EdgeSpec, ...]]:

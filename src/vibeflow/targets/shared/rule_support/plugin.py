@@ -40,7 +40,6 @@ def plugin_declaration_ruleset():
 def make_standard_plugin(target_rulesets, target_handlers):
     """Build a Target catalog from the common Rule contracts and native adapters."""
     from vibeflow.core.descriptors.contributions import resource_kind
-    from vibeflow.targets.shared.rule_support.graph import workflow_topic_resources, workflow_topic_handlers
     from vibeflow.targets.shared.rule_support.implementation import implementation_resources
     from vibeflow.targets.shared.rule_support.node import source_rule_resources
     from vibeflow.targets.shared.rule_support.source_quality import (
@@ -52,7 +51,7 @@ def make_standard_plugin(target_rulesets, target_handlers):
 
     rule_groups = [(factory, factory()) for factory in (
         source_rule_resources, implementation_resources, source_quality_resources,
-        workflow_topic_resources, workflow_plan_resources,
+        workflow_plan_resources,
     )]
     ruleset_groups = (
         (target_rulesets, target_rulesets()),
@@ -67,8 +66,7 @@ def make_standard_plugin(target_rulesets, target_handlers):
     rules = tuple(item for _, group in rule_groups for item in group)
     rulesets = tuple(item for _, group in ruleset_groups for item in group)
     return make_builtin_plugin(rules, rulesets, {
-        **source_quality_handlers(), **workflow_topic_handlers(),
-        **workflow_plan_handlers(), **target_handlers,
+        **source_quality_handlers(), **workflow_plan_handlers(), **target_handlers,
     }, declaration_origins=origins)
 
 

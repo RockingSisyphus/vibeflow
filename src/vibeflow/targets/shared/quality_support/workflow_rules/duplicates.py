@@ -32,7 +32,7 @@ def _duplicate_logic_facts(
                     continue
                 findings.append(
                     HealthFinding(
-                        rule_id="GRAPH.SMELL.DUPLICATE_LOGIC",
+                        code="GRAPH.SMELL.DUPLICATE_LOGIC",
                         severity="warning",
                         object_type="node",
                         object_id=f"{first},{second}",

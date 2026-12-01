@@ -3,7 +3,7 @@
 function openStaticBlock(program, callIndex, initial, root, path, entry, workflow, executionLease) {
   const [blockIndex, , params, children] = program.calls[callIndex];
   const [, nodes, variants] = program.blocks[blockIndex];
-  const [starts, checks] = variants[entry ?? 0];
+  const [starts, checks, exits] = variants[entry ?? 0];
   const state = createStaticState(workflow, initial, root, path);
   for (let index = 0; index < nodes.length; index += 1) {
     const node = nodes[index][0];
@@ -12,7 +12,7 @@ function openStaticBlock(program, callIndex, initial, root, path, entry, workflo
     if (seed !== null && seed !== undefined) seedInbox(state, node.id, seed);
   }
   return {
-    nodes, params, children, checks, state, executionLease,
+    nodes, params, children, checks, exits, reachedExit: false, state, executionLease,
     pending: new Map(starts.map(index => [index, new Set()])),
     activeDispatches: new Map(),
   };
@@ -58,6 +58,7 @@ function releaseStaticDispatch(block, index) {
 function activateStaticRoutes(block, index, outputs, inputs) {
   const [node, , routes, limit] = block.nodes[index];
   const {state, pending} = block;
+  if (block.exits.includes(index)) block.reachedExit = true;
   const values = conditionValues(inputs, outputs ?? {});
   const envelopes = outputs === null ? [] : outputEnvelopes(node, outputs);
   for (const envelope of envelopes) recordCandidate(state, envelope);
@@ -93,9 +94,21 @@ function staticNodeLocation(node, state) {
   return {nodeId: node.id, nodePath: nodePath(state, node.id), blockPath: formatBlockPath(state.path)};
 }
 
-function* runStaticNodeOperation(execute, program, block, index, node, target, inputs, lease, event) {
+function* runStaticNodeOperation(execute, program, block, index, node, target, inputs, lease, event, asynchronous) {
   const {state} = block;
-  const close = node.flowScope(state.root, event, lease);
+  const root = state.root;
+  const scopeError = (message, cause) => vfError("VF_AOT_FLOW_RUNTIME", message, state.workflow, {...event, cause});
+  let close;
+  try {
+    close = immediatePluginResult(node.flowScope({
+      location: event, lock: lockDetails(lease), failureObservers: root.flowFailureObservers,
+      emit: (kind, details) => emitTrace(root, kind, details, true),
+    }), "FlowKind scope must return a cleanup function immediately");
+    if (typeof close !== "function") throw new TypeError("FlowKind scope must return a cleanup function");
+  } catch (cause) {
+    if (asynchronous && cause instanceof PluginCompletionError) yield cause.settled;
+    throw scopeError("FlowKind scope could not be opened", cause);
+  }
   let failure;
   try {
     return yield execute(program, block, index, node, target, inputs, lease);
@@ -103,10 +116,14 @@ function* runStaticNodeOperation(execute, program, block, index, node, target, i
     failure = recordExecutionFailure(state.root, cause, state.workflow, state.path, node.id);
     throw failure;
   } finally {
-    try { close(Boolean(failure)); }
+    try {
+      const result = close(Boolean(failure));
+      yield asynchronous ? result : immediatePluginResult(result, "sync FlowKind scope cleanup returned pending work");
+    }
     catch (cause) {
-      if (!failure) throw cause;
-      recordRunFailure(state.root, ensureErrorLocation(cause, state.workflow, state.path, node.id), {cleanup: true});
+      const cleanup = scopeError("FlowKind scope cleanup failed", cause);
+      if (!failure) throw cleanup;
+      recordRunFailure(root, cleanup, {cleanup: true});
     }
   }
 }
@@ -126,7 +143,7 @@ function* staticNodeLifecycle(program, block, index, hook, asynchronous, invocat
     yield hook(state.root, "beforeNode", event);
     if (asynchronous) throwIfAborted(state.root.signal, state.workflow, event.nodePath, event.blockPath);
     const outputs = node.flowScope
-      ? yield* runStaticNodeOperation(execute, program, invocation, index, node, target, inputs, lease, event)
+      ? yield* runStaticNodeOperation(execute, program, invocation, index, node, target, inputs, lease, event, asynchronous)
       : yield execute(program, invocation, index, node, target, inputs, lease);
     finishStaticNode(node, state);
     yield hook(state.root, "afterNode", {...event, outputKeys: Object.keys(outputs || {}).sort()});
@@ -229,6 +246,13 @@ function* staticBlockLifecycle(hook, dispatch, running, program, call, initial, 
     yield hook(root, "beforeBlock", {...location, path: [...path]});
     const block = openStaticBlock(program, call, initial, root, path, entry, workflow, lease);
     yield dispatch(program, block, running, supervisor);
+    if (block.exits.length && !block.reachedExit) {
+      const expected = block.exits.map(index => block.nodes[index][0].id);
+      const waiting = [...block.pending.keys()].map(index => block.nodes[index][0].id).sort();
+      const detail = `no declared end node completed (expected: ${expected.join(", ")})`
+        + (waiting.length ? `; waiting calls: ${waiting.join(", ")}` : "");
+      throw vfError("VF_END_NOT_REACHED", detail, workflow);
+    }
     const publicOutputs = finalizeOutputs(block.state);
     yield hook(root, "afterBlock", location);
     return publicOutputs;

@@ -9,10 +9,13 @@ from vibeflow.core.findings import HealthFinding
 from vibeflow.core.rules import RuleDescriptor, RuleRecord, RuleResult
 
 
+IMPLEMENTATION_DIAGNOSTICS = "vibeflow.implementation_diagnostics.v2"
+
+
 def implementation_resources():
     return tuple(RuleDescriptor("vibeflow.implementation." + name,
                                params_schema={"policy": {"type": "object"}}, params_defaults={"policy": {}},
-                               outputs={"diagnostics": "vibeflow.implementation_diagnostics.v1"})
+                               outputs={"diagnostics": IMPLEMENTATION_DIAGNOSTICS})
                  for name in ("node", "base_lib", "dependency_chain"))
 
 
@@ -22,9 +25,9 @@ def implementation_handlers():
 
 
 def _result(context, items):
-    return RuleResult({"diagnostics": RuleRecord("vibeflow.implementation_diagnostics.v1", [
-        {**asdict(item), "code": item.rule_id, "internal_code": item.code} for item in items])},
-        tuple(HealthFinding(rule_id=item.rule_id, severity=item.severity, object_type="implementation",
+    return RuleResult({"diagnostics": RuleRecord(IMPLEMENTATION_DIAGNOSTICS, [
+        asdict(item) for item in items])},
+        tuple(HealthFinding(code=item.code, severity=item.severity, object_type="implementation",
                             object_id=str(context.subject.get("id", "")), message=item.message,
                             suggested_fix_type=item.suggested_fix_type, details=item.details) for item in items))
 
@@ -98,11 +101,11 @@ def check_base_lib_implementation(
         ("bytes", "BASE_LIB.SOURCE.MAX_BYTES", metrics.source_bytes, limits.max_source_bytes),
     ):
         if actual > limit:
-            findings.append(ImplementationFinding(rule_id.lower(), rule_id, "error", f"base_lib file has {actual} {field} > {limit}", "split_module", {field: actual, "limit": limit}))
+            findings.append(ImplementationFinding(rule_id, "error", f"base_lib file has {actual} {field} > {limit}", "split_module", {field: actual, "limit": limit}))
     for field, actual, limit, maximum in (("lines",metrics.source_lines,limits.warn_source_lines,limits.max_source_lines),
                                          ("bytes",metrics.source_bytes,limits.warn_source_bytes,limits.max_source_bytes)):
         if limit is not None and limit <= actual <= maximum:
-            findings.append(ImplementationFinding("base_lib.source_near_limit", "BASE_LIB.SOURCE.NEAR_LIMIT", "warning",
+            findings.append(ImplementationFinding("BASE_LIB.SOURCE.NEAR_LIMIT", "warning",
                 f"base_lib file has {actual} {field} >= warning threshold {limit}","split_module",{field:actual,"limit":limit}))
     for name, key, actual in (
         ("MAX_FUNCTIONS", "function_count", metrics.function_count),
@@ -112,7 +115,7 @@ def check_base_lib_implementation(
         limit = getattr(limits, name.lower())
         if limit is not None and actual > limit:
             rule_id = f"BASE_LIB.COMPLEXITY.{name}"
-            findings.append(ImplementationFinding(rule_id.lower(), rule_id, "error", f"base_lib {key} is {actual} > policy limit {limit}", "split_module", {key: actual, "limit": limit}))
+            findings.append(ImplementationFinding(rule_id, "error", f"base_lib {key} is {actual} > policy limit {limit}", "split_module", {key: actual, "limit": limit}))
     return tuple(findings)
 
 
@@ -128,7 +131,6 @@ def check_base_lib_dependency_chain(
     else:
         return None
     return ImplementationFinding(
-        "dependency_chain_too_deep",
         "NODE.MAINTAINABILITY.DEPENDENCY_CHAIN_TOO_DEEP",
         severity,
         f"node base_lib dependency chain length is {chain.length} > {limit}",
@@ -143,7 +145,7 @@ def _node_finding(
     details: Mapping[str, object],
 ) -> ImplementationFinding:
     prefix = "NODE.MAINTAINABILITY" if code.startswith("complexity_") or code == "call_chain_too_deep" else "NODE.PURITY"
-    return ImplementationFinding(code, f"{prefix}.{code.upper()}", severity, message, suggested_fix_type, details)
+    return ImplementationFinding(f"{prefix}.{code.upper()}", severity, message, suggested_fix_type, details)
 
 
 __all__ = ["check_node_implementation", "check_base_lib_implementation", "check_base_lib_dependency_chain"]

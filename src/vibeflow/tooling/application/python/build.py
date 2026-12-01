@@ -24,7 +24,7 @@ class PythonBuildResult(BuildResult):
 class PythonBuildError(ValueError):
     def __init__(self, health: HealthReport):
         self.health = health
-        self.code = health.errors[0].rule_id if health.errors else "VF_BUILD_FAILED"
+        self.code = health.errors[0].code if health.errors else "VF_BUILD_FAILED"
         super().__init__(health.errors[0].message if health.errors else f"workflow check ended with {health.status}")
 
 

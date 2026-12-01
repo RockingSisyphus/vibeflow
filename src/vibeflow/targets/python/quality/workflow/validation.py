@@ -67,7 +67,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
         elif registry is not None:
             compilation = compiler._refresh_rule_facts(compilation, registry=registry)
     except GraphCompileError as exc:
-        _append_findings(state, (HealthFinding(rule_id=exc.rule_id, severity="error",
+        _append_findings(state, (HealthFinding(code=exc.rule_id, severity="error",
             object_type="pipeline", object_id="pipeline", failure_layer="topology", message=str(exc), details=dict(exc.details or {})),))
         return _build_health_report(graph, None, plugin_registry, state)
     if session is not None:
@@ -122,13 +122,11 @@ def workflow_graphs(graph):
 
 def _append_findings(state, findings):
     for finding in findings:
-        if not isinstance(finding,HealthFinding):
-            finding = HealthFinding(rule_id=finding.code,severity=finding.severity,object_type=finding.object_type,
-                object_id=finding.object_id,message=finding.message,source_location=finding.source_location,
-                suggested_fix_type=finding.suggested_fix_type,details=finding.details,definition_id=finding.definition_id,
-                root_id=finding.root_id,root_path=finding.root_path,source_path=finding.source_path,
-                rule_source=f"rule:{finding.definition_id}" if finding.definition_id else "kernel.default_policy",
-                failure_layer="implementation")
+        finding = HealthFinding.from_finding(
+            finding,
+            rule_source=f"rule:{finding.definition_id}" if finding.definition_id else "kernel.default_policy",
+            failure_layer="implementation",
+        )
         (state.warnings if finding.severity in {"warning", "info"} else state.errors).append(finding)
         if finding.object_type == "nodeset":
             state.nodeset_findings.setdefault(finding.object_id, []).append(finding.to_dict())

@@ -1,9 +1,8 @@
 """A facts provider: findings and availability are independent."""
-
-
-
 import json
 from pathlib import Path
+
+from vibeflow.core.findings import HealthFinding
 
 
 def check(context, inputs, params):
@@ -15,9 +14,12 @@ def check(context, inputs, params):
                 "call": context.subject.get("rule_call_id"), "numbers": value}) + "\n")
     findings = []
     if mode in ("warning", "error"):
-        findings.append({"code": "EXAMPLE.PROVIDER.FINDING", "severity": mode,
-            "message": "A provider can report a finding while supplying valid facts.",
-            "source_location": {"path": __file__, "line": 8, "column": 1}})
+        findings.append(HealthFinding(
+            code="EXAMPLE.PROVIDER.FINDING",
+            severity=mode,
+            message="A provider can report a finding while supplying valid facts.",
+            source_location={"path": __file__, "line": 8, "column": 1},
+        ))
     if mode in ("failed", "unavailable"):
         return {"state": mode, "findings": findings}
     if mode == "missing":

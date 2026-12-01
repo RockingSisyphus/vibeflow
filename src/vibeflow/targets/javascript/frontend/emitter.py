@@ -30,7 +30,7 @@ from vibeflow.targets.javascript.frontend.schema import (
     validate_javascript_json_value,
 )
 from vibeflow.targets.javascript.frontend.codegen_generator import StaticWorkflowEmitter
-from vibeflow.targets.javascript.frontend.templates import runtime_source
+from vibeflow.targets.javascript.frontend.templates import RUNTIME_SOURCE
 
 
 @dataclass(frozen=True)
@@ -53,7 +53,7 @@ def emit_workflow_module(
 ) -> EmittedWorkflow:
     """Emit a side-effect-free ESM module from a canonical plan and bindings."""
     workflow = bound_workflow_view(plan, javascript_bindings)
-    sources = flow_runtime_sources or resolve_flow_runtimes(plan)
+    sources = resolve_flow_runtimes(plan) if flow_runtime_sources is None else flow_runtime_sources
 
     runtime_plugins = tuple(
         _plugin_binding_value(item) for item in javascript_bindings.runtime_plugins
@@ -68,7 +68,7 @@ def emit_workflow_module(
         serializable,
         bindings=bindings,
         modules=modules,
-        runtime_modules=sources.modules,
+        runtime_modules=sources,
     )
     try:
         validate_javascript_json_value(serializable)
@@ -134,7 +134,7 @@ def emit_workflow_module(
         )
     source_parts = [
         "\n".join(import_lines),
-        runtime_source(sources),
+        RUNTIME_SOURCE,
         plugin_source,
         static_source,
         public_entry,
@@ -187,6 +187,8 @@ def _bind_implementations(
         if node.composite_runtime is not None:
             node_payload["composite_runtime_id"] = register(
                 *runtime_modules[node.composite_runtime])
+        if node.flow_runtime is not None:
+            node_payload["flow_runtime_id"] = register(*runtime_modules[node.flow_runtime])
         if node.subplan is None:
             return
         child_payload = node_payload.get("subplan")

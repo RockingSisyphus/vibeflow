@@ -1,4 +1,4 @@
-/* Offline viewer of v7–v9 preview data. */
+/* Offline viewer for VibeFlow preview data. */
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
@@ -23,17 +23,18 @@
     getEntry:()=>entry,
     getVisible:()=>visible,getEdgeFacts:()=>edgeFacts,isCurrent:token=>token===generation,elk,node,layoutBody,factsNodes,empty,showInfo});
   const renderers = new Map([["flow", drawFlow], ["resources", drawResources], ["links", drawLinks]]);
-  const readableVersion = version => [7,8,9].includes(version);
+  const previewVersion = 9;
   window.VibeFlowPreview = {
     record(value) {
+      if(value.version!==previewVersion)return;
       const target=document.currentScript?.previewRecords||records,prior=target.get(value.id);
       if(!prior||(value.revision||0)>=(prior.revision||0))target.set(value.id,value);
     },
     project(value) {
-      if(!readableVersion(value.version)||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v3")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
+      if(value.version!==previewVersion||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v3")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
       const target=document.currentScript?.previewRecords;if(target)target.project=value;else project=value;
     },
-    snapshot(value) { if(!readableVersion(value.version))throw new Error("不支持此快照格式；请重新生成");snapshots.set(value.id,value); },
+    snapshot(value) { if(value.version!==previewVersion)throw new Error("不支持此快照格式；请重新生成");snapshots.set(value.id,value); },
     // The renderer registry also permits future view kinds without changing the tab bar.
     registerRenderer(name, renderer) { renderers.set(name, renderer); }
   };

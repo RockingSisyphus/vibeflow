@@ -19,7 +19,7 @@ def source_launches(workspace, *, preparation=None, config=None):
         if bound.findings:
             from .resources import ResourcePreparationError
             finding = bound.findings[0]
-            raise ResourcePreparationError(finding.rule_id, finding.message, str(path),
+            raise ResourcePreparationError(finding.code, finding.message, str(path),
                                            "/".join(finding.details["call_path"]))
         root = workspace.root_for_path(path)
         caller = {"root": root.id, "path": path.relative_to(root.path).as_posix()}

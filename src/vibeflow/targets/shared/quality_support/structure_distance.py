@@ -105,7 +105,7 @@ def _distant_internal_import_finding(
     else:
         details["suggestion"] = "move the dependency behind a closer public boundary or relocate tightly coupled files"
     return QualityFinding(
-        rule_id="QUALITY.STRUCTURE.DISTANT_INTERNAL_IMPORT",
+        code="QUALITY.STRUCTURE.DISTANT_INTERNAL_IMPORT",
         severity="warning",
         object_type="dependency_pair",
         object_id=f"{source} -> {target}",
@@ -136,7 +136,7 @@ def _scattered_dependency_finding(
         for target in sorted(far_targets)
     ]
     return QualityFinding(
-        rule_id="QUALITY.STRUCTURE.CLUSTER_SCATTERED_DEPENDENCY",
+        code="QUALITY.STRUCTURE.CLUSTER_SCATTERED_DEPENDENCY",
         severity="warning",
         object_type="module",
         object_id=source,

@@ -34,7 +34,7 @@ def _validate_node_definitions_in_scope(nodes, nodeset_types, *, registry: NodeR
         except NodeRegistryError as exc:
             findings.append(
                 HealthFinding(
-                    rule_id="NODE.DEFINITION.UNKNOWN",
+                    code="NODE.DEFINITION.UNKNOWN",
                     severity="error",
                     object_type="node",
                     object_id=node.id,
@@ -150,7 +150,7 @@ def _nodeset_finding(
     details: Mapping[str, object] | None = None,
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type=object_type,
         object_id=object_id or nodeset_name,

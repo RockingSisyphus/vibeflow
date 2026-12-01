@@ -9,7 +9,7 @@ import {loadTypeScript} from "./toolchain_typescript.mjs";
 import {sdkPlugin} from "./sdk_loader.mjs";
 
 const PLUGIN_ABI = "vibeflow.plugin.v6";
-const RULE_ABI = "vibeflow.rule.v5";
+const RULE_ABI = "vibeflow.rule.v6";
 const instances = new Map();
 const sourceAnalyses = new Map();
 // Keep trusted implementations' ordinary logging outside the JSONL protocol.

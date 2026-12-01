@@ -41,7 +41,7 @@ def check_connectivity(context, inputs, params):
         entries_by_start[entry.start].append(name)
     owner = context.facts.get("owner", "pipeline")
     return RuleResult(findings=(HealthFinding(
-        rule_id="GRAPH.FLOW.DISCONNECTED",
+        code="GRAPH.FLOW.DISCONNECTED",
         severity="error",
         object_type="workflow" if owner == "pipeline" else "nodeset",
         object_id=owner,

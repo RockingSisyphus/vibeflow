@@ -1,7 +1,7 @@
 <!-- vibeflow-directory-purpose -->
 # Workflow viewer
 
-Standalone offline viewer for VibeFlow v7 through v9 snapshots. This directory is the source of browser code, styles, fonts and bundled ELK. Open index.html with preview.config.js pointing at a snapshot catalog. Package builders copy these assets. Generated histories and test artifacts belong outside this source directory.
+Standalone offline viewer for VibeFlow v9 snapshots. This directory is the source of browser code, styles, fonts and bundled ELK. Open index.html with preview.config.js pointing at a snapshot catalog. Package builders copy these assets. Generated histories and test artifacts belong outside this source directory.
 
 `model.js` joins call, type and Nodeset facts and resolves edge port references. `inspector.js` presents contracts, parameters, sources and the command for querying rules and available resources. Existing snapshots keep their recorded rule details. Selecting an edge exposes conditions and both sides of its data contract. Parallel styling describes potential concurrency in the scheduling topology.
 

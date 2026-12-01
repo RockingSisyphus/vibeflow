@@ -156,7 +156,7 @@ def _append_explicit_edge_duplicate_warnings(graph, state, *, owner: str) -> Non
             continue
         state.warnings.append(
             HealthFinding(
-                rule_id="GRAPH.EDGE.DUPLICATE",
+                code="GRAPH.EDGE.DUPLICATE",
                 severity="warning",
                 object_type="edge",
                 object_id=f"{edge.source}->{edge.target}",
@@ -208,7 +208,7 @@ def _walk(starts: set[str], adjacency: dict[str, list[str]]) -> set[str]:
 
 
 def _flow_finding(rule_id: str, object_id: str, message: str, *, object_type: str = "pipeline", details: Mapping[str, object] | None = None) -> HealthFinding:
-    return HealthFinding(rule_id=rule_id, severity="error", object_type=object_type, object_id=object_id, failure_layer="topology", message=message, suggested_fix_type="fix_config", details=details or {})
+    return HealthFinding(code=rule_id, severity="error", object_type=object_type, object_id=object_id, failure_layer="topology", message=message, suggested_fix_type="fix_config", details=details or {})
 
 
 __all__ = [

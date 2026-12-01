@@ -72,7 +72,7 @@ def project_architecture(inventory, *, resources=(), directory_purposes=(), work
                                 **({"planned": True} if action.get("planned") else {})})
                 if bound.findings:
                     item["diagnostics"] = [{"call_path": finding.details["call_path"],
-                        "code": finding.rule_id, "message": finding.message} for finding in bound.findings]
+                        "code": finding.code, "message": finding.message} for finding in bound.findings]
             rows.append(item)
         roots.append({"id": root.id, "path": relative(root.path), "role":"root", "purpose":root.purpose,
             "target":root.project_target, "workflows":rows})

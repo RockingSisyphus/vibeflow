@@ -172,7 +172,7 @@ def _append_implementation_check(
 def _planned_nodeset_finding(nodeset) -> HealthFinding:
     behavior = nodeset.planned_behavior
     return HealthFinding(
-        rule_id="GRAPH.PLANNED.NODESET",
+        code="GRAPH.PLANNED.NODESET",
         severity="warning",
         object_type="nodeset",
         object_id=nodeset.type_key,
@@ -188,7 +188,7 @@ def _planned_nodeset_finding(nodeset) -> HealthFinding:
 
 def _planned_child_finding(name: str, *, severity: str) -> HealthFinding:
     return HealthFinding(
-        rule_id="GRAPH.PLANNED.PARENT_HAS_PLANNED_CHILD",
+        code="GRAPH.PLANNED.PARENT_HAS_PLANNED_CHILD",
         severity=severity,
         object_type="nodeset",
         object_id=name,
@@ -200,7 +200,7 @@ def _planned_child_finding(name: str, *, severity: str) -> HealthFinding:
 
 def _planned_node_finding(node, *, behavior, owner: str) -> HealthFinding:
     return HealthFinding(
-        rule_id="GRAPH.PLANNED.NODE",
+        code="GRAPH.PLANNED.NODE",
         severity="warning",
         object_type="node",
         object_id=node.id,

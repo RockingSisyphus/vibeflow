@@ -79,7 +79,7 @@ def check_flow_sources(execution, *, source_roots):
                     resolved[reference] = _flow_source(reference, roots)
             except FlowRuntimeBindingError as error:
                 findings.append(HealthFinding(
-                    rule_id=error.code, severity="error", object_type="node",
+                    code=error.code, severity="error", object_type="node",
                     object_id=".".join(path), failure_layer="source", message=str(error),
                     details={"call_path": list(path), "runtime": reference.to_dict()},
                 ))

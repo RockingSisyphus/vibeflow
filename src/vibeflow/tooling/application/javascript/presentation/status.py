@@ -36,9 +36,9 @@ def node_health_classes(graph, findings):
         if severity not in {"error", "warning"}:
             continue
         details = item.get("details", {})
-        subject = item.get("object_id", item.get("subject_id", ""))
+        subject = item.get("object_id", "")
         definition_id = details.get("definition_id") or (subject if subject in definitions else "")
-        is_call = not definition_id and item.get("object_type", item.get("subject_type")) == "node"
+        is_call = not definition_id and item.get("object_type") == "node"
         if not definition_id and not is_call:
             continue
         associated = {tuple(path) for path in details.get("call_paths", ()) if isinstance(path, (tuple, list))}

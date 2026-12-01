@@ -105,7 +105,7 @@ def compile_graph_plan(
         raise GraphCompileError("the graph contains calls outside the checked execution scope",
                                 "GRAPH.ENTRY.EXECUTION_SCOPE")
     if error := next((item for item in compiled.execution_domains.findings if item.severity == "error"), None):
-        raise GraphCompileError(error.message, error.rule_id, details=dict(error.details))
+        raise GraphCompileError(error.message, error.code, details=dict(error.details))
 
     if compile_nested:
         compiled_by_path = _compile_call_graphs(graph, compiled.execution_domains, CoreCompilations(), implementation_facts or ImplementationFacts(),

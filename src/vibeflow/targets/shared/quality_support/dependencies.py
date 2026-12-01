@@ -25,11 +25,11 @@ def dependency_findings(
         )
         findings.append(
             QualityFinding(
-                "QUALITY.DEPENDENCY.CHAIN_TOO_DEEP",
-                "error",
-                "dependency_chain",
-                " -> ".join(longest),
-                f"dependency chain length is {len(longest)}",
+                code="QUALITY.DEPENDENCY.CHAIN_TOO_DEEP",
+                severity="error",
+                object_type="dependency_chain",
+                object_id=" -> ".join(longest),
+                message=f"dependency chain length is {len(longest)}",
                 source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="split_module",
                 details={
@@ -45,11 +45,11 @@ def dependency_findings(
         )
         findings.append(
             QualityFinding(
-                "QUALITY.DEPENDENCY.CHAIN_WARN",
-                "warning",
-                "dependency_chain",
-                " -> ".join(longest),
-                f"dependency chain length is {len(longest)}",
+                code="QUALITY.DEPENDENCY.CHAIN_WARN",
+                severity="warning",
+                object_type="dependency_chain",
+                object_id=" -> ".join(longest),
+                message=f"dependency chain length is {len(longest)}",
                 source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="split_module",
                 details={
@@ -63,11 +63,11 @@ def dependency_findings(
         edge_import_sites = _path_edge_import_sites(cycle, import_sites_by_edge)
         findings.append(
             QualityFinding(
-                "QUALITY.DEPENDENCY.CYCLE",
-                "error",
-                "dependency_cycle",
-                " -> ".join(cycle),
-                "module import cycle detected",
+                code="QUALITY.DEPENDENCY.CYCLE",
+                severity="error",
+                object_type="dependency_cycle",
+                object_id=" -> ".join(cycle),
+                message="module import cycle detected",
                 source_location=first_group_import_location(edge_import_sites),
                 suggested_fix_type="break_dependency",
                 details={
@@ -102,11 +102,11 @@ def _bidirectional_findings(
             ]
             findings.append(
                 QualityFinding(
-                    "QUALITY.DEPENDENCY.BIDIRECTIONAL",
-                    "error",
-                    "dependency_pair",
-                    f"{source} <-> {target}",
-                    "bidirectional module dependency detected",
+                    code="QUALITY.DEPENDENCY.BIDIRECTIONAL",
+                    severity="error",
+                    object_type="dependency_pair",
+                    object_id=f"{source} <-> {target}",
+                    message="bidirectional module dependency detected",
                     source_location=first_group_import_location(edge_sites),
                     suggested_fix_type="break_dependency",
                     details={

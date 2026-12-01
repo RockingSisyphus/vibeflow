@@ -159,7 +159,7 @@ def _contract_finding(
     details: Mapping[str, object],
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type="pipeline",
         object_id="pipeline",

@@ -61,16 +61,18 @@ class PreparedCallGraph:
             runtime_sources = resolve_flow_runtimes(plan, project_root=self.graph.project_root)
         except AotPlanError as error:
             raise ProjectBuildError(error.code, str(error)) from error
-        if runtime_sources.modules:
+        if runtime_sources:
             from vibeflow.targets.javascript.build.toolchain import AotToolchainError, run_audit_driver
 
+            scopes = {call.flow_runtime for block in plan.blocks for call in block.nodes if call.flow_runtime is not None}
             try:
                 run_audit_driver({
-                    "typecheckFiles": list(dict.fromkeys(path for path, _ in runtime_sources.modules.values())),
+                    "typecheckFiles": list(dict.fromkeys(path for path, _ in runtime_sources.values())),
                     "flowRuntimeExports": [
-                        {"module": module, "export": exported}
-                        for module, exported in runtime_sources.modules.values()
+                        {"module": module, "export": exported, "scope": source in scopes}
+                        for source, (module, exported) in runtime_sources.items()
                     ],
+                    "flowRuntimeAsyncCleanup": plan.entry_mode == "async",
                 }, package_root=package_root, node_command=node_command)
             except AotToolchainError as error:
                 raise ProjectBuildError(error.code, str(error), diagnostics=error.diagnostics) from error
@@ -198,7 +200,7 @@ def bind_javascript_calls(graph, catalog, *, global_config=None, overrides=None)
         raise ProjectBuildError("VF_AOT_PARAMS", str(error)) from error
     if bound.findings:
         first = bound.findings[0]
-        code = first.rule_id if first.rule_id == "NODE.WORKFLOW.OPERATION_CONFIG" else "VF_AOT_PARAMS"
+        code = first.code if first.code == "NODE.WORKFLOW.OPERATION_CONFIG" else "VF_AOT_PARAMS"
         raise ProjectBuildError(code, first.message,
             tuple(first.details["call_path"]), diagnostics=tuple(item.to_dict() for item in bound.findings))
     return bound

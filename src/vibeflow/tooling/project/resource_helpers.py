@@ -5,7 +5,7 @@ from vibeflow.core.findings import HealthFinding
 
 def _finding(rule_id: str, message: str, object_id: str, failure_layer: str) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type=failure_layer,
         object_id=object_id,

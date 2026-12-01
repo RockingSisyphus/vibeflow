@@ -6,7 +6,7 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.6.1，使用 Workflow ABI v19、Plugin ABI v6、Python AOT v13、JavaScript AOT v6 和 Rule ABI v5。预览生成 v9 快照，查看器可读取 v7 与 v8 历史。NodeType、调用参数、显式边角色及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.6.1，使用 Workflow ABI v21、Plugin ABI v6、Python AOT v14、JavaScript AOT v6 和 Rule ABI v6。预览生成并读取 v9 快照。NodeType、调用参数、显式边角色及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
 
 ## 1.6.1 本地构建
 

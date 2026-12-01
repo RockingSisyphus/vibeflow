@@ -34,7 +34,7 @@ class _BaseLibEffectVisitor(_EffectVisitor):
         diagnostic = {"effect_import":"BASE_LIB.BANNED_IMPORT", "banned_import":"BASE_LIB.BANNED_IMPORT",
             "effect_call":"BASE_LIB.SIDE_EFFECT_CALL", "banned_call":"BASE_LIB.SIDE_EFFECT_CALL",
             "global_state":"BASE_LIB.GLOBAL_STATE"}.get(code, code)
-        self.findings.append(HealthFinding(rule_id=diagnostic, message=message, severity="error",
+        self.findings.append(HealthFinding(code=diagnostic, message=message, severity="error",
             object_type="base_lib", object_id=self.module,
             source_location={"path":self.path, "line":getattr(node,"lineno",1), "column":getattr(node,"col_offset",0)+1},
             suggested_fix_type=suggested_fix_type))

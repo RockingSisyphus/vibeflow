@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from .host_projects import register
-from .support import ROOT, cli, command, route, serve, write
+from .support import ROOT, cli, command, findings, route, serve, write
 
 
 def _call(name, definition=None, **fields):
@@ -209,6 +209,145 @@ def test_control_trigger_waits_for_data_only_route(tmp_path, toolchain, browser_
         })
         path = write(root / f"{first}_first.jsonc", config)
         assert _run_project(tmp_path, host, workspace, path, mode, browser_runtime) == {"answer": 6}
+
+
+@pytest.mark.parametrize("host", ["python", "python-bundle", "node"])
+@pytest.mark.parametrize("mode", ["sync", "async"])
+def test_all_join_counts_compatible_arrivals_from_distinct_predecessors(tmp_path, toolchain, host, mode):
+    language = "python" if host.startswith("python") else "javascript"
+    workspace, config = _project(tmp_path / "example", language, toolchain, flag=False)
+    direct = route("choose", "join", transfer=False, when="flag == true")
+    indirect = route("choose", "review", transfer=False, when="flag == false")
+    edges = [_control("start", "choose"), direct, indirect, _control("review", "join"), _control("join", "end")]
+    config.update(rulesets=["vibeflow.workflow"], pipeline={
+        "entry_mode": mode,
+        "nodes": [_call("start", "terminal"), _call("choose"), _call("review", "relay"),
+                  _call("join", "relay", join_policy="all"), _call("end", "terminal")],
+        "edges": edges,
+    })
+    path = write(tmp_path / "example/workflow.jsonc", config)
+    args = ["--workspace", workspace, "--config", path]
+    result = cli(tmp_path, "validate", *args, "--json", success=False)
+    assert result.returncode == 1
+    problems = [item for item in findings(result) if item["code"] == "GRAPH.JOIN.ALL_BRANCHES_MUTUALLY_EXCLUSIVE"]
+    assert problems, result.stdout
+    for problem in problems:
+        pair, = problem["details"]["exclusive_branch_pairs"]
+        assert {pair["left_predecessor"], pair["right_predecessor"]} == {"choose", "review"}
+        assert {edge["when"] for edge in pair["condition_pairs"][0]} == {direct["when"], indirect["when"]}
+
+    write(path, {**config, "rulesets": []})
+    request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode})
+    bundle = tmp_path / "bundle"
+    if host != "python":
+        target = [] if host == "python-bundle" else ["--target", host, "--profile", "single-esm"]
+        built = json.loads(cli(tmp_path, "build", *args, "--out-dir", bundle, *target).stdout)
+    if language == "python":
+        runner = [sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py"]
+        runner += ["source", path] if host == "python" else ["bundle", bundle]
+        runner += [request, tmp_path / "runs"]
+    else:
+        runner = ["node", ROOT / "tests/e2e/applications/javascript_run.mjs", built["entry"], request]
+    result = command(*runner, cwd=tmp_path, success=False)
+    failure = json.loads(next(line[8:] for line in result.stdout.splitlines() if line.startswith("FAILURE ")))
+    assert result.returncode == 1 and failure["code"] == "VF_END_NOT_REACHED"
+    assert "waiting calls: join" in failure["message"]
+
+    edges.append({**direct, "when": indirect["when"]})
+    write(path, config)
+    assert _run_project(tmp_path, host, workspace, path, mode, None) == {}
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_nested_all_join_preserves_the_required_branch_condition(tmp_path, toolchain, language):
+    root = tmp_path / "example"
+    workspace, config = _project(root, language, toolchain, flag=False)
+    left = route("choose", "left", transfer=False, when="flag == true")
+    right = route("choose", "right", transfer=False, when="flag == false")
+    edges = [_control("start", "choose"), _control("start", "prepare"), _control("prepare", "left"), left, right,
+             _control("left", "collect"), _control("right", "collect"), _control("collect", "end")]
+    config.update(rulesets=["vibeflow.workflow"], pipeline={
+        "entries": {"calculate": {"start": "start"}},
+        "nodes": [_call("start", "terminal"), _call("choose"), _call("prepare", "relay"),
+                  _call("left", "relay", join_policy="all"), _call("right", "relay"),
+                  _call("collect", "relay", join_policy="all"), _call("end", "terminal")],
+        "edges": edges,
+    })
+    path = write(root / "workflow.jsonc", config)
+    args = ["--workspace", workspace, "--config", path]
+    result = cli(tmp_path, "validate", *args, "--json", success=False)
+    assert result.returncode == 1
+    problems = [item for item in findings(result)
+                if item["code"] == "GRAPH.JOIN.ALL_BRANCHES_MUTUALLY_EXCLUSIVE"]
+    assert problems, result.stdout
+    for problem in problems:
+        assert problem["details"]["node"] == "collect"
+        pair, = problem["details"]["exclusive_branch_pairs"]
+        assert {edge["when"] for edge in pair["condition_pairs"][0]} == {left["when"], right["when"]}
+
+    edges.append({**left, "when": right["when"]})
+    write(path, config)
+    host = "python" if language == "python" else "node"
+    assert _run_project(tmp_path, host, workspace, path, "sync", None) == {}
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_review_publishes_project_index_after_workflow_validation(tmp_path, toolchain, language):
+    root = tmp_path / "example"
+    workspace, config = _project(root, language, toolchain)
+    config.update(rulesets=[], pipeline={
+        "nodes": [_call("start", "terminal"), _call("end", "terminal")], "edges": [_control("start", "end")],
+    })
+    path = write(root / "workflow.jsonc", config)
+    doc = root / "ARCHITECTURE.jsonc"
+    index = tmp_path / "PROJECT_ARCHITECTURE.jsonc"
+    args = ["--workspace", workspace, "--config", path, "--preview-root", tmp_path / "review"]
+    result = cli(tmp_path, "review", *args, success=False)
+    assert result.returncode == 1 and "REVIEW.ARCHITECTURE.UNREGISTERED" in result.stdout
+    assert not index.exists()
+
+    write(root / "vibeflow_project.jsonc", {
+        "project_target": language,
+        "architecture": {"documents": [{"workflow": "workflow.jsonc", "document": "ARCHITECTURE.jsonc"}]},
+    })
+    result = json.loads(cli(tmp_path, "review", *args).stdout)
+    assert result["published"] and Path(result["project_architecture"]) == index and doc.is_file()
+    summary = json.loads("\n".join(line for line in index.read_text().splitlines() if not line.startswith("//")))
+    workflow, = summary["roots"][0]["workflows"]
+    assert workflow["architecture"] == "example/ARCHITECTURE.jsonc" and workflow["architecture_exists"]
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_registered_architecture_freshness_is_checked_explicitly(tmp_path, toolchain, language):
+    root = tmp_path / "example"
+    workspace, config = _project(root, language, toolchain)
+    write(root / "vibeflow_project.jsonc", {
+        "project_target": language,
+        "architecture": {"documents": [{"workflow": "workflow.jsonc", "document": "ARCHITECTURE.jsonc"}]},
+    })
+    config.update(rulesets=[], pipeline={
+        "nodes": [_call("start", "terminal"), _call("end", "terminal")], "edges": [_control("start", "end")],
+        "entries": {"calculate": {"start": "start"}},
+    })
+    path = write(root / "workflow.jsonc", config)
+    doc = root / "ARCHITECTURE.jsonc"
+    args = ["--workspace", workspace, "--config", path]
+    export = ["export-architecture", *args, "--output", doc]
+    for problem in ("MISSING", "STALE"):
+        cli(tmp_path, "validate", *args, "--json")
+        if language == "python":
+            for selection in ({}, {"entry": "calculate"}):
+                request = write(tmp_path / "request.json", {"workspace": str(workspace), **selection})
+                result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+                                 "source", path, request, tmp_path / "runs", cwd=tmp_path)
+                assert "RESULT " in result.stdout
+        checked = cli(tmp_path, *export, "--check", success=False)
+        assert checked.returncode == 1 and f"ARCHITECTURE.DOCUMENT.{problem}" in checked.stdout
+        cli(tmp_path, *export)
+        cli(tmp_path, *export, "--check")
+        if problem == "MISSING":
+            config["pipeline"]["nodes"][0]["display_name"] = "Updated start"
+            write(path, config)
 
 
 def _run_project(tmp_path, host, workspace, path, mode, browser_runtime):

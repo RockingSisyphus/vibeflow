@@ -142,7 +142,7 @@ class ProjectPreparation:
             with governance_rule_handlers(prepared.catalogs, target_root=root or self.workspace.root,
                                           node_command=self.node_command) as handlers:
                 results.extend(execute_governance(config, context, catalogs=prepared.catalogs, handlers=handlers))
-        findings = tuple(HealthFinding(rule_id=item.code, severity="error", object_type="workflow",
+        findings = tuple(HealthFinding(code=item.code, severity="error", object_type="workflow",
             object_id=str(item.path), message=item.message, source_location={"path": str(item.path)},
             failure_layer="source", root_id=item.root_id) for item in issues)
         findings += tuple(finding for result in results for item in result.results.values() for finding in item.findings)

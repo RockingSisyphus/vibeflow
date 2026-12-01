@@ -45,7 +45,7 @@ def format_quality_summary(
         target = f"{finding.object_type}:{finding.object_id}"
         location_text = f" [{location}{suffix}]" if location else ""
         lines.append(
-            f"{finding.severity.upper()} {finding.rule_id} "
+            f"{finding.severity.upper()} {finding.code} "
             f"{target}{location_text} {finding.message}"
         )
         if finding.details:

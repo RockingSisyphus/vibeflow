@@ -121,7 +121,7 @@ def _finding(
     details: Mapping[str, object] | None = None,
 ) -> QualityFinding:
     return QualityFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity=severity,
         object_type=object_type,
         object_id=object_id,

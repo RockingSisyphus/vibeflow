@@ -12,7 +12,7 @@ def check(context, inputs, params):
     if evidence["actual"] >= evidence["minimum"]:
         return RuleResult()
     return RuleResult(findings=(HealthFinding(
-        rule_id="MATH.T_ADVICE", severity="warning", object_type="node",
+        code="MATH.T_ADVICE", severity="warning", object_type="node",
         object_id=context.subject["descriptor"].id,
         rule_source="rule:math.t_advice",
         source_location={key: evidence[key] for key in ("path", "line", "column")},

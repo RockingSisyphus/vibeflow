@@ -18,7 +18,7 @@ python run.py workflow-details --config python_project/configs/main.jsonc
 
 ## 什么时候更新
 
-修改流程、契约或资源实现后，在项目根目录运行 `review` 更新登记的架构文档，并生成可交付的 HTML 审核快照。
+修改流程、契约或资源实现后，在项目根目录运行 `review`。工作流通过校验后，命令更新登记的架构文档和项目总览，并生成可交付的 HTML 审核快照。
 
 ```bash
 python run.py review --config python_project/configs/main.jsonc
@@ -28,6 +28,8 @@ python run.py review --config python_project/configs/main.jsonc
 
 - 只更新项目总览与预览目录时，运行 `python run.py preview --workspace vibeflow_config.jsonc`。
 - 只生成单份架构文档时，运行 `python run.py architecture --config python_project/configs/main.jsonc --output python_project/ARCHITECTURE.jsonc`。加 `--check` 可核对已有文档是否最新。
+
+`validate` 和源码运行直接使用当前 Config 和实现。登记的架构文档缺失或过期时，仍可检查和运行工作流。需要在交付前核对文档时，使用 `architecture --check`。
 
 Architecture 从外层节点记录 `link` 和解析后的 `invokes`。`nodeset_types` 保存 Nodeset 定义，`linked_nodes` 保存链接到单个 Node 时要展示的调用。HTML 据此显示各自的契约、规则与调用信息。
 

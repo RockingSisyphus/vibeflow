@@ -296,7 +296,7 @@ def planned_stub_finding(
     source_location: Mapping[str, object] | None = None,
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity="error",
         object_type=object_type,
         object_id=object_id,

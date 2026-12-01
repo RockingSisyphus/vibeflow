@@ -120,7 +120,7 @@ def test_flow_execution_errors_apply_without_workflow_rules(tmp_path, toolchain,
 
 def execution(context):
     return FlowExecution(findings=(HealthFinding(
-        rule_id="DEMO.FLOW.REFUSED", severity="error", message="FlowKind refuses execution",
+        code="DEMO.FLOW.REFUSED", severity="error", message="FlowKind refuses execution",
         object_type="node", object_id=".".join(context.path), failure_layer="topology",
     ),))
 ''')
@@ -579,6 +579,85 @@ def scope(context):
     finally:
         context.emit("demo_scope_exit", context.node, context.definition_id, boundary=True)
 """
+
+
+def test_javascript_flow_scope_validates_and_awaits_cleanup(tmp_path, toolchain):
+    project = tmp_path / "project"
+    nodes = JAVASCRIPT_NODES.replace("return {choice: true};", 'console.log("choice evaluated"); return {choice: true};')
+    workspace, config = javascript_project(project, nodes, JAVASCRIPT_PLUGIN)
+    plugin = _with_execution(PYTHON_PLUGIN, '''from pathlib import Path
+from vibeflow.targets.python.sdk import SourceLocator
+
+def execution(context):
+    return FlowExecution(runtime=SourceLocator("file", str(Path(__file__).with_name("scope.mjs")), "scope"))
+''')
+    write(project / "plugins/demo/plugin.py", plugin)
+    data = json.loads(config.read_text())
+    data["plugins"].append({"source": {"kind": "file", "ref": "plugins/demo/plugin.py"}})
+    _configure_routes(data)
+    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["nodes"][1]["execution_lock"] = {"key": "demo.scope"}
+    args = ("--workspace", workspace, "--config", config)
+    target = ("--target", "node", "--profile", "single-esm")
+    scope = project / "plugins/demo/scope.mjs"
+    bundle = tmp_path / "bundle"
+
+    async_cleanup = '''export function scope({emit}) {
+  emit("demo_scope_open");
+  return async (failed) => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    emit("demo_scope_closed", {failed});
+  };
+}
+'''
+    for source, message in [
+        ("export function scope() { return 17; }", "must return a cleanup function"),
+        (async_cleanup, "requires synchronous cleanup"),
+    ]:
+        write(config, data)
+        write(scope, source)
+        for action, options in [("validate", ("--json",)), ("build", (*target, "--out-dir", bundle))]:
+            rejected = cli(project, action, *args, *options, success=False)
+            assert rejected.returncode == 1 and "VF_AOT_FLOW_RUNTIME" in rejected.stdout
+            assert message in rejected.stdout
+        assert not bundle.exists()
+
+    write(scope, '''/** @type {import("@vibeflow/plugin").FlowRuntime} */
+export const scope = ({emit}) => failed => { emit("demo_scope_closed", {failed}); };
+''')
+    assert _build_and_run(project, args, tmp_path / "sync", "javascript") == {"result": True}
+
+    data["pipeline"]["entry_mode"] = "async"
+    write(config, data)
+    write(scope, async_cleanup)
+    cli(project, "validate", *args)
+    built = json.loads(cli(project, "build", *args, *target, "--out-dir", bundle).stdout)
+    request = write(tmp_path / "request.json", {
+        "mode": "async", "observe_business": True, "options": {"trace": "full"},
+    })
+    runner = ["node", ROOT / "tests/e2e/applications/javascript_run.mjs", built["entry"], request]
+    run = command(*runner, cwd=tmp_path)
+    payload = json.loads(next(line[7:] for line in run.stdout.splitlines() if line.startswith("RESULT ")))
+    assert payload["output"] == {"result": True}
+    events = [item["kind"] for item in payload["events"]]
+    assert events.index("demo_scope_open") < events.index("demo_scope_closed") < events.index("lock_released")
+    assert events.index("lock_released") < events.index("run_end")
+
+    write(scope, async_cleanup.replace('emit("demo_scope_closed", {failed});',
+                                       'throw new Error("could not close scope");'))
+    failed = json.loads(cli(project, "build", *args, *target, "--out-dir", tmp_path / "failed").stdout)
+    run = command(runner[0], runner[1], failed["entry"], request, cwd=tmp_path, success=False)
+    payload = json.loads(next(line[8:] for line in run.stdout.splitlines() if line.startswith("FAILURE ")))
+    assert run.returncode == 1 and payload["code"] == "VF_AOT_FLOW_RUNTIME"
+    assert payload["cause"] == "could not close scope"
+    assert any(item["kind"] == "lock_released" for item in payload["events"])
+
+    write(scope, 'export function scope() { return JSON.parse("17"); }')
+    malformed = json.loads(cli(project, "build", *args, *target, "--out-dir", tmp_path / "malformed").stdout)
+    run = command(runner[0], runner[1], malformed["entry"], request, cwd=tmp_path, success=False)
+    payload = json.loads(next(line[8:] for line in run.stdout.splitlines() if line.startswith("FAILURE ")))
+    assert run.returncode == 1 and payload["code"] == "VF_AOT_FLOW_RUNTIME" and payload["nodePath"] == "choose"
+    assert "cleanup function" in payload["cause"] and "choice evaluated" not in run.stdout
 
 
 @pytest.mark.parametrize("locator", ["file", "module", "external_package", "local_venv"])

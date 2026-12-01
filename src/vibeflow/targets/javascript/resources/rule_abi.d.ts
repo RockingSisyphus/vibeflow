@@ -1,11 +1,12 @@
-export const VIBEFLOW_RULE_ABI: "vibeflow.rule.v5";
+export const VIBEFLOW_RULE_ABI: "vibeflow.rule.v6";
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 export interface RuleRecord { readonly type_id: string; readonly value: JsonValue; }
 export interface Finding {
-  readonly code?: string; readonly rule_id?: string; readonly definition_id?: string; readonly severity: "error" | "warning" | "info";
-  readonly subject_type?: string; readonly subject_id?: string;
+  readonly code?: string; readonly definition_id?: string; readonly severity: "error" | "warning" | "info";
+  readonly object_type?: string; readonly object_id?: string;
   readonly message: string;
   readonly source_location?: Readonly<{path?: string; line?: number; column?: number}>;
+  readonly suggested_fix_type?: string;
   readonly details?: Readonly<Record<string, JsonValue>>;
 }
 export interface SourceNode {
@@ -23,7 +24,7 @@ export interface SourceAnalysis {
   nodes(path: string, kind: string): readonly SourceNode[];
 }
 export interface RuleContext {
-  readonly abiVersion: "vibeflow.rule.v5"; readonly ruleId: string;
+  readonly abiVersion: "vibeflow.rule.v6"; readonly ruleId: string;
   readonly phase: "static" | "run" | "import"; readonly target: string;
   /** Workflow graph facts contain finite Nodeset declarations; nested graph.nodeset_refs refer to graph.nodeset_types. compiled exists only after native compilation. */
   readonly facts: Readonly<Record<string, JsonValue>>;

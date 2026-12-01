@@ -9,12 +9,12 @@ def analyze(context, inputs, params):
 
 @rule(id="selection.graph_check", level="graph", scope="call", inputs={"coverage":"selection.coverage"})
 def graph_check(context, inputs, params):
-    return {"findings":[{"rule_id":"SELECTION.GRAPH", "severity":"warning", "object_type":"workflow",
+    return {"findings":[{"code":"SELECTION.GRAPH", "severity":"warning", "object_type":"workflow",
         "object_id":"selection", "message":"Graph responsibility proof", "details":dict(inputs["coverage"].value)}]}
 
 @rule(id="selection.local_check", scope="call")
 def local_check(context, inputs, params):
-    return {"findings":[{"rule_id":"SELECTION.LOCAL", "severity":"warning", "object_type":"node",
+    return {"findings":[{"code":"SELECTION.LOCAL", "severity":"warning", "object_type":"node",
         "object_id":"selection.node", "message":"Local selection proof", "details":{
         "phase":context.phase, "path":list(context.subject["call_path"]),
         "forbidden":[key for key in ("graph","global_graph","node_catalog","catalogs") if key in context.facts]}}]}

@@ -67,7 +67,7 @@ NodeType 提供局部默认，业务 Node 可以显式替换，调用 Config 缺
 
 Node 公开上下文只含当前声明、调用、实现/继承实现及实际 helper 闭包，不含其他 Node、全图或 Catalog。源码、AST、引用和归属遵守同一符号边界，保留真实位置。Target 内部继续分析真实模块初始化和资源归属；原生解析、绑定、编译错误独立于规则选择。
 
-Rule ABI 为 `vibeflow.rule.v5`，入口是 `check(context, inputs, params)`；Plugin ABI 为 `vibeflow.plugin.v6`。内置 Workflow 由明确的分析、叶检查、汇总和 Records 依赖组成，保留统一执行器和诊断。公开上下文只读，可信扩展仍可访问文件系统，不构成安全沙箱。设计理由、范围示例、目录职责与回归依据见 [Rule 机制设计](rule-system.md)；插件定义与使用见 [用户规则手册](../../distribution/docs/user/rules-and-nodes.md)，升级见 [迁移手册](../../distribution/docs/user/rule-system-migration.md)。
+Rule ABI 为 `vibeflow.rule.v6`，入口是 `check(context, inputs, params)`；Plugin ABI 为 `vibeflow.plugin.v6`。内置 Workflow 由明确的分析、叶检查、汇总和 Records 依赖组成，保留统一执行器和诊断。公开上下文只读，可信扩展仍可访问文件系统，不构成安全沙箱。设计理由、范围示例、目录职责与回归依据见 [Rule 机制设计](rule-system.md)；插件定义与使用见 [用户规则手册](../../distribution/docs/user/rules-and-nodes.md)，升级见 [迁移手册](../../distribution/docs/user/rule-system-migration.md)。
 
 ## 插件装配与多文件源码
 
@@ -124,7 +124,7 @@ JavaScript 构建期绑定 Node import，并生成块定义、命名入口、路
 
 `tooling/application/presentation_targets.py` 负责工作区定位及当次目标事实准备，跨 Target 通过命令边界加载。`tooling/presentation/preview/` 负责从有效图提取节点规则详情、序列化快照及维护索引。数据发布与网页安装分开；`review`、`build` 和 Python 源码运行的生成离线 HTML 审查材料。AOT 产物运行沿用构建时的计划。
 
-HTML 源码在 `tools/workflow-viewer/`，项目根入口由安装生成。当前输出 v9，查看器和索引重建可读取 v7、v8 历史。浏览器从本地快照绘制流程、所用资源与 workflow 关联，按编译端给出的边角色和端口展示。详见[本地预览维护说明](../maintainers/local-preview.md)。
+HTML 源码在 `tools/workflow-viewer/`，项目根入口由安装生成。当前输出 v9，查看器和索引重建使用同一版本。浏览器从本地快照绘制流程、所用资源与 workflow 关联，按编译端给出的边角色和端口展示。详见[本地预览维护说明](../maintainers/local-preview.md)。
 
 JavaScript 的通信客户端与宿主源码集中在 `targets/javascript/resources/coordination/`，发行时仍交付原公开模块路径。
 

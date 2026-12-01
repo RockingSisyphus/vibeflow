@@ -170,7 +170,7 @@ def _file_fact(row: Mapping[str, object]) -> FileQuality:
 
 def _finding_fact(row: Mapping[str, object]) -> QualityFinding:
     return QualityFinding(
-        rule_id=str(row["code"]),
+        code=str(row["code"]),
         severity=str(row["severity"]),
         object_type=str(row["object_type"]),
         object_id=str(row["object_id"]),

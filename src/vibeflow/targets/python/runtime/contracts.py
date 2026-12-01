@@ -27,7 +27,7 @@ def graph_sync_findings(graph, registry, *, source_context=None):
                     member = source_context.class_members(symbol).get('run_pure') if symbol else None
                     if member is not None:
                         location = {'path':member.path, 'line':member._node.lineno}
-                findings.append(HealthFinding(rule_id='VF_ENTRY_MODE_SUSPEND_IN_SYNC', severity='error',
+                findings.append(HealthFinding(code='VF_ENTRY_MODE_SUSPEND_IN_SYNC', severity='error',
                     object_type='node', object_id=path, source_location=location,
                     message=f'{path}: {problem}; declare entry_mode async'))
     prepared = getattr(registry, 'prepared_resources', None)
@@ -39,6 +39,6 @@ def graph_sync_findings(graph, registry, *, source_context=None):
             if selection.get('status') == 'planned' or descriptor.plugin_type != 'runtime':
                 continue
             if any(item.completion == 'suspend' for item in descriptor.implementations if item.language == 'python'):
-                findings.append(HealthFinding(rule_id='VF_ENTRY_MODE_PLUGIN_SUSPEND_IN_SYNC',severity='error',
+                findings.append(HealthFinding(code='VF_ENTRY_MODE_PLUGIN_SUSPEND_IN_SYNC',severity='error',
                     object_type='plugin',object_id=descriptor.id,message='sync workflow declares asynchronous runtime lifecycle'))
     return tuple(findings)

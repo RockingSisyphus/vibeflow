@@ -29,7 +29,6 @@ _COVERAGE = {
     "data_schema": CoverageItem("data_schema", "Data Schema 与生成类型"),
     "module_boundaries": CoverageItem("module_boundaries", "模块与 Target 边界"),
     "async_ownership": CoverageItem("async_ownership", "异步任务与 Promise 所有权"),
-    "architecture_freshness": CoverageItem("architecture_freshness", "架构文档新鲜度"),
     "review_artifact": CoverageItem("review_artifact", "正式审核产物生成"),
     "workflow_started": CoverageItem("workflow_started", "工作流成功启动"),
     "execution_order": CoverageItem("execution_order", "节点按编译计划执行"),
@@ -88,7 +87,6 @@ DEFAULT_CHECKS = {
         "node_contract_shape",
         "data_reachability",
         "control_flow",
-        "architecture_freshness",
         "review_artifact",
     ),
     "vibeflow_workflow_execution": (

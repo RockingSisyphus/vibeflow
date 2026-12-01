@@ -3,6 +3,7 @@ from __future__ import annotations
 from vibeflow.core.rules.selection import selection_data
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Mapping
 
 from vibeflow.core.findings import HealthFinding, HealthReport
@@ -67,9 +68,9 @@ def _aggregate_findings(findings: tuple[HealthFinding, ...]) -> tuple[HealthFind
 def _finding_aggregation_key(finding: HealthFinding) -> tuple[object, ...]:
     details = dict(finding.details)
     details.pop("rule_contexts", None)
-    if finding.rule_id == "GRAPH.DATA.MISSING_DIRECT_PROVIDER":
+    if finding.code == "GRAPH.DATA.MISSING_DIRECT_PROVIDER":
         return (
-            finding.rule_id,
+            finding.code,
             finding.definition_id,
             finding.severity,
             details.get("owner", ""),
@@ -96,7 +97,7 @@ def _finding_aggregation_key(finding: HealthFinding) -> tuple[object, ...]:
     )
     stable_details = tuple((field, _canonical_value(details.get(field))) for field in stable_detail_fields if field in details)
     return (
-        finding.rule_id,
+        finding.code,
         finding.definition_id,
         finding.severity,
         finding.object_type,
@@ -127,19 +128,7 @@ def _aggregated_finding(group: list[HealthFinding]) -> HealthFinding:
             "suppressed_duplicates": len(group) - 1,
         }
     )
-    return HealthFinding(
-        rule_id=first.rule_id,
-        severity=first.severity,
-        object_type=first.object_type,
-        object_id=first.object_id,
-        source_location=first.source_location,
-        rule_source=first.rule_source,
-        failure_layer=first.failure_layer,
-        message=first.message,
-        suggested_fix_type=first.suggested_fix_type,
-        details=details,
-        definition_id=first.definition_id, root_id=first.root_id, root_path=first.root_path, source_path=first.source_path,
-    )
+    return replace(first, details=details)
 
 def _canonical_value(value: Any) -> str:
     return json.dumps(_json_safe(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"))

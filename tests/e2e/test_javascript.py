@@ -28,7 +28,7 @@ ROWS=[
 ]
 
 
-def _completion_project(tmp_path, toolchain, implementation, mode):
+def _completion_project(tmp_path, toolchain, implementation, mode, *, task_rulesets=(), task_contract=None):
     project = tmp_path / "workflow"
     workspace = register(project, "javascript")
     (project / "node_modules").symlink_to(toolchain / "node_modules", target_is_directory=True)
@@ -38,7 +38,7 @@ import {defineNode} from "@vibeflow/plugin";
 export const boundary = defineNode({id: "example.boundary", node_type: "vibeflow.type.terminal",
     rulesets: [], contract: {}, run() {return {};}});
 export const task = defineNode({id: "example.task", node_type: "vibeflow.type.process",
-    rulesets: [], contract: {}, ''' + implementation + '''});
+    rulesets: ''' + json.dumps(task_rulesets) + ''', contract: ''' + json.dumps(task_contract or {}) + ''', ''' + implementation + '''});
 ''')
     nodes = [{"id": name, "definition_id": "example.task" if name == "task" else "example.boundary",
               "display_name": name, "description": f"Run {name}"} for name in ("start", "task", "end")]
@@ -359,6 +359,42 @@ def test_aot_rejects_return_values_that_violate_completion(tmp_path, toolchain, 
     assert result.returncode == 1 and payload["code"] == "VF_COMPLETION_MISMATCH", payload
 
 
+@pytest.mark.parametrize("pending", [False, True], ids=["value", "promise"])
+def test_async_lifecycle_distinguishes_number_named_then_from_promise(tmp_path, toolchain, pending):
+    output = {"key": "then", "type": "example.number", "display_name": "Amount"}
+    value = "Promise.resolve({then: 17})" if pending else "{then: 17}"
+    args = _completion_project(
+        tmp_path, toolchain, f"run() {{ return {value}; }}", "sync",
+        task_rulesets=[{"rule_id": "vibeflow.async_lifecycle"}],
+        task_contract={"provides": [output], "output_semantics": {"then": ["Numeric amount"]}},
+    )
+    config = args[-1]
+    data = json.loads(config.read_text(encoding="utf-8"))
+    ref = "plugins/numbers/plugin.mjs"
+    data["plugins"] = [{"source": {"kind": "file", "ref": ref}}]
+    data["pipeline"]["outputs"] = [
+        {"type": "example.number", "as": "amount", "display_name": "Amount", "cardinality": "exactly_one"},
+    ]
+    write(config, data)
+    write(config.parent / ref, '''
+import {defineDataSchema, definePlugin} from "@vibeflow/plugin";
+export const plugin = definePlugin({id: "example.numbers", resources: [
+  defineDataSchema({type_key: "example.number", schema: {type: "number"}}),
+]});
+''')
+    validation = cli(tmp_path, "validate", *args, "--json", success=not pending)
+    if pending:
+        assert validation.returncode == 1 and "VF_COMPLETION_IMMEDIATE_PROMISE" in validation.stdout
+        return
+    bundle = tmp_path / "bundle"
+    cli(tmp_path, "build", *args, "--target", "node", "--profile", "single-esm", "--out-dir", bundle)
+    request = write(tmp_path / "request.json", {"mode": "sync"})
+    result = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", bundle / "index.js", request,
+                     cwd=tmp_path)
+    payload = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+    assert payload["output"] == {"amount": 17}
+
+
 @pytest.fixture(scope="module")
 def javascript_builds(tmp_path_factory,toolchain):
     root=tmp_path_factory.mktemp("javascript-math")
@@ -461,7 +497,7 @@ def test_conditional_routes_and_unknown_status_control(tmp_path,toolchain,mode,v
         payload=json.loads(next(line[len(prefix):] for line in result.stdout.splitlines() if line.startswith(prefix)))
         completed=[row for row in payload["events"] if row["kind"]=="node_end" and row["nodeId"]=="finish_call"]
         if expected_error:
-            assert payload["code"]=="VF_OUTPUT_CARDINALITY" and not completed,payload
+            assert payload["code"]=="VF_END_NOT_REACHED" and "expected: end" in payload["message"] and not completed,payload
         else:
             assert payload["output"]=={"result":43} and len(completed)==1,payload
 

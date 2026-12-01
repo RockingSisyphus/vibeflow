@@ -97,6 +97,6 @@ def _matching_call_paths(spelling, graph, inherited):
 
 
 def call_config_finding(code, path, message, **details):
-    return HealthFinding(rule_id=code, severity="error", object_type="node", object_id=path[-1],
+    return HealthFinding(code=code, severity="error", object_type="node", object_id=path[-1],
         failure_layer="config", message=message, suggested_fix_type="fix_config",
         details={**details, "call_path": list(path)})

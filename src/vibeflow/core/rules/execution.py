@@ -54,7 +54,7 @@ class RuleExecutionResult:
 
 
 def _finding(invocation: RuleInvocation, code: str, message: str, **details: Any) -> HealthFinding:
-    return HealthFinding(rule_id=code, severity="error", object_type="rule", object_id=invocation.id,
+    return HealthFinding(code=code, severity="error", object_type="rule", object_id=invocation.id,
                          message=message, failure_layer="rule", rule_source=f"rule:{invocation.rule.id}",
                          details={"ruleset_path": list(invocation.origins), **details})
 
@@ -64,21 +64,17 @@ def _coerce_finding(value: Any, rule_id: str) -> Finding:
         return value
     if not isinstance(value, Mapping):
         raise TypeError("rule findings must contain Finding or diagnostic objects")
-    location = value.get("source_location", {})
-    if not location and value.get("file"):
-        location = {"path": value["file"], "line": value.get("line", 1), "column": value.get("column", 1)}
-    definition_id = str(value.get("definition_id", value.get("rule_id", rule_id) if "code" in value else rule_id))
-    return HealthFinding(rule_id=str(value.get("code", value.get("rule_id", rule_id))),
+    return HealthFinding(code=str(value.get("code", rule_id)),
                          severity=value.get("severity", "error"),
-                         object_type=str(value.get("object_type", value.get("subject_type", "rule"))),
-                         object_id=str(value.get("object_id", value.get("subject_id", value.get("owner", rule_id)))),
-                         message=str(value.get("message", "")), source_location=location,
+                         object_type=str(value.get("object_type", "rule")),
+                         object_id=str(value.get("object_id", rule_id)),
+                         message=str(value.get("message", "")), source_location=value.get("source_location", {}),
                          rule_source=str(value.get("rule_source", f"rule:{rule_id}")),
                          failure_layer=str(value.get("failure_layer", "implementation")),
-                         suggested_fix_type=str(value.get("suggested_fix_type", value.get("suggested_fix", ""))),
+                         suggested_fix_type=str(value.get("suggested_fix_type", "")),
                          details=value.get("details", {}), root_id=str(value.get("root_id", "")),
                          root_path=str(value.get("root_path", "")), source_path=str(value.get("source_path", "")),
-                         definition_id=definition_id)
+                         definition_id=str(value.get("definition_id", rule_id)))
 
 
 def coerce_rule_result(value: Any, rule: Any) -> RuleResult:

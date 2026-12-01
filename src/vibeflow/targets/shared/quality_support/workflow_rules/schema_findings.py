@@ -14,7 +14,7 @@ def schema_finding(
     severity: str = "error",
 ) -> HealthFinding:
     return HealthFinding(
-        rule_id=rule_id,
+        code=rule_id,
         severity=severity,
         object_type=object_type,
         object_id=object_id,

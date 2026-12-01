@@ -1,11 +1,10 @@
 """Scheduling join checks, separate from topology and payload checks."""
+from itertools import combinations
 from typing import Mapping
 from vibeflow.core.flow import JOIN_POLICY_ALL
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding
-from vibeflow.targets.shared.quality_support.workflow_rules.join_exclusivity import append_all_join_mutual_exclusion_finding
-from vibeflow.targets.shared.quality_support.workflow_rules.branch_paths import BranchPaths
 
-def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline") -> None:
+def append_join_policy_health(graph, compiled, state, *, paths, owner: str = "pipeline") -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
     schedule_edges = tuple(compiled.schedule_edges)
     transfer_edges = tuple(compiled.transfer_edges)
@@ -15,7 +14,6 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
         incoming_edges.setdefault(edge.target, []).append(edge)
     for edge in transfer_edges:
         transfer_incoming.setdefault(edge.target, []).append(edge)
-    paths = BranchPaths(graph, compiled)
     for node in graph.nodes:
         if node.join_policy == JOIN_POLICY_ALL:
             dispatch = compiled.dispatches.get(node.id)
@@ -36,13 +34,12 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
                 state,
                 owner=owner,
             )
-            append_all_join_mutual_exclusion_finding(
+            _append_exclusive_all_join(
                 node,
                 incoming_edges.get(node.id, ()),
                 transfer_incoming.get(node.id, ()),
-                schedule_edges,
                 nodes_by_name,
-                compiled.flow_topology,
+                paths,
                 state,
                 owner=owner,
             )
@@ -78,30 +75,60 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
             )
 
 
-def _append_all_join_edge_class_findings(node, schedule_incoming, transfer_incoming, nodes_by_name, state, *, owner: str) -> None:
-    schedule_pairs = {edge.pair for edge in schedule_incoming}
-    transfer_only = [edge for edge in transfer_incoming if edge.pair not in schedule_pairs]
-    schedule_details = [_edge_summary(edge) for edge in schedule_incoming]
-    transfer_details = [_edge_summary(edge) for edge in transfer_incoming]
-    provider_details = [
-        {
-            "node": source.id,
-            "provides": [{"key": item.key, "type": item.type} for item in source.provides],
-        }
-        for source in (nodes_by_name.get(edge.source) for edge in transfer_incoming)
-        if source is not None
-    ]
-    base_details = {
+def _incoming_details(node, schedule_incoming, transfer_incoming, nodes_by_name, owner):
+    return {
         "owner": owner,
         "node": node.id,
         "join_policy": node.join_policy,
         "required_types": sorted({requirement.type for requirement in node.requires}),
-        "schedule_incoming": schedule_details,
-        "transfer_incoming": transfer_details,
-        "transfer_only_incoming": [_edge_summary(edge) for edge in transfer_only],
-        "candidate_providers": provider_details,
+        "schedule_incoming": [_edge_summary(edge) for edge in schedule_incoming],
+        "transfer_incoming": [_edge_summary(edge) for edge in transfer_incoming],
+        "candidate_providers": [
+            {
+                "node": source.id,
+                "provides": [{"key": item.key, "type": item.type} for item in source.provides],
+            }
+            for source in (nodes_by_name.get(edge.source) for edge in transfer_incoming)
+            if source is not None
+        ],
     }
+
+
+def _append_exclusive_all_join(node, schedule_incoming, transfer_incoming, nodes_by_name, paths, state, *, owner):
+    arrivals = {}
+    for edge in schedule_incoming:
+        arrivals.setdefault(edge.source, []).append(edge)
+    evidence = []
+    for (left, left_routes), (right, right_routes) in combinations(arrivals.items(), 2):
+        conflicts = paths.exclusion(left_routes, right_routes)
+        if conflicts:
+            evidence.append({
+                "left_predecessor": left,
+                "right_predecessor": right,
+                "condition_pairs": [[_edge_summary(first), _edge_summary(second)] for first, second in conflicts],
+            })
+    if evidence:
+        state.errors.append(_data_finding(
+            "GRAPH.JOIN.ALL_BRANCHES_MUTUALLY_EXCLUSIVE", node.id,
+            f"node '{node.id}' declares join_policy='all' but requires mutually exclusive scheduling arrivals",
+            node=node.id, severity="error", details={
+                **_incoming_details(node, schedule_incoming, transfer_incoming, nodes_by_name, owner),
+                "exclusive_branch_pairs": evidence,
+                "suggestion": "Use any_active for alternatives. Join parallel work within each alternative before merging.",
+            },
+        ))
+
+
+def _append_all_join_edge_class_findings(node, schedule_incoming, transfer_incoming, nodes_by_name, state, *, owner: str) -> None:
+    schedule_pairs = {edge.pair for edge in schedule_incoming}
+    transfer_only = [edge for edge in transfer_incoming if edge.pair not in schedule_pairs]
     predecessor_count = len(schedule_pairs)
+    if predecessor_count > 1 or (predecessor_count == 0 and not transfer_only):
+        return
+    base_details = {
+        **_incoming_details(node, schedule_incoming, transfer_incoming, nodes_by_name, owner),
+        "transfer_only_incoming": [_edge_summary(edge) for edge in transfer_only],
+    }
     if predecessor_count < 2 and transfer_only:
         state.errors.append(
             _data_finding(

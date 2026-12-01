@@ -225,17 +225,15 @@ def handle_export_architecture(args: argparse.Namespace) -> int:
                 code="ARCHITECTURE.DOCUMENT.READ",
             )
             return 1
-        try:
-            actual = output.read_text(encoding="utf-8")
-        except OSError as exc:
-            _print_error(exc, as_json=True, code="ARCHITECTURE.DOCUMENT.READ")
-            return 1
-        if actual != text:
-            _print_error(
-                ValueError(f"architecture document is stale: {output}"),
-                as_json=True,
-                code="ARCHITECTURE.DOCUMENT.STALE",
-            )
+        from vibeflow.core.findings import HealthReport
+        from vibeflow.tooling.architecture.documents import architecture_finding_status, check_architecture_document
+
+        finding = check_architecture_document(
+            output, expected_payload=result.architecture, workflow_path=Path(args.config),
+            workspace_path=Path(args.workspace),
+        )
+        if finding is not None:
+            print(HealthReport(status=architecture_finding_status(finding), errors=(finding,)).to_json())
             return 1
         return 0
     _write_or_print(text, output)
@@ -264,7 +262,6 @@ def handle_review(args: argparse.Namespace) -> int:
         from vibeflow.tooling.project.preparation import ProjectPreparation
         args.preparation = ProjectPreparation(workspace, node_command=args.node_command)
         args.governance = args.preparation.review()
-        payload["project_architecture"] = str(args.preparation.publish_architecture())
         root = workspace.root_for_path(config_path)
         if root is None:
             return _finish_review_failure(
@@ -313,13 +310,9 @@ def handle_review(args: argparse.Namespace) -> int:
     assert result is not None
     architecture = render_architecture(result)
     try:
-        from vibeflow.tooling.architecture.documents import parse_architecture_text
         from vibeflow.tooling.file_io import atomic_write
         atomic_write(architecture_path, architecture)
-        args.preparation.publish_architecture()
-        if architecture_path.read_text(encoding="utf-8") != architecture:
-            raise ValueError("generated Architecture document is not canonical after publication")
-        parse_architecture_text(architecture, project_target="javascript")
+        payload["project_architecture"] = str(args.preparation.publish_architecture())
     except Exception as exc:
         return _finish_review_failure(
             payload,
@@ -349,7 +342,7 @@ def _publish_review_preview(result, args, payload):
 
 
 def _diagnostic_text(finding: Mapping[str, object]) -> str:
-    code = str(finding.get("code", finding.get("rule_id", "")))
+    code = str(finding.get("code", ""))
     definition = str(finding.get("definition_id", ""))
     identity = f"{code} [{definition}]" if definition else code
     location = finding.get("source_location", {})
@@ -425,31 +418,17 @@ def _finish_review_failure(
     payload: dict[str, object],
     stage: str,
     code: str,
-    error: BaseException,
+    error: Exception,
     *,
     status: str = "ERROR",
 ) -> int:
-    message = str(getattr(error, "message", str(error)))
+    payload.update(_error_payload(error))
     payload.update(
         status=status,
         failed_stage=stage,
         published=False,
         code=code,
-        error={
-            "rule_id": code,
-            "severity": "error",
-            "object_type": "review",
-            "object_id": str(payload.get("config") or ""),
-            "failure_layer": stage,
-            "message": message,
-            "details": {},
-            "suggested_fix_type": "fix_config",
-        },
     )
-    diagnostics = _error_payload(error)
-    for field in ("diagnostics", "warnings", "source_location", "field"):
-        if field in diagnostics:
-            payload[field] = diagnostics[field]
     print(json.dumps(add_result_scope(payload, "vibeflow_review_artifact", checked_ids=()), ensure_ascii=False, indent=2))
     return 1
 

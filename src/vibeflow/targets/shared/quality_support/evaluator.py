@@ -69,7 +69,7 @@ def _dedupe_findings(
     unique: dict[tuple[object, ...], QualityFinding] = {}
     for finding in findings:
         key = (
-            finding.rule_id,
+            finding.code,
             finding.severity,
             finding.object_type,
             finding.object_id,

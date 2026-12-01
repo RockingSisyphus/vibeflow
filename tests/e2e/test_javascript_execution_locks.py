@@ -145,8 +145,12 @@ def test_javascript_sandbox_global_state_reports_results_and_effects(tmp_path, t
     built = json.loads(cli(project, "build", "--workspace", project / "vibeflow_config.jsonc",
                            "--config", config, "--target", "node", "--profile", "single-esm",
                            "--out-dir", tmp_path / "bundle").stdout)
-    warnings = [item["object_id"] for item in built.get("warnings", ()) if item["code"] == WARNING]
-    assert warnings == (["state"] if variant == "unlocked" else [])
+    warnings = [item for item in built.get("warnings", ()) if item["code"] == WARNING]
+    assert [item["object_id"] for item in warnings] == (["state"] if variant == "unlocked" else [])
+    if warnings:
+        details = warnings[0]["details"]
+        assert details["source"] == "state" and details["execution_lock"] is None
+        assert any("execution_lock" in hint for hint in details["suggested_fixes"])
     failure = variant == "failure"
     request = write(tmp_path / "request.json", {"observe_business": True})
     run = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", built["entry"], request,

@@ -8,7 +8,7 @@
 - Python 资源选择在检查边界保存为不可变事实；后续配置被修改或移除，不改变本次导出。原有 compiled_graph.json 序列化收拢到compiled_document，消费者直接从 compiled_document 导入。
 - 准备阶段同时记录是否具有配置来源；纯内存构图保持原有正文边界，已经准备好的真实项目则不因配置后来被移除而丢失资源实现事实。
 - 独立 `tooling/architecture` 统一公共 workflow/Nodeset 组装、项目索引、实现关系、JSONC 文档及检查。Target 适配器只提供声明、来源和已准备图访问；`node_presentation` 保留有效样式规则。有效连边来自编译结果，网页不推导执行顺序。
-- `preview/exporter` 写入 v9 的 `snapshot.js`，包含 workflow 身份、`architecture` 正文、关联和视图。`preview/node_rules.py` 按根图或 Nodeset body 与节点 ID 提供 `node_rules`，记录本地规则选择及来源，供浏览器离线显示「规则覆盖」和「显式清空」。调用 Config 来源按所属图读取，连边引用已匹配的端口。跨 Target 关联使用 `export-architecture --preview-data` 从同次准备取得 `architecture` 和 `node_rules`。浏览器和索引重建可读取 v7 与 v8 历史。
+- `preview/exporter` 写入 v9 的 `snapshot.js`，包含 workflow 身份、`architecture` 正文、关联和视图。`preview/node_rules.py` 按根图或 Nodeset body 与节点 ID 提供 `node_rules`，记录本地规则选择及来源，供浏览器离线显示「规则覆盖」和「显式清空」。调用 Config 来源按所属图读取，连边引用已匹配的端口。跨 Target 关联使用 `export-architecture --preview-data` 从同次准备取得 `architecture` 和 `node_rules`。浏览器和索引重建使用当前快照版本。
 - `preview/catalog` 负责 `record.json` 与列表索引。同一记录按较大 revision 合并，重建在扫描前切换索引，避免旧状态覆盖新终态。浏览器先用 `VibeFlowPreview.record(metadata)` 加载列表，再用 `VibeFlowPreview.snapshot(data)` 加载当前记录的 `snapshots/<ID>/snapshot.js`。
 - `presentation/viewer` 只安装独立工具。命令适配器分别发布数据和安装页面；数据写入器独立于网页安装器。
 - 运行观察器公开只读 result，Tooling 在观察器退出后登记终态。保留嵌套 CLI/checked 调用的去重上下文，不再另行根据返回码维护预览终态。非零 CLI 返回码由原观察器记录失败。

@@ -95,7 +95,9 @@ def build_aot(request: BuildRequest) -> BuildResult:
             "out_dir must name a dedicated build directory",
         )
     try:
-        sources = request.flow_runtime_sources or resolve_flow_runtimes(request.plan, project_root=project_root)
+        sources = request.flow_runtime_sources
+        if sources is None:
+            sources = resolve_flow_runtimes(request.plan, project_root=project_root)
         emitted = emit_workflow_module(
             request.plan, javascript_bindings=request.javascript_bindings,
             workflow_reference=request.workflow_reference, flow_runtime_sources=sources,
@@ -155,7 +157,7 @@ def build_aot(request: BuildRequest) -> BuildResult:
                         if plugin_contract_check is not None
                         else []
                     ),
-                    *dict.fromkeys((*request.audit_sources, *(path for path, _ in sources.modules.values()))),
+                    *dict.fromkeys((*request.audit_sources, *(path for path, _ in sources.values()))),
                 ],
                 "contractCheckFiles": [
                     str(contract_check),

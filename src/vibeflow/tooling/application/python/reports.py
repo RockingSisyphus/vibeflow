@@ -28,7 +28,7 @@ def error_report(
         status="ERROR",
         errors=(
             HealthFinding(
-                rule_id=rule_id,
+                code=rule_id,
                 severity="error",
                 object_type=object_type,
                 object_id=object_id,
@@ -56,7 +56,7 @@ def fail_report(
         status="FAIL",
         errors=(
             HealthFinding(
-                rule_id=rule_id,
+                code=rule_id,
                 severity="error",
                 object_type=object_type,
                 object_id=object_id,
@@ -133,7 +133,7 @@ def dedupe_findings(
     unique: list[HealthFinding] = []
     for finding in findings:
         key = (
-            finding.rule_id,
+            finding.code,
             finding.object_type,
             finding.object_id,
             finding.message,
@@ -149,7 +149,7 @@ def format_finding_text(finding: HealthFinding) -> str:
     location = location_text(finding.source_location)
     suffix = f" [{location}]" if location else ""
     text = (
-        f"{finding.severity}: {finding.rule_id}: "
+        f"{finding.severity}: {finding.code}: "
         f"{finding.message}{suffix}"
     )
     if finding.details:
@@ -212,7 +212,7 @@ def _workspace_error_report(
         status="ERROR",
         errors=(
             HealthFinding(
-                rule_id=rule_id,
+                code=rule_id,
                 severity="error",
                 object_type="workspace",
                 object_id=str(path),

@@ -13,7 +13,7 @@ export function check(context: any) {
       if (occupants.size < 2) continue;
       for (const symbol of context.sources.symbols(file)) {
         if (symbol.kind !== "FunctionDeclaration" || symbol.name !== "modelForward") continue;
-        findings.push({code:"EXAMPLE.MODEL.LOCATION", severity:"error", subject_id:node.definition_id,
+        findings.push({code:"EXAMPLE.MODEL.LOCATION", severity:"error", object_id:node.definition_id,
           source_location:{path:file,line:symbol.line,column:symbol.column},
           message:"Files containing modelForward must belong exclusively to model_block Nodes.",
           details:{definition_id:node.definition_id,call_paths:[[...context.subject.call_path,node.id]],ownership:context.sources.ownership(file)}});

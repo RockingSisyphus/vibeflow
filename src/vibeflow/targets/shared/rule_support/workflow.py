@@ -5,7 +5,7 @@ from vibeflow.core.findings import HealthFinding
 from vibeflow.core.mainline import mainline_findings
 from vibeflow.core.rules import RuleCall, RuleDescriptor, RuleRecord, RuleRelation, RuleResult, RulesetDescriptor
 from vibeflow.targets.shared.quality_support.workflow_rules.connectivity import check_connectivity
-from vibeflow.targets.shared.rule_support.graph import _flow, _join, _duplicates, _planned, nodeset_rule_parameters
+from vibeflow.targets.shared.rule_support.graph import _flow, _join, _duplicates, _planned, entry_branch_analysis
 
 ANALYSIS = "vibeflow.graph_analysis.v1"
 WORKFLOW_TOPICS = ("flow", "connectivity", "join", "nodeset_types", "duplicates", "planned", "review")
@@ -15,7 +15,15 @@ def workflow_plan_resources():
     rules = [RuleDescriptor("vibeflow.workflow.analysis", outputs={"graphs": ANALYSIS}, level="graph")]
     for name in WORKFLOW_TOPICS:
         outputs = {"events": "vibeflow.planned_events.v1"} if name == "planned" else ({"review": "vibeflow.workflow_review.v1"} if name == "review" else {})
-        parameters = nodeset_rule_parameters() if name == "nodeset_types" else {}
+        parameters = {}
+        if name == "nodeset_types":
+            parameters = {
+                "params_schema": {
+                    "nodeset_max_depth": {"type": "integer", "minimum": 1},
+                    "nodeset_warn_width": {"type": "integer"},
+                },
+                "params_defaults": {"nodeset_max_depth": 4, "nodeset_warn_width": 10},
+            }
         rules.append(RuleDescriptor("vibeflow.workflow." + name, inputs={"analysis": ANALYSIS},
             outputs=outputs, level="graph", **parameters))
     rules.append(
@@ -69,6 +77,8 @@ def graph_subject_facts(subject, current, metrics):
 def graph_task_facts(task, collect):
     """Reuse the responsible subject's facts at the top level and in graphs."""
     graphs = tuple(collect(task, subject) for subject in task.subjects)
+    for facts in graphs:
+        facts["entry_branch_analysis"] = entry_branch_analysis(facts["graph"], facts.get("compiled"))
     primary = next(facts for subject, facts in zip(task.subjects, graphs) if subject is task.subject)
     return {**primary, "graphs": graphs}
 
@@ -155,17 +165,17 @@ def review_graph(context):
     graph = context.require("graph")
     for node in graph.nodes:
         if not node.id or node.id != node.id.lower() or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in node.id):
-            findings.append(HealthFinding(rule_id="GRAPH.SMELL.CONFUSING_NODE_NAME", severity="warning",
+            findings.append(HealthFinding(code="GRAPH.SMELL.CONFUSING_NODE_NAME", severity="warning",
                 object_type="node", object_id=node.id, failure_layer="topology",
                 message=f"node name should use lowercase snake_case: {node.id}"))
         for name in ("display_name", "description"):
             if not getattr(node.metadata, name, "").strip():
-                findings.append(HealthFinding(rule_id="GRAPH.SMELL.MISSING_NODE_" + name.upper(), severity="warning",
+                findings.append(HealthFinding(code="GRAPH.SMELL.MISSING_NODE_" + name.upper(), severity="warning",
                     object_type="node", object_id=node.id, failure_layer="topology",
                     message=f"config node '{node.id}' should declare {name} for readable workflow diagrams", details={"field": name, "owner": owner}))
     compiled = context.facts.get("compiled")
     if compiled is not None:
-        findings.extend(HealthFinding(rule_id=item.rule_id, severity="warning",
+        findings.extend(HealthFinding(code=item.code, severity="warning",
             object_type="edge", object_id=f"{item.source}->{item.target}",
             message=item.message, failure_layer="topology", suggested_fix_type="fix_config",
             details={**item.details, "call_path": context.facts.get("call_path", ())})
@@ -193,20 +203,20 @@ def nodeset_types(context, inputs, params):
     for item in measured["nodeset_widths"]:
         count = item["node_count"]
         if count > warn_width:
-            findings.append(HealthFinding(rule_id="NODESET.SMELL.TOO_WIDE", severity="warning",
+            findings.append(HealthFinding(code="NODESET.SMELL.TOO_WIDE", severity="warning",
                 object_type="nodeset", object_id=item["type_key"],
                 failure_layer="topology", message=f"nodeset has {count} internal nodes; consider splitting it",
                 suggested_fix_type="fix_nodeset", details={"node_count": count, "limit": warn_width,
                     "call_paths": item["call_paths"]}))
     for cycle in measured["nodeset_cycles"]:
-        findings.append(HealthFinding(rule_id="NODESET.RECURSION", severity="error",
+        findings.append(HealthFinding(code="NODESET.RECURSION", severity="error",
             object_type="nodeset", object_id=cycle[0], failure_layer="topology",
             message="nodeset recursion is forbidden: " + " -> ".join(cycle),
             suggested_fix_type="fix_nodeset", details={"cycle":cycle}))
     for item in measured["nodeset_depths"]:
         depth = item["actual_depth"]
         if depth > max_depth:
-            findings.append(HealthFinding(rule_id="NODESET.NESTING.DEPTH_EXCEEDED", severity="error",
+            findings.append(HealthFinding(code="NODESET.NESTING.DEPTH_EXCEEDED", severity="error",
                 object_type="nodeset", object_id=item["chain"][0],
                 failure_layer="topology", message=f"nodeset nesting depth {depth} exceeds configured maximum {max_depth}",
                 suggested_fix_type="fix_nodeset", details={**item, "limit": max_depth}))

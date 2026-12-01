@@ -7,9 +7,6 @@ from typing import Mapping, Sequence
 from vibeflow.core.findings import Finding
 
 
-_UNSET = object()
-
-
 @dataclass(frozen=True)
 class QualityThresholds:
     max_file_lines: int = 500
@@ -107,55 +104,11 @@ class QualityStructureConventions:
     distance_exempt_stems: tuple[str, ...] = ("runtime", "runner", "health", "cli", "cli_reports", "cli_config", "cli_node")
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True)
 class QualityFinding(Finding):
-    """Source-quality view of the shared :class:`~vibeflow.core.Finding`."""
+    """Source-quality finding with the default refactoring suggestion."""
 
-    def __init__(
-        self,
-        rule_id: str | object = _UNSET,
-        severity: str = "",
-        object_type: str | object = _UNSET,
-        object_id: str | object = _UNSET,
-        message: str = "",
-        source_location: Mapping[str, object] | None = None,
-        suggested_fix_type: str | object = _UNSET,
-        details: Mapping[str, object] | None = None,
-        root_id: str = "",
-        root_path: str = "",
-        source_path: str = "",
-        *,
-        code: str | None = None,
-        subject_type: str | None = None,
-        subject_id: str | None = None,
-        suggested_fix: str | None = None,
-        definition_id: str = "",
-    ) -> None:
-        resolved_code = code if rule_id is _UNSET else str(rule_id)
-        if resolved_code is None:
-            raise TypeError("rule_id is required")
-        resolved_type = subject_type if object_type is _UNSET else str(object_type)
-        resolved_id = subject_id if object_id is _UNSET else str(object_id)
-        resolved_fix = (
-            suggested_fix
-            if suggested_fix_type is _UNSET
-            else str(suggested_fix_type)
-        )
-        object.__setattr__(self, "code", resolved_code)
-        object.__setattr__(self, "severity", severity)
-        object.__setattr__(self, "subject_type", resolved_type or "")
-        object.__setattr__(self, "subject_id", resolved_id or "")
-        object.__setattr__(self, "message", message)
-        object.__setattr__(self, "source_location", source_location or {})
-        object.__setattr__(self, "suggested_fix", resolved_fix or "refactor")
-        object.__setattr__(self, "details", details or {})
-        object.__setattr__(self, "root_id", root_id)
-        object.__setattr__(self, "root_path", root_path)
-        object.__setattr__(self, "source_path", source_path)
-        object.__setattr__(self, "definition_id", definition_id)
-
-    def to_dict(self) -> dict[str, object]:
-        return self.common_dict()
+    suggested_fix_type: str = "refactor"
 
 
 @dataclass(frozen=True)

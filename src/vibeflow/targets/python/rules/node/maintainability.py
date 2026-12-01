@@ -5,14 +5,14 @@ from dataclasses import replace
 from vibeflow.targets.shared.quality_support.implementation import ImplementationLimits
 from vibeflow.targets.shared.rule_support.implementation import check_node_implementation, check_base_lib_implementation, check_base_lib_dependency_chain
 from vibeflow.core.rules import RuleRecord, RuleResult
-from vibeflow.targets.shared.rule_support.implementation import implementation_handlers
+from vibeflow.targets.shared.rule_support.implementation import IMPLEMENTATION_DIAGNOSTICS, implementation_handlers
 from vibeflow.targets.python.quality.analysis_metrics import PythonSourceAnalysis
 from vibeflow.targets.python.rules.node.helpers import finding, source_subject, source_info, violation_finding
 from vibeflow.targets.python.quality.policy_parameters import source_policy
 
 
 def _located(context, item, path, line=1):
-    return finding(context, item.rule_id, item.message, path=path, line=line,
+    return finding(context, item.code, item.message, path=path, line=line,
         severity=item.severity, details=dict(item.details), suggested_fix_type=item.suggested_fix_type)
 
 
@@ -70,7 +70,7 @@ def source_implementation_handlers(analysis):
                 for path, metrics in measured.helpers:
                     result = handlers["vibeflow.implementation.base_lib"](replace(context, facts={**context.facts, "metrics": metrics, "limits": limits}), inputs, params)
                     returned.append((path, result))
-                return RuleResult({"diagnostics": RuleRecord("vibeflow.implementation_diagnostics.v1",
+                return RuleResult({"diagnostics": RuleRecord(IMPLEMENTATION_DIAGNOSTICS,
                     [plain(item) for _, result in returned for item in result.records["diagnostics"].value])},
                     tuple(replace(item, source_location={"path":path,"line":1,"column":1}) for path,result in returned for item in result.findings))
             result = handlers["vibeflow.implementation." + name](replace(context, facts={**context.facts,

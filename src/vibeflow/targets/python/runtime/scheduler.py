@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from vibeflow.coordination.async_support import cancel_once
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE
-from .errors import PipelineRuntimeError
+from .errors import PipelineRuntimeError, WorkflowEndNotReached
 from .lifecycle import CancellationSignal
 
 
@@ -103,6 +103,18 @@ class _Schedule:
         if name in runtime._plan.block.exits:
             runtime.trace.stop_reason = "completed"
 
+    def finish(self):
+        trace = self.runtime.trace
+        if not trace.stop_reason:
+            trace.stop_reason = "no_ready_nodes"
+            exits = self.runtime._plan.block.exits
+            if exits:
+                detail = f"no declared end node completed (expected: {', '.join(sorted(exits))})"
+                if self.pending:
+                    detail += f"; waiting calls: {', '.join(sorted(self.pending))}"
+                raise WorkflowEndNotReached(detail)
+        return self.last
+
 
 def run_graph(runtime, state):
     schedule = _Schedule(runtime, state)
@@ -114,8 +126,7 @@ def run_graph(runtime, state):
         for name, inputs in admitted:
             runtime.trace.current_node = name
             schedule.complete(name, runtime._execute_frame(runtime._frames[name], inputs))
-    runtime.trace.stop_reason = runtime.trace.stop_reason or "no_ready_nodes"
-    return schedule.last
+    return schedule.finish()
 
 
 async def _execute_async(runtime, name, inputs, supervisor):
@@ -195,5 +206,4 @@ async def run_graph_async(runtime, state, *, supervisor=None):
                 runtime._signal.record_error(outcome)
     if failure is not None:
         raise runtime._signal.error
-    runtime.trace.stop_reason = runtime.trace.stop_reason or "no_ready_nodes"
-    return schedule.last
+    return schedule.finish()

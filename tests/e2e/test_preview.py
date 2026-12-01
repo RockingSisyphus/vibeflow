@@ -100,9 +100,18 @@ def test_review_preview_user_controls(tmp_path, browser_runtime):
     architecture = json.loads("\n".join(line for line in document.splitlines() if not line.startswith("//")))
     assert "workflow-details" in architecture["details_command"]
     assert "rule_plans" not in architecture["implementation_graph"]
+    catalog = source / "vibeflow-preview"
+    published, = records(source)
+    archived = {**published, "version": 8, "id": "archived-preview"}
+    archive = write(catalog / "snapshots" / archived["id"] / "record.json", archived)
+    with (catalog / "index.js").open("a", encoding="utf-8") as stream:
+        stream.write(f"VibeFlowPreview.record({json.dumps(archived)});\n")
     result = command("node", ROOT / "tests/e2e/browser/preview.cjs", browser_runtime / "package.json",
-        source / "vibeflow-preview.html", cwd=tmp_path)
+        source / "vibeflow-preview.html", published["id"], archived["id"], cwd=tmp_path)
     assert json.loads(result.stdout)["errors"] == []
+    indexed = json.loads(cli(source, "preview", "--preview-root", source, "--reindex").stdout)
+    assert (indexed["records"], indexed["obsolete"], indexed["errors"]) == (1, 1, [])
+    assert archive.is_file()
 
 
 

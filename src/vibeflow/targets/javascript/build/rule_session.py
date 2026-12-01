@@ -369,7 +369,7 @@ def run_javascript_rules(
                 local_quality = extracted.local_quality
                 for item in extracted.findings:
                     findings.append(HealthFinding(code=item["code"], severity=item.get("severity", "error"),
-                        subject_type="file", subject_id=item.get("file", ""), message=item.get("message", ""),
+                        object_type="file", object_id=item.get("file", ""), message=item.get("message", ""),
                         source_location={"path":item.get("file", ""), "line":item.get("line", 1), "column":item.get("column", 1)},
                         failure_layer="implementation"))
                 known = {item["path"] for item in sources}

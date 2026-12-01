@@ -33,9 +33,6 @@ from vibeflow.tooling.project.config_schema import (
 from vibeflow.tooling.project.resources import ResourcePreparationError
 from vibeflow.tooling.application.python.project.resource_bindings import PythonResources
 
-from vibeflow.tooling.application.python.presentation.architecture_validation import (
-    _validate_registered_architecture_document,
-)
 from vibeflow.tooling.application.python.project.core import (
     annotate_findings,
     build_workspace_environment,
@@ -98,7 +95,7 @@ def _load_workspace_graph_for_presentation(path, *, workspace, validate_health, 
             return None, None, None, PythonResources(), prepared, prepared, None
         graph, compiled, resources = prepared.graph, prepared.compiled, prepared.resources
         health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace,
-            runtime_options=_workspace_runtime_options(path, workspace=workspace), check_architecture_document=False)
+            runtime_options=_workspace_runtime_options(path, workspace=workspace))
         if validate_health and health.status in {"FAIL", "ERROR"}:
             return None, None, None, PythonResources(), health, health, None
         presentation = None
@@ -114,7 +111,6 @@ def _validate_prepared_workspace_graph(
     env: WorkspaceEnvironment,
     workspace: WorkspaceConfig,
     runtime_options: RuntimeOptions,
-    check_architecture_document: bool = True,
     delegate_cli: bool = False,
     entry: str | None = None,
     rule_phase: str = "static",
@@ -176,15 +172,7 @@ def _validate_prepared_workspace_graph(
         report = validate_delegate_cli_graph_contract(selected, report)
     prepared.health = report
     prepared.presentation = None
-    if report.status in {"FAIL", "ERROR"} or not check_architecture_document:
-        return report
-    prepared.health = _validate_registered_architecture_document(
-        report,
-        document_path=document.path,
-        workspace=workspace,
-        prepare_presentation=lambda: prepared.presentation_for(env.registry, workspace=workspace),
-    )
-    return prepared.health
+    return report
 
 
 def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: WorkspaceEnvironment,
@@ -314,7 +302,7 @@ def _environment_or_report(workspace: WorkspaceConfig, config_path=None, *, prep
         path = Path(str(exc.source_location.get("path", workspace.path)))
         return _workspace_error_report(exc.rule_id, exc.message, path, default_effective_policy())
     except ResourcePreparationError as exc:
-        return HealthReport(status="ERROR", errors=(HealthFinding(rule_id=exc.code, severity="error",
+        return HealthReport(status="ERROR", errors=(HealthFinding(code=exc.code, severity="error",
             object_type="descriptor", object_id=str(exc.details.get("resource_id", "")), message=exc.message,
             source_location={"path":exc.path, **exc.details.get("location", {})}, failure_layer="descriptor",
             details={"field":exc.field, "source":exc.path, **exc.details}),))

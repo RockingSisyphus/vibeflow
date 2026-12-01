@@ -36,7 +36,7 @@ function runtimeDeclarations(ts, tree, project, requested) {
     for (const declaration of statement.declarationList?.declarations || []) {
       if (names.has(declaration.name?.text)) {
         const value = declaration.initializer;
-        const symbol = checker.getSymbolAtLocation(value?.expression);
+        const symbol = value && ts.isCallExpression(value) ? checker.getSymbolAtLocation(value.expression) : undefined;
         const imported = declarations(symbol).find(item => ts.isImportSpecifier(item));
         const callee = imported ? (imported.propertyName || imported.name)?.text : value?.expression?.name?.text;
         if (callee === "definePlugin") {

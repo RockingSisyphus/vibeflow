@@ -125,7 +125,7 @@ def evaluate_registered_facts(
     findings: list[HealthFinding] = []
     for item in result.findings:
         findings.append(HealthFinding(
-            rule_id=str(item["code"]),
+            code=str(item["code"]),
             severity="error",
             object_type="file",
             object_id=str(item.get("object_id", "")),
@@ -199,7 +199,7 @@ def evaluate_registered_facts(
                 evaluated = (*evaluated, dependency)
         for item in evaluated:
             findings.append(HealthFinding(
-                rule_id=item.rule_id,
+                code=item.code,
                 severity=item.severity,
                 object_type=kind,
                 object_id=str(fact["id"]),

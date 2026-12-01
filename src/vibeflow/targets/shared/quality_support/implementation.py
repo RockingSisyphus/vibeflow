@@ -91,7 +91,6 @@ class ImplementationLimits:
 @dataclass(frozen=True)
 class ImplementationFinding:
     code: str
-    rule_id: str
     severity: str
     message: str
     suggested_fix_type: str
