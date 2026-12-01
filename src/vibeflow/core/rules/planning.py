@@ -1,7 +1,7 @@
 """Enumerate graph calls and assign unambiguous rule coverage."""
 from dataclasses import dataclass, replace
 
-from vibeflow.core.flow import LOOP_DEFINITION_IDS
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
 from vibeflow.core.rules.selection import resolve_graph_selection
 from vibeflow.core.config.scope import normalize_config_scope
 
@@ -86,7 +86,7 @@ def scoped_graph(task, subject=None):
     subject = subject or task.subject
     graph = subject.graph
     # Keep first-reference order so Rule findings and event records are stable across processes.
-    keys = dict.fromkeys(node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id for node in graph.nodes)
+    keys = dict.fromkeys(nodeset_call_target(node) for node in graph.nodes)
     definitions = {}
     for key in keys:
         definition = subject.available_nodeset_types.get(key)
@@ -94,19 +94,3 @@ def scoped_graph(task, subject=None):
             boundary = replace(definition.graph, nodes=(), edges=(), nodeset_types={})
             definitions[key] = replace(definition, graph=boundary)
     return replace(graph, nodeset_types=definitions)
-
-
-def selection_report(graph, catalogs):
-    """Explain defaults, inheritance and explicit empty choices without execution."""
-    from vibeflow.core.rules.selection import resolve_node_selection
-    result = []
-    for subject,choice in graph_rule_selections(graph, {item.id:item for item in catalogs.rulesets}):
-        result.append({"kind":"graph", "owner":subject.owner, "call_path":list(subject.call_path),
-            "declaration_only":subject.declaration_only, "selection":choice.to_dict()})
-        for node in subject.graph.nodes:
-            descriptor = catalogs.nodes.get(node.definition_id)
-            if descriptor is not None or node.resolved_type is not None:
-                result.append({"kind":"node", "owner":subject.owner, "definition_id":node.definition_id,
-                    "call_path":list((*subject.call_path,node.id)), "declaration_only":subject.declaration_only,
-                    "selection":resolve_node_selection(descriptor,node).to_dict()})
-    return result

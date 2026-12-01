@@ -20,7 +20,7 @@ class CoreComputeNode:
     def run_pure(self, inputs, params):
         return {'value.out': VALUE(inputs, 'value.prepared') * params.get('factor', 2)}
 
-class RouteDecisionNode:
+class RouteByThresholdNode:
 
     def run_pure(self, inputs, params):
         return {'flow.route': 'again' if VALUE(inputs, 'value.out') < params.get('threshold', 10) else 'external'}

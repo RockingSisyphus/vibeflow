@@ -33,6 +33,10 @@ function abortFailure(signal, workflow, nodePath = "", blockPath = "") {
   });
 }
 
+function isSignalCancellation(cause, signal) {
+  return signal.aborted && (cause === signal.reason || cause?.name === "AbortError");
+}
+
 function assertObject(value, code, message, workflow) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw vfError(code, message, workflow);
@@ -462,7 +466,7 @@ function nodeImplementationFailure(cause, node, state) {
   }
   const path = nodePath(state, node.id), block = formatBlockPath(state.path);
   const {signal} = state.root;
-  if (signal.aborted && (cause?.name === "AbortError" || cause === signal.reason)) {
+  if (isSignalCancellation(cause, signal)) {
     return abortFailure(signal, state.workflow, path, block);
   }
   return vfError("VF_NODE_FAILED", `node '${node.id}' failed`, state.workflow, {
@@ -470,7 +474,7 @@ function nodeImplementationFailure(cause, node, state) {
   });
 }
 
-function* staticImplementationLifecycle(implementation, node, params, inputs, state, asynchronous) {
+function* staticImplementationLifecycle(implementation, node, params, inputs, state, asynchronous, validate = true) {
   if (typeof implementation !== "function") {
     throw vfError(
       "VF_INTERNAL",
@@ -486,7 +490,7 @@ function* staticImplementationLifecycle(implementation, node, params, inputs, st
     checkStaticNodeCompletion(result, node, state, execution);
     const outputs = asynchronous && node.completion === "suspend" ? (yield result) : result;
     throwIfAborted(state.root.signal, state.workflow, nodePath(state, node.id));
-    return validateNodeOutputs(node, outputs, state);
+    return validate ? validateNodeOutputs(node, outputs, state) : outputs;
   } catch (cause) {
     primaryFailure = recordRunFailure(state.root, nodeImplementationFailure(cause, node, state));
     throw primaryFailure;
@@ -553,10 +557,10 @@ function rawInputsForChild(inputSpecs, inputs, workflow, nodeId) {
   return initial;
 }
 
-function outputsFromChild(node, mappings, childResult, state) {
+function outputsFromChild(node, mappings, childOutputs, state) {
   const outputs = dictionary();
   for (const mapping of mappings) {
-    if (!Object.prototype.hasOwnProperty.call(childResult.publicOutputs, mapping.alias)) {
+    if (!Object.prototype.hasOwnProperty.call(childOutputs, mapping.alias)) {
       throw vfError(
         "VF_OUTPUT_CARDINALITY",
         `composite node '${node.id}' body omitted optional output '${mapping.alias}' required by provider '${mapping.provider}'`,
@@ -564,31 +568,16 @@ function outputsFromChild(node, mappings, childResult, state) {
         { nodePath: nodePath(state, node.id) },
       );
     }
-    setOwn(outputs, mapping.provider, childResult.publicOutputs[mapping.alias]);
+    setOwn(outputs, mapping.provider, childOutputs[mapping.alias]);
   }
   return validateNodeOutputs(node, outputs, state);
-}
-
-function valueFromEnvelope(value) {
-  if (value && typeof value === "object" && "value" in value && "type" in value) {
-    return value.value;
-  }
-  return value;
-}
-
-function resultValues(child) {
-  const values = dictionary();
-  for (const [key, value] of Object.entries(child.publicOutputs)) setOwn(values, key, value);
-  for (const [type, candidates] of child.candidates) {
-    if (candidates.length === 1) setOwn(values, type, candidates[0].value);
-  }
-  return values;
 }
 
 function finalizeOutputs(state) {
   const output = {};
   for (const spec of state.workflow.outputs) {
     const matches = [...(state.candidates.get(spec.type) || [])]
+      .filter(item => !state.workflow.single_call || item.key === spec.as)
       .sort((a,b) => state.workflow.node_order.indexOf(a.source_node) - state.workflow.node_order.indexOf(b.source_node));
     if (spec.cardinality === "exactly_one") {
       if (matches.length !== 1) {

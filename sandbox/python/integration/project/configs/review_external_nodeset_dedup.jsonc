@@ -22,113 +22,101 @@
       },
       {
         "id": "worker_a",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.worker_a",
         "display_name": "Worker Loop A",
         "description": "Runs the first valid invocation of the reusable worker body.",
-        "provides": [
-          {
-            "key": "worker.a",
-            "type": "worker.a",
-            "display_name": "Worker A Result"
-          }
-        ],
-        "loop": {
-          "body": "visual.reusable_worker",
-          "max_iterations": 1,
-          "stop_after": 1,
-          "outputs": [
-            {
-              "from": "async.value",
-              "as": "worker.a"
-            }
-          ]
+        "link": {
+          "kind": "nodeset",
+          "ref": "visual.reusable_worker"
         },
-        "requires": []
+        "config": {
+          "settings": {
+            "max_iterations": 1,
+            "stop_after": 1,
+            "outputs": [
+              {
+                "from": "async.value",
+                "as": "worker.a"
+              }
+            ]
+          }
+        }
       },
       {
         "id": "worker_b",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.worker_b",
         "display_name": "Worker Loop B",
         "description": "Runs the same worker body with one internal node override.",
-        "provides": [
-          {
-            "key": "worker.b",
-            "type": "worker.b",
-            "display_name": "Worker B Result"
-          }
-        ],
         "node_configs": {
           "side_value": {
             "value": 101
           }
         },
-        "loop": {
-          "body": "visual.reusable_worker",
-          "max_iterations": 1,
-          "stop_after": 1,
-          "outputs": [
-            {
-              "from": "async.value",
-              "as": "worker.b"
-            }
-          ]
+        "link": {
+          "kind": "nodeset",
+          "ref": "visual.reusable_worker"
         },
-        "requires": []
+        "config": {
+          "settings": {
+            "max_iterations": 1,
+            "stop_after": 1,
+            "outputs": [
+              {
+                "from": "async.value",
+                "as": "worker.b"
+              }
+            ]
+          }
+        }
       },
       {
         "id": "worker_c",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.worker_c",
         "display_name": "Worker Loop C",
         "description": "Runs the third valid invocation of the reusable worker body.",
-        "provides": [
-          {
-            "key": "worker.c",
-            "type": "worker.c",
-            "display_name": "Worker C Result"
-          }
-        ],
         "node_configs": {
           "side_value": {
             "value": 202
           }
         },
-        "loop": {
-          "body": "visual.reusable_worker",
-          "max_iterations": 1,
-          "stop_after": 1,
-          "outputs": [
-            {
-              "from": "async.value",
-              "as": "worker.c"
-            }
-          ]
+        "link": {
+          "kind": "nodeset",
+          "ref": "visual.reusable_worker"
         },
-        "requires": []
+        "config": {
+          "settings": {
+            "max_iterations": 1,
+            "stop_after": 1,
+            "outputs": [
+              {
+                "from": "async.value",
+                "as": "worker.c"
+              }
+            ]
+          }
+        }
       },
       {
         "id": "worker_d",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.worker_d",
         "display_name": "Worker Loop D",
         "description": "Runs the fourth worker body invocation represented by the grouped title's +1 marker.",
-        "provides": [
-          {
-            "key": "worker.d",
-            "type": "worker.d",
-            "display_name": "Worker D Result"
-          }
-        ],
-        "loop": {
-          "body": "visual.reusable_worker",
-          "max_iterations": 1,
-          "stop_after": 1,
-          "outputs": [
-            {
-              "from": "async.value",
-              "as": "worker.d"
-            }
-          ]
+        "link": {
+          "kind": "nodeset",
+          "ref": "visual.reusable_worker"
         },
-        "requires": []
+        "config": {
+          "settings": {
+            "max_iterations": 1,
+            "stop_after": 1,
+            "outputs": [
+              {
+                "from": "async.value",
+                "as": "worker.d"
+              }
+            ]
+          }
+        }
       },
       {
         "id": "add",

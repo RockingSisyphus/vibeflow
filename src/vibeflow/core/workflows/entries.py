@@ -6,7 +6,6 @@ from dataclasses import dataclass, replace
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.contracts import PipelineInputSpec, PipelineOutputSpec, parse_pipeline_inputs, parse_pipeline_outputs
 
 if TYPE_CHECKING:
@@ -113,13 +112,11 @@ def project_entry(graph, compiled, entry=None):
 def entry_memberships(entries, compiled):
     """Find the calls reached by each start using the resolved schedule edges."""
     outgoing = {}
-    incoming = set()
     for edge in compiled.schedule_edges:
         outgoing.setdefault(edge.source, []).append(edge.target)
-        incoming.add(edge.target)
     for name, definition in entries.items():
         start = definition.start
-        if compiled.flow_kinds.get(start) is not FlowKind.TERMINAL or start in incoming:
+        if start not in compiled.flow_topology.entries:
             raise ValueError(f"entry '{name}' must start at a terminal without incoming schedule edges")
         active, pending = set(), [start]
         while pending:
@@ -148,7 +145,12 @@ def project_execution_entry(compilation: CoreCompilation, entry=None) -> CoreCom
     name = choose_entry(graph.entries, graph.default_entry, entry)
     if name is None:
         return compilation
-    checked = compilation.compiled_graph.entries[name]
+    compiled = compilation.compiled_graph
+    if compiled.execution_entry is not None and name != compiled.execution_entry:
+        from vibeflow.core.compiler import GraphCompileError
+        raise GraphCompileError(f"entry '{name}' was outside the checked execution scope "
+                                f"'{compiled.execution_entry}'", "GRAPH.ENTRY.EXECUTION_SCOPE")
+    checked = compiled.entries[name]
     selected = checked.graph_for(graph, name)
     selected = replace(selected, nodeset_types=reachable_nodeset_types(selected))
     return replace(compilation, workflow=replace(compilation.workflow, graph=selected),

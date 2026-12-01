@@ -69,81 +69,52 @@
       {
         "display_name": "Inner Bool Loop",
         "description": "Runs inner accumulation until the body emits inner.done.",
-        "requires": [
-          {
-            "type": "outer.inner",
-            "cardinality": "exactly_one",
-            "display_name": "Outer Inner"
-          },
-          {
-            "type": "inner.current",
-            "cardinality": "exactly_one",
-            "display_name": "Inner Current"
-          },
-          {
-            "type": "total.inner",
-            "cardinality": "exactly_one",
-            "display_name": "Total Inner"
-          }
-        ],
-        "provides": [
-          {
-            "key": "outer.inner.loop",
-            "type": "outer.inner",
-            "display_name": "Outer Inner Loop"
-          },
-          {
-            "key": "total.inner.loop",
-            "type": "total.inner",
-            "display_name": "Total Inner Loop"
-          },
-          {
-            "key": "inner.iterations",
-            "type": "inner.iterations",
-            "display_name": "Inner Iterations"
-          }
-        ],
-        "loop": {
-          "body": "loop.inner_accumulate_step",
-          "max_iterations": 5,
-          "carry": [
-            {
-              "from": "outer.inner",
-              "as": "outer.inner",
-              "update": "outer.inner"
-            },
-            {
-              "from": "inner.current",
-              "as": "inner.current",
-              "update": "inner.current"
-            },
-            {
-              "from": "total.inner",
-              "as": "total.inner",
-              "update": "total.inner"
+        "link": {
+          "kind": "nodeset",
+          "ref": "loop.inner_accumulate_step"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "carry": [
+              {
+                "from": "outer.inner",
+                "as": "outer.inner",
+                "update": "outer.inner"
+              },
+              {
+                "from": "inner.current",
+                "as": "inner.current",
+                "update": "inner.current"
+              },
+              {
+                "from": "total.inner",
+                "as": "total.inner",
+                "update": "total.inner"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "outer.inner",
+                "as": "outer.inner.loop"
+              },
+              {
+                "from": "total.inner",
+                "as": "total.inner.loop"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "inner.iterations"
+              }
+            ],
+            "stop_when": {
+              "from": "inner.done",
+              "equals": true
             }
-          ],
-          "outputs": [
-            {
-              "from": "outer.inner",
-              "as": "outer.inner.loop"
-            },
-            {
-              "from": "total.inner",
-              "as": "total.inner.loop"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "inner.iterations"
-            }
-          ],
-          "stop_when": {
-            "from": "inner.done",
-            "equals": true
           }
         },
         "id": "inner_loop",
-        "definition_id": "vibeflow.loop.while"
+        "definition_id": "sandbox.loop.inner_accumulation"
       },
       {
         "display_name": "Advance Outer",

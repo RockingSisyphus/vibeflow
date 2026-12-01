@@ -1,5 +1,6 @@
 """Native asynchronous engine."""
 from __future__ import annotations
+from contextlib import asynccontextmanager
 from typing import Any, Mapping
 from vibeflow.targets.python.runtime.block_observation import execute_graph_async
 from vibeflow.core.contracts import RunResult
@@ -17,14 +18,19 @@ class AsyncPipelineRuntime:
         if not self._owns_run:
             return await self._run_observed_async(initial)
         with self._observe_invocation(signal):
-            resources = self._resources
-            if resources is None:
-                return await self._run_observed_async(initial)
-            with source_paths(resources.source_roots):
-                plugins = await create_plugins_async(resources.create_plugins)
-                async with plugin_lifetime_async(plugins, signal=self._signal):
-                    with self._active_plugins(plugins):
-                        return await self._run_observed_async(initial)
+            return await self._run_observed_async(initial)
+
+    @asynccontextmanager
+    async def _runtime_plugin_scope_async(self):
+        resources = self._resources if self._owns_run else None
+        if resources is None:
+            yield
+            return
+        with source_paths(resources.source_roots):
+            plugins = await create_plugins_async(resources.create_plugins)
+            async with plugin_lifetime_async(plugins, signal=self._signal):
+                with self._active_plugins(plugins):
+                    yield
 
     async def _call_runtime_plugins_async(self, hook, *args, primary=None):
         for name, method in self._hook_plan.for_hook(hook):
@@ -42,26 +48,27 @@ class AsyncPipelineRuntime:
         except Exception as cause:
             raise PipelineRuntimeError(f"runtime plugin '{name}' {hook} failed: {cause}") from cause
 
-    async def _run_observed_async(self, initial: Mapping[str, Any] | None = None) -> RunResult:
+    async def _run_observed_async(self, initial: Mapping[str, Any] | None = None, *, supervisor=None) -> RunResult:
         with RunExecution(self, initial) as run:
-            try:
-                await self._begin_execution_lease_async()
-                run.start()
-                if self._owns_run:
-                    await self._call_runtime_plugins_async("before_run", dict(run.inputs))
-                    self._signal.throw_if_aborted()
-                await execute_graph_async(self, run.state)
-                run.publish_outputs()
-                if self._owns_run:
-                    await self._call_runtime_plugins_async("after_run", *run.after_run_args())
-                run.finish()
-            except BaseException as error:
-                failure = run.record_error(error)
-                if failure is not None:
-                    with preserve_failure(failure):
-                        if args := run.failure_hook_args():
-                            await self._call_runtime_plugins_async("run_failed", *args, primary=failure)
-                    if failure is error:
-                        raise
-                    raise failure
+            await self._begin_execution_lease_async()
+            run.lease_started = True
+            async with self._runtime_plugin_scope_async():
+                try:
+                    run.start()
+                    if self._owns_run:
+                        await self._call_runtime_plugins_async("before_run", dict(run.inputs))
+                        self._signal.throw_if_aborted()
+                    await execute_graph_async(self, run.state, supervisor=supervisor)
+                    run.publish_outputs()
+                    if self._owns_run:
+                        await self._call_runtime_plugins_async("after_run", *run.after_run_args())
+                except BaseException as error:
+                    failure = run.record_error(error)
+                    if failure is not None:
+                        with preserve_failure(failure):
+                            if args := run.failure_hook_args():
+                                await self._call_runtime_plugins_async("run_failed", *args, primary=failure)
+                        if failure is error:
+                            raise
+                        raise failure
         return run.result

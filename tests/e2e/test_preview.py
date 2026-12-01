@@ -33,6 +33,17 @@ def test_planned_calls_in_actual_review(tmp_path,toolchain,browser_runtime,targe
 class Work:
     def run_pure(self, inputs, params):
         return {}
+
+@node(id="fixture.loop",node_type="vibeflow.type.loop",contract={},link_adapter=True)
+class Loop:
+    def run_pure(self, inputs, params):
+        return {"max_iterations": 1, "stop_after": 1}
+
+    def link_inputs(self, inputs, params):
+        return {}
+
+    def link_outputs(self, outputs, params):
+        return {}
 ''')
         work=tmp_path
     else:
@@ -40,13 +51,15 @@ class Work:
         write(work / "project_rules.jsonc",{"rulesets":[]});write(app / "root_rules.jsonc",{"rulesets":[]})
         write(app / "nodes/work.mjs",'''import {defineNode} from "@vibeflow/plugin";
 export const work=defineNode({id:"fixture.work",node_type:"vibeflow.type.process",rulesets:[],contract:{},run(){return {};}});
+export const loop=defineNode({id:"fixture.loop",node_type:"vibeflow.type.loop",contract:{},
+    run(){return {max_iterations:1,stop_after:1};},link_inputs(){return {};},link_outputs(){return {};}});
 ''')
     write(app / "vibeflow_project.jsonc",{"project_target":target,"architecture":{"documents":[{
         "workflow":"configs/planned.jsonc","document":"ARCHITECTURE.jsonc"}]}})
     calls=[call("future",status="planned",node_type="vibeflow.type.workflow",workflow_operations=[{"operation":"wait"}]),
         call("first","draft.body"),call("second","draft.body"),
-        call("empty","draft.empty"),call("loop","vibeflow.loop.while",requires=[],provides=[],
-            loop={"body":"draft.body","max_iterations":1,"stop_after":1}),
+        call("empty","draft.empty"),call("loop","fixture.loop",
+            link={"kind":"nodeset","ref":"draft.body"}),
         call("override","draft.blocking",status="planned",planned_behavior="transparent")]
     definitions=[definition("draft.body","transparent",[call("child",status="planned")]),
         definition("draft.empty","blocking"),definition("draft.blocking","blocking",[call("work")])]
@@ -83,6 +96,10 @@ def test_review_preview_user_controls(tmp_path, browser_runtime):
         "documents":[{"workflow":"configs/config_with_imports.jsonc", "document":"ARCHITECTURE.jsonc"}]}})
     cli(source, "review", "--workspace", source / "vibeflow_config.jsonc", "--config",
         source / "project/configs/config_with_imports.jsonc")
+    document = (source / "project/ARCHITECTURE.jsonc").read_text(encoding="utf-8")
+    architecture = json.loads("\n".join(line for line in document.splitlines() if not line.startswith("//")))
+    assert "workflow-details" in architecture["details_command"]
+    assert "rule_plans" not in architecture["implementation_graph"]
     result = command("node", ROOT / "tests/e2e/browser/preview.cjs", browser_runtime / "package.json",
         source / "vibeflow-preview.html", cwd=tmp_path)
     assert json.loads(result.stdout)["errors"] == []

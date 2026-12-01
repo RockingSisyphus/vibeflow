@@ -12,9 +12,12 @@ def load_plugin_definition(source, *, owner, workspace, node_command, loading_co
     return load_plugin(source, root=owner.path, project_config=owner.project_config, node_command=node_command,
                        toolchain_root=getattr(owner, "toolchain_root", None))
 
-def load_builtin_definition():
+
+def load_builtin_definitions():
+    from vibeflow.targets.javascript.flow_kinds import builtin_flow_kinds
     from vibeflow.targets.javascript.rules.plugin import builtin_plugin
-    return builtin_plugin()
+
+    return (builtin_plugin(), *builtin_flow_kinds())
 
 
 def plugin_source_paths(definition, contribution, *, owner, workspace, package, node_command, syntax_cache=None):

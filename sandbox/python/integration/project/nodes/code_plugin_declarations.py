@@ -3,7 +3,7 @@ from vibeflow.core.descriptors.decode import decode_resource
 
 resource_0 = node(**{'node_type': 'vibeflow.type.process', 'id': 'sandbox.add_final_to_dead',
  'display_name': 'Add Final To Dead',
- 'description': 'Extends the deliberately dead decision branch using a '
+ 'description': 'Extends the deliberately dead conditional branch using a '
                 'distinct, type-owned contract.',
  'version': '0.1.0',
  'author': None,
@@ -762,7 +762,7 @@ resource_22 = node(**{'node_type': 'vibeflow.type.process', 'id': 'bad.node_call
             'ref': 'illegal_nodes/coupling_cases.py',
             'export': 'DirectNodeCallNode'}})
 
-resource_23 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'sandbox.done_check',
+resource_23 = node(**{'node_type': 'vibeflow.type.process', 'id': 'sandbox.done_check',
  'display_name': 'Done Check',
  'description': 'Checks whether the loop reached its target.',
  'version': '0.1.0',
@@ -1612,7 +1612,7 @@ resource_52 = node(**{'node_type': 'vibeflow.type.process', 'id': 'bad.long_sour
 
 resource_53 = node(**{'node_type': 'vibeflow.type.process', 'id': 'sandbox.loop_back',
  'display_name': '回环输入改写',
- 'description': '把本轮核心计算结果写回 value.in，作为下一轮准备阶段的输入；该节点用于验证显式回环边不会绕过 decision。',
+ 'description': '把本轮核心计算结果写回 value.in，作为下一轮准备阶段的输入；该节点用于验证显式回环边不会绕过条件。',
  'version': '0.1.0',
  'author': None,
  'tags': ['sandbox'],
@@ -2914,7 +2914,7 @@ resource_92 = node(**{'node_type': 'vibeflow.type.terminal', 'id': 'sandbox.revi
             'ref': 'nodes/legal_math_nodes.py',
             'export': 'ReviewJoinEndNode'}})
 
-resource_93 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'sandbox.route_decision',
+resource_93 = node(**{'node_type': 'vibeflow.type.process', 'id': 'sandbox.route_by_threshold',
  'display_name': '循环或退出决策',
  'description': '根据核心计算结果选择继续回环还是进入外部后处理；它是综合图中的菱形判断节点，所有出口都必须声明 when '
                 '条件并能通向结束节点。',
@@ -2948,10 +2948,10 @@ resource_93 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'sandbox.rout
                       'targets': ['python'],
                       'source': {'kind': 'file',
                                  'ref': 'nodes/legal_comprehensive_nodes.py',
-                                 'export': 'RouteDecisionNode'}}],
+                                 'export': 'RouteByThresholdNode'}}],
  'source': {'kind': 'file',
             'ref': 'nodes/legal_comprehensive_nodes.py',
-            'export': 'RouteDecisionNode'}})
+            'export': 'RouteByThresholdNode'}})
 
 resource_94 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.add_pair',
  'display_name': 'Semantic Add Pair',
@@ -3088,7 +3088,7 @@ resource_97 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.bran
             'ref': 'nodes/legal_semantic_nodes.py',
             'export': 'SemanticBranchTypeConsumerNode'}})
 
-resource_98 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'semantic.compare_gt',
+resource_98 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.compare_gt',
  'display_name': 'Semantic Compare Greater Than',
  'description': 'Compares calc.c and calc.d and emits route.branch for left or '
                 'right branch selection.',
@@ -3264,7 +3264,7 @@ resource_102 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.fin
             'ref': 'nodes/legal_semantic_nodes.py',
             'export': 'SemanticFinalizeNode'}})
 
-resource_103 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'semantic.inactive_route',
+resource_103 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.inactive_route',
  'display_name': 'Semantic Inactive Route',
  'description': 'Emits an inactive boolean route used to verify explicit '
                 'any_active join behavior.',
@@ -3482,7 +3482,7 @@ resource_107 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.joi
 resource_108 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.left_adjust',
  'display_name': 'Semantic Left Adjust',
  'description': 'Adds a configured bonus to calc.scaled after the left '
-                'decision branch is selected.',
+                'conditional branch is selected.',
  'version': '0.1.0',
  'author': None,
  'tags': ['semantic'],
@@ -3540,7 +3540,7 @@ resource_111 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.lef
             'ref': 'nodes/legal_semantic_nodes.py',
             'export': 'SemanticLeftValueNode'}})
 
-resource_112 = node(**{'node_type': 'vibeflow.type.decision', 'id': 'semantic.loop_done',
+resource_112 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.loop_done',
  'display_name': 'Semantic Loop Done',
  'description': 'Compares loop.next with target and emits loop.done for loop '
                 'routing.',
@@ -3763,7 +3763,7 @@ resource_117 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.out
 resource_118 = node(**{'node_type': 'vibeflow.type.process', 'id': 'semantic.right_adjust',
  'display_name': 'Semantic Right Adjust',
  'description': 'Subtracts a configured penalty from calc.scaled after the '
-                'right decision branch is selected.',
+                'right conditional branch is selected.',
  'version': '0.1.0',
  'author': None,
  'tags': ['semantic'],

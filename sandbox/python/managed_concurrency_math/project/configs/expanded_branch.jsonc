@@ -1,0 +1,90 @@
+{
+  "type_key": "managed_math.expanded_branch",
+  "display_name": "展开式",
+  "description": "分别求平方项、乘积项，然后相减",
+  "requires": [
+    {
+      "type": "problem",
+      "cardinality": "exactly_one",
+      "display_name": "Problem"
+    }
+  ],
+  "provides": [
+    {
+      "key": "expanded",
+      "type": "expanded",
+      "display_name": "Expanded"
+    }
+  ],
+  "rulesets": [
+    "vibeflow.workflow"
+  ],
+  "pipeline": {
+    "inputs": [
+      {
+        "key": "problem",
+        "type": "problem",
+        "required": true,
+        "display_name": "Problem"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "begin",
+        "definition_id": "managed_math.terminal",
+        "display_name": "展开式开始",
+        "description": "将操作数交给内部公式"
+      },
+      {
+        "id": "terms",
+        "definition_id": "managed_math.inner",
+        "display_name": "并发计算两项",
+        "description": "并发计算平方项并管理主、备用乘积任务",
+        "link": {
+          "kind": "nodeset",
+          "ref": "managed_math.terms"
+        }
+      },
+      {
+        "id": "subtract",
+        "definition_id": "managed_math.subtract",
+        "display_name": "平方项减乘积项",
+        "description": "计算 (x + y)² − 4xy"
+      },
+      {
+        "id": "done",
+        "definition_id": "managed_math.terminal",
+        "display_name": "展开式结束",
+        "description": "把展开式的结果交回外层"
+      }
+    ],
+    "edges": [
+      {
+        "from": "begin",
+        "to": "terms",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "terms",
+        "to": "subtract",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "subtract",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      }
+    ],
+    "outputs": [
+      {
+        "type": "expanded",
+        "as": "expanded",
+        "display_name": "Expanded",
+        "cardinality": "exactly_one"
+      }
+    ]
+  }
+}

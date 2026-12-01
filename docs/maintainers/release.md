@@ -6,18 +6,33 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.6.0，使用 Workflow ABI v17、Plugin ABI v6、Python AOT v13、JavaScript AOT v6、Rule ABI v5 和预览快照 v7。先为配置中的每条边填写两个角色，再重新构建 Python bundle 和 JavaScript AOT。NodeType、调用参数、编译边及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.6.1，使用 Workflow ABI v19、Plugin ABI v6、Python AOT v13、JavaScript AOT v6 和 Rule ABI v5。预览生成 v9 快照，查看器可读取 v7 与 v8 历史。NodeType、调用参数、显式边角色及协作协议的迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.6.1 本地构建
+
+Workflow 架构正文保留流程、契约和实现定位。用 `workflow-details` 查询生效规则、NodeType 默认绑定和可用资源。新版 HTML 从 v9 快照显示节点的局部规则覆盖，并提供同一条查询命令。开发与用户手册已更新使用场景与命令。 [架构阅读与维护](../../distribution/docs/user/architecture.md)
+
+2026-11-30，`python tools/verify_project.py --full --workers 8` 的五个阶段全部通过，772 项端到端测试与 2 个子测试通过。使用 `python distribution/build.py --profile all` 构建两个本地 ZIP，两份文件均与门禁验收的对应候选 ZIP 逐字节一致。
+
+分别解压最终 ZIP，验证内核、随包文档、两种 Target 的架构校验、`workflow-details` 和 v9 快照。移除解压工作区后，Python bundle 和 Node.js AOT 独立运行，返回各自契约声明的输出。两包内核字节一致。Python 示例审查为 `CONCERNS`，其报告仍包含 1.6.0 已有的两条 JavaScript 示例语法树重复警告，错误数为零。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.6.1.zip` | 2,436,444 |
+| `vibeflow-distribution-autonomous-1.6.1.zip` | 2,435,977 |
+
+两份 ZIP 和 `SHA256SUMS-1.6.1.txt` 保存在 `dist/`，校验通过。
 
 ## 1.6.0 本地构建
 
-2026-11-28 使用 `python distribution/build.py --profile all` 构建，构建器的仓库自检通过。分别解压两份最终 ZIP，验证包内版本和内核，重命名项目根后运行 Python、JavaScript 示例的审查与构建。移除解压工作区后，Python bundle 和 Node.js AOT 均独立运行并返回预期业务输出。两个包的内核字节一致。
+2026-11-28 使用 `python distribution/build.py --profile all` 构建，预览快照为 v7，构建器的仓库自检通过。分别解压两份最终 ZIP，验证包内版本和内核，重命名项目根后运行 Python、JavaScript 示例的审查与构建。移除解压工作区后，Python bundle 和 Node.js AOT 均独立运行并返回预期业务输出。两个包的内核字节一致。
 
 | 本地包 | 字节数 |
 | --- | ---: |
 | `vibeflow-distribution-1.6.0.zip` | 2,453,624 |
 | `vibeflow-distribution-autonomous-1.6.0.zip` | 2,453,158 |
 
-两份 ZIP 与 `SHA256SUMS-1.6.0.txt` 保存在 `dist/`，校验通过。
+两份 ZIP 与 `SHA256SUMS-1.6.0.txt` 随 1.6.1 构建转入 `archive/`，校验通过。
 
 ## 1.5.6 本地构建
 
@@ -96,7 +111,7 @@ Node 通过固定的 `context.workflow` 方法使用协作会话，运行输入�
 
 Loop 的 `max_iterations: null` 支持持续运行，省略时默认 1000；取消等待与停止清理行为保持有效。旧 ABI 和 AOT 通过既有版本检查拒绝，需重新构建。当时的本地验收历史可从 Git 追溯。
 
-## 1.4.5 构建内容
+## 1.4.5 历史构建内容
 
 审核出口统一为 Architecture 和离线 HTML，结果 JSON 写到标准输出。保留 Mermaid 文本导出；旧静态附件与字符流程图的生成链、命令、依赖和查看器模式彻底移除。浏览器验收使用独立测试依赖，不随分发包交付。旧 review 输出参数明确拒绝，帮助文案与实际参数同步。
 
@@ -118,7 +133,7 @@ HTML 查看器的互不连通分支改为独立布局后按快照节点的首次
 
 JavaScript 最小模板为执行探针生成的 `run_artifacts/` 显式声明目录用途，避免正常执行探针后被根目录布局规则拒绝 review；其他默认治理规则保持有效。
 
-本轮 JavaScript 相关 pytest 为 1188 passed、0 failed、0 skipped；当前锁定图形环境（Mermaid 11.17.2）的补验为 147 passed、0 failed、0 skipped；含 Node 与真实 Chromium 的 JS integration 为 51 passed、0 failed、0 skipped。解压后的连续操作验收暴露上述模板目录问题后，补丁通过发行架构、两个 profile 与确定性相关的 34 项定向回归（0 failed、0 skipped）。补验包含重叠用例，不将各组 pytest 数量相加解释为独立覆盖数。本轮未重跑完整仓库门禁或远端 CI。内存测量与其他行为验证边界见 [JS 检查会话](javascript-check-sessions.md)。
+本轮 JavaScript 相关 pytest 为 1188 passed、0 failed、0 skipped；当时锁定的图形环境（Mermaid 11.17.2）的补验为 147 passed、0 failed、0 skipped；含 Node 与真实 Chromium 的 JS integration 为 51 passed、0 failed、0 skipped。解压后的连续操作验收暴露上述模板目录问题后，补丁通过发行架构、两个 profile 与确定性相关的 34 项定向回归（0 failed、0 skipped）。补验包含重叠用例，不将各组 pytest 数量相加解释为独立覆盖数。本轮未重跑完整仓库门禁或远端 CI。内存测量与其他行为验证边界见 [JS 检查会话](javascript-check-sessions.md)。
 
 本地 collaborative / autonomous 两个 1.4.3 ZIP 已构建，从最终 ZIP 解压后通过内核检查、Python 模板验证、JS 构建、Node 执行探针及执行后的 review（PASS、预览已发布）。两个 profile 的内核字节一致，确认从包内 ZIP 导入；与现有 1.4.2 相比，内核内容仅两个 JS 分析文件变化，另有上述 JS 模板目录声明修复。包内 8 节点 / 8 文件空图 review 的 `tsc --api` 峰值为 1、RSS 合计峰值 252.9 MiB，退出后未发现编译服务残留。1.4.2 ZIP 和校验文件已保留原始字节归档；当前 ZIP 与 SHA256SUMS 位于 `dist`。这表示本地包验证完成，未上传 GitHub、打标签或部署业务。
 

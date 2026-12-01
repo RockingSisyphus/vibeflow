@@ -12,7 +12,7 @@ def project_block_entry(root, selected):
     return replace(root, nodes=nodes, routes=routes, order=selected.nodes,
         entries=(selected.start,), exits=tuple(n for n in root.exits if n in active),
         inputs=inputs, outputs=outputs,
-        contains_global_state=any(n.contains_global_state for n in nodes))
+        required_features=tuple(sorted({feature for node in nodes for feature in node.required_features})))
 
 
 def select_workflow_entry(plan, entry=None):

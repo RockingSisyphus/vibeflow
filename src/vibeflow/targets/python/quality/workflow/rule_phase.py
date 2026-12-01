@@ -21,7 +21,7 @@ def workflow_invocations(graph):
 
 def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
     phase="static", purity_policy=None, quality_policy=None,
-    global_config=None, compiled=None, compilation_findings=(), source_report=None,
+    global_config=None, compiled=None, source_report=None,
     implementation_facts=None, compilations=None):
     """Import has declaration/source facts; compiled facts exist only afterwards."""
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
@@ -59,7 +59,9 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
             try:
                 compiled_cache[key] = GraphCompiler().compile_with_findings(item.graph, registry=registry,
                     owner=item.owner, call_path=item.call_path, implementation_facts=implementation_facts,
-                    compilations=compilations, declaration_only=item.declaration_only or item.planned).compiled_graph
+                    compilations=compilations, declaration_only=item.declaration_only or item.planned,
+                    checked_execution=(compiled.execution_domains.for_block(item.call_path)
+                        if item.call_path and not (item.declaration_only or item.planned) else None)).compiled_graph
             except GraphCompileError as exc:
                 compiled_cache[key] = None
                 _append_findings(state, (HealthFinding(rule_id=exc.rule_id, severity="error",
@@ -114,7 +116,7 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
             if not invocation.declaration_only:
                 facts["call"] = invocation.call
             if current_compiled is not None:
-                facts.update(compiled=current_compiled, compilation_findings=compilation_findings)
+                facts["compiled"] = current_compiled
             subject = {"kind": "nodeset_definition" if invocation.declaration_only else "workflow", "id": owner, "owner": owner}
             if not invocation.declaration_only:
                 subject.update(call_id="/".join(path), call_path=path)

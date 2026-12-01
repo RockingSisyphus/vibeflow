@@ -20,95 +20,61 @@
       {
         "display_name": "Outer Bool Loop",
         "description": "Runs until the outer body emits outer.done while the inner loop uses stop_after.",
-        "requires": [
-          {
-            "type": "outer.current",
-            "cardinality": "exactly_one",
-            "display_name": "Outer Current"
-          },
-          {
-            "type": "total.current",
-            "cardinality": "exactly_one",
-            "display_name": "Total Current"
-          }
-        ],
-        "provides": [
-          {
-            "key": "total.final",
-            "type": "total.final",
-            "display_name": "Total Final"
-          },
-          {
-            "key": "outer.final",
-            "type": "outer.final",
-            "display_name": "Outer Final"
-          },
-          {
-            "key": "outer.done",
-            "type": "outer.done",
-            "display_name": "Outer Done"
-          },
-          {
-            "key": "outer.iterations",
-            "type": "outer.iterations",
-            "display_name": "Outer Iterations"
-          },
-          {
-            "key": "inner.iterations.history",
-            "type": "inner.iterations.history",
-            "display_name": "Inner Iterations History"
-          }
-        ],
-        "loop": {
-          "body": "loop.outer_accumulate_body",
-          "max_iterations": 5,
-          "stop_when": {
-            "from": "outer.done",
-            "equals": true
-          },
-          "carry": [
-            {
-              "from": "outer.current",
-              "as": "outer.current",
-              "update": "outer.current"
-            },
-            {
-              "from": "total.current",
-              "as": "total.current",
-              "update": "total.current"
-            }
-          ],
-          "collect": [
-            {
-              "from": "inner.iterations",
-              "as": "inner.iterations.history"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "total.current",
-              "as": "total.final"
-            },
-            {
-              "from": "outer.current",
-              "as": "outer.final"
-            },
-            {
+        "link": {
+          "kind": "nodeset",
+          "ref": "loop.outer_accumulate_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "stop_when": {
               "from": "outer.done",
-              "as": "outer.done"
+              "equals": true
             },
-            {
-              "from": "loop.iterations",
-              "as": "outer.iterations"
-            },
-            {
-              "from": "inner.iterations.history",
-              "as": "inner.iterations.history"
-            }
-          ]
+            "carry": [
+              {
+                "from": "outer.current",
+                "as": "outer.current",
+                "update": "outer.current"
+              },
+              {
+                "from": "total.current",
+                "as": "total.current",
+                "update": "total.current"
+              }
+            ],
+            "collect": [
+              {
+                "from": "inner.iterations",
+                "as": "inner.iterations.history"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "total.current",
+                "as": "total.final"
+              },
+              {
+                "from": "outer.current",
+                "as": "outer.final"
+              },
+              {
+                "from": "outer.done",
+                "as": "outer.done"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "outer.iterations"
+              },
+              {
+                "from": "inner.iterations.history",
+                "as": "inner.iterations.history"
+              }
+            ]
+          }
         },
         "id": "outer_loop",
-        "definition_id": "vibeflow.loop.while"
+        "definition_id": "sandbox.loop.outer_accumulation"
       },
       {
         "display_name": "End",

@@ -121,6 +121,8 @@ def node_contract_check(
                     if output_members
                     else "Readonly<Record<never, never>>"
                 )
+                if node.link_kind:
+                    output_type = "Readonly<Record<string, unknown>>"
                 params_type = _node_params_type(
                     node.params,
                     implementation_metadata,

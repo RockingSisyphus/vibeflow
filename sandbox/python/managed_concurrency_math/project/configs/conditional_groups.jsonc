@@ -1,0 +1,183 @@
+{
+  "rulesets": [
+    "vibeflow.workflow"
+  ],
+  "plugins": [
+    {
+      "source": {
+        "kind": "file",
+        "ref": "plugins/formula/plugin.py"
+      }
+    }
+  ],
+  "nodeset_imports": [
+    {
+      "path": "alternatives.jsonc"
+    },
+    {
+      "path": "terms.jsonc"
+    },
+    {
+      "path": "expanded_branch.jsonc"
+    }
+  ],
+  "pipeline": {
+    "entry_mode": "async",
+    "inputs": [
+      {
+        "key": "problem",
+        "type": "problem",
+        "required": true,
+        "display_name": "操作数和场景"
+      },
+      {
+        "key": "group_mode",
+        "type": "group_mode",
+        "required": true,
+        "display_name": "计算组"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "definition_id": "managed_math.terminal",
+        "display_name": "开始",
+        "description": "接收操作数与计算组"
+      },
+      {
+        "id": "choose",
+        "definition_id": "managed_math.select_group",
+        "display_name": "选计算组",
+        "description": "按输入选择展开组或管理组"
+      },
+      {
+        "id": "square",
+        "definition_id": "managed_math.sum_square",
+        "display_name": "求 (x + y)²",
+        "description": "展开组的平方项"
+      },
+      {
+        "id": "product",
+        "definition_id": "managed_math.product",
+        "display_name": "求 4xy",
+        "description": "展开组的乘积项"
+      },
+      {
+        "id": "race",
+        "definition_id": "managed_math.outer",
+        "display_name": "并发择优",
+        "description": "管理两种平方算法",
+        "link": {
+          "kind": "nodeset",
+          "ref": "managed_math.alternatives"
+        }
+      },
+      {
+        "id": "offset",
+        "definition_id": "managed_math.offset_term",
+        "display_name": "取常数 3",
+        "description": "管理组的常数项"
+      },
+      {
+        "id": "expanded_join",
+        "definition_id": "managed_math.expanded_group_result",
+        "display_name": "展开组汇合",
+        "description": "等待平方项和乘积项",
+        "join_policy": "all"
+      },
+      {
+        "id": "managed_join",
+        "definition_id": "managed_math.managed_group_result",
+        "display_name": "管理组汇合",
+        "description": "等待并发择优结果和常数项",
+        "join_policy": "all"
+      },
+      {
+        "id": "end",
+        "definition_id": "managed_math.terminal",
+        "display_name": "交付结果",
+        "description": "接收本轮选中组的结果"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "choose",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "choose",
+        "to": "square",
+        "schedule": true,
+        "transfer": true,
+        "when": "group == 'expanded'"
+      },
+      {
+        "from": "choose",
+        "to": "product",
+        "schedule": true,
+        "transfer": true,
+        "when": "group == 'expanded'"
+      },
+      {
+        "from": "choose",
+        "to": "race",
+        "schedule": true,
+        "transfer": true,
+        "when": "group == 'managed'"
+      },
+      {
+        "from": "choose",
+        "to": "offset",
+        "schedule": true,
+        "transfer": false,
+        "when": "group == 'managed'"
+      },
+      {
+        "from": "square",
+        "to": "expanded_join",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "product",
+        "to": "expanded_join",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "race",
+        "to": "managed_join",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "offset",
+        "to": "managed_join",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "expanded_join",
+        "to": "end",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "managed_join",
+        "to": "end",
+        "schedule": true,
+        "transfer": false
+      }
+    ],
+    "outputs": [
+      {
+        "type": "group_result",
+        "as": "result",
+        "display_name": "公式结果",
+        "cardinality": "exactly_one"
+      }
+    ]
+  }
+}

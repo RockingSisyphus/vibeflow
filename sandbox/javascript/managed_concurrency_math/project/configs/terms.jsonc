@@ -1,0 +1,133 @@
+{
+  "type_key": "managed_math.terms",
+  "display_name": "展开式计算组",
+  "description": "计算平方与乘积，主乘积任务可由备用任务接替",
+  "requires": [
+    {
+      "type": "problem",
+      "cardinality": "exactly_one",
+      "display_name": "Problem"
+    }
+  ],
+  "provides": [
+    {
+      "key": "sum_square",
+      "type": "sum_square",
+      "display_name": "Sum square"
+    },
+    {
+      "key": "product",
+      "type": "product",
+      "display_name": "Product"
+    },
+    {
+      "key": "backup_product",
+      "type": "backup_product",
+      "display_name": "Backup product"
+    }
+  ],
+  "rulesets": [
+    "vibeflow.workflow"
+  ],
+  "pipeline": {
+    "inputs": [
+      {
+        "key": "problem",
+        "type": "problem",
+        "required": true,
+        "display_name": "Problem"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "begin",
+        "definition_id": "managed_math.terminal",
+        "display_name": "启动各项",
+        "description": "发起平方任务和两个乘积任务"
+      },
+      {
+        "id": "fast",
+        "definition_id": "managed_math.sum_square",
+        "display_name": "平方项 (x + y)²",
+        "description": "先加和再平方"
+      },
+      {
+        "id": "slow",
+        "definition_id": "managed_math.product",
+        "display_name": "主乘积 4xy",
+        "description": "计算主来源的乘积"
+      },
+      {
+        "id": "backup",
+        "definition_id": "managed_math.backup_product",
+        "display_name": "备用乘积 4xy",
+        "description": "主任务失败或超时时仍可提供结果"
+      },
+      {
+        "id": "done",
+        "definition_id": "managed_math.terminal",
+        "display_name": "各项收束",
+        "description": "各任务结束或取消后交回结果",
+        "join_policy": "all"
+      }
+    ],
+    "edges": [
+      {
+        "from": "begin",
+        "to": "fast",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "begin",
+        "to": "slow",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "begin",
+        "to": "backup",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "fast",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "slow",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "backup",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      }
+    ],
+    "outputs": [
+      {
+        "type": "sum_square",
+        "as": "sum_square",
+        "display_name": "Sum square",
+        "cardinality": "optional_one"
+      },
+      {
+        "type": "product",
+        "as": "product",
+        "display_name": "Product",
+        "cardinality": "optional_one"
+      },
+      {
+        "type": "backup_product",
+        "as": "backup_product",
+        "display_name": "Backup product",
+        "cardinality": "optional_one"
+      }
+    ]
+  }
+}

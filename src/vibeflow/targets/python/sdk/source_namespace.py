@@ -36,7 +36,10 @@ class SourceNamespace:
 
     def load(self, path):
         path = Path(path).resolve()
-        parts = path.relative_to(self.directory).with_suffix("").parts
+        relative = path.relative_to(self.directory)
+        suffix = next((item for item in importlib.machinery.EXTENSION_SUFFIXES
+                       if relative.name.endswith(item)), relative.suffix)
+        parts = (*relative.parts[:-1], relative.name.removesuffix(suffix))
         if parts[-1] == "__init__":
             parts = parts[:-1]
         with self._load_lock:

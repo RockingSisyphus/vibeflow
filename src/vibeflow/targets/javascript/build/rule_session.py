@@ -19,7 +19,7 @@ from vibeflow.core.rules.selection import resolve_node_selection
 from vibeflow.core.rules.planning import graph_rule_subjects, graph_rule_tasks, scoped_graph
 from vibeflow.targets.shared.rule_support.source_quality import bound_source_quality_defaults
 from vibeflow.targets.shared.quality_support import SourceQualityFacts, QualityPolicy
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
+from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.targets.javascript.build.plugin_session import JavascriptPluginSession
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
 from vibeflow.targets.javascript.frontend.plugin_descriptors import JavascriptPluginError
@@ -104,8 +104,7 @@ def node_definition_calls(graph: Any) -> dict[str, list[tuple[str, ...]]]:
         for node in subject.graph.nodes:
             if node.status == STATUS_PLANNED:
                 continue
-            target = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
-            if target not in subject.available_nodeset_types:
+            if node.definition_id not in subject.available_nodeset_types:
                 result.setdefault(node.definition_id, []).append((*subject.call_path, node.id))
     return result
 

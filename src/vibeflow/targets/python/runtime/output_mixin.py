@@ -6,7 +6,6 @@ from vibeflow.core.contracts import CARDINALITY_ALL, CARDINALITY_EXACTLY_ONE, CA
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
 from vibeflow.targets.python.runtime.planning import NodeFrame
 from vibeflow.targets.python.runtime.types import _RuntimeState
-from vibeflow.targets.python.runtime.values import _store_output
 
 class RuntimeOutputMixin:
     def _publish_outputs(
@@ -50,17 +49,19 @@ class RuntimeOutputMixin:
         for output in self._plan.block.outputs:
             matches = sorted(state.output_candidates.get(output.type, ()),
                 key=lambda item: self._plan.order.index(item.source_node) if item.source_node in self._plan.order else -1)
+            if self._plan.block.single_call:
+                matches = [item for item in matches if item.key == output.as_key]
             if output.cardinality == CARDINALITY_EXACTLY_ONE:
                 if len(matches) != 1:
                     raise PipelineRuntimeError(f"pipeline output type '{output.type}' expected exactly one value, got {len(matches)}")
-                _store_output(state.result, output.as_key, matches[0])
+                state.result.set_output(output.as_key, matches[0])
             elif output.cardinality == CARDINALITY_OPTIONAL_ONE:
                 if len(matches) > 1:
                     raise PipelineRuntimeError(f"pipeline output type '{output.type}' expected at most one value, got {len(matches)}")
                 if matches:
-                    _store_output(state.result, output.as_key, matches[0])
+                    state.result.set_output(output.as_key, matches[0])
             elif output.cardinality == CARDINALITY_ALL:
-                state.result.set(output.as_key, [match.to_input() for match in matches])
+                state.result.set_output(output.as_key, tuple(matches))
 
     def _mark_node_run(self, node_name: str) -> None:
         self._node_runs[node_name] = self._node_runs.get(node_name, 0) + 1

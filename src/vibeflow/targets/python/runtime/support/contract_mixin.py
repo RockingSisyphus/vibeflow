@@ -9,6 +9,7 @@ from vibeflow.core.contracts import (
     CARDINALITY_EXACTLY_ONE,
     CARDINALITY_OPTIONAL_ONE,
     DataEnvelope,
+    RunResult,
 )
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
 from vibeflow.targets.python.runtime.planning import NodeFrame
@@ -31,7 +32,7 @@ class RuntimeContractMixin:
                 )
 
     def _new_state(self, initial: Mapping[str, Any]) -> _RuntimeState:
-        state = _RuntimeState(inboxes={name: [] for name in self._frames})
+        state = _RuntimeState(inboxes={name: [] for name in self._frames}, result=RunResult())
         input_envelopes = []
         for provider in self._plan.block.inputs:
             if provider.key not in initial:

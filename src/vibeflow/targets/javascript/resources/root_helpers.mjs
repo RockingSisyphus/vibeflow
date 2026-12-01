@@ -20,6 +20,7 @@ function createRoot(workflow, schemas, normalized) {
     workflowSession: normalized.workflowSession,
     controller,
     runtimePlugins: [],
+    flowFailureObservers: new Map(),
   };
   const onAbort = () => {
     try { root.statusStopping?.(); }
@@ -76,8 +77,8 @@ function recordRunFailure(root, error, {cleanup = false} = {}) {
   return error;
 }
 
-function recordExecutionFailure(root, cause, workflow = root.workflow, path = [], nodeId = "") {
-  return recordRunFailure(root, ensureErrorLocation(cause, workflow, path, nodeId));
+function recordExecutionFailure(root, cause, workflow = root.workflow, path = [], nodeId = "", options) {
+  return recordRunFailure(root, ensureErrorLocation(cause, workflow, path, nodeId), options);
 }
 
 function runtimeFailureDetails(failure, location = {}) {
@@ -96,6 +97,10 @@ function finishRootRun(root, outputs) {
   }
   const failure = root.failure;
   if (failure) {
+    for (const observer of root.flowFailureObservers.values()) {
+      try { observer.report(failure); }
+      catch (cause) { recordRunFailure(root, ensureErrorLocation(cause, root.workflow, []), {cleanup: true}); }
+    }
     if (root.observationFailure && root.observationFailure !== failure.cause) {
       recordRunFailure(root, ensureErrorLocation(root.observationFailure, root.workflow, []), {cleanup: true});
     }
@@ -110,17 +115,21 @@ function finishRootRun(root, outputs) {
   return outputs;
 }
 
-function* staticWorkflowLifecycle(workflow, schemas, plugins, factories, executeRoot, hook, dispose, inputs, options) {
+function* staticWorkflowLifecycle(workflow, schemas, plugins, factories, executeRoot, hook, dispose, asynchronous, inputs, options) {
   const root = prepareWorkflowInvocation(workflow, schemas, options);
   let outputs, pluginsReady = false;
+  const lockLocation = {blockPath: "pipeline", path: []};
   try {
     try {
+      const acquisition = acquireExecutionLock(root, workflow.execution_lock, null, lockLocation, asynchronous);
+      root.executionLease = acquisition instanceof Promise ? yield acquisition : acquisition;
+      checkRootRun(root);
       createRuntimePlugins(root, plugins, factories);
       pluginsReady = true;
       checkRootRun(root);
       yield hook(root, "beforeRun", {inputKeys: Object.keys(inputs || {}).sort()});
       checkRootRun(root);
-      outputs = (yield executeRoot(inputs, root, [])).publicOutputs;
+      outputs = yield executeRoot(inputs, root, []);
       checkRootRun(root);
       yield hook(root, "afterRun", {outputKeys: Object.keys(outputs).sort()});
       checkRootRun(root);
@@ -130,7 +139,8 @@ function* staticWorkflowLifecycle(workflow, schemas, plugins, factories, execute
         yield hook(root, "runFailed", runtimeFailureDetails(root.failure), true);
       }
     } finally {
-      yield dispose(root);
+      try { yield dispose(root); }
+      finally { releaseExecutionLock(root, root.executionLease, lockLocation); }
     }
     return finishRootRun(root, outputs);
   } finally {
@@ -138,21 +148,21 @@ function* staticWorkflowLifecycle(workflow, schemas, plugins, factories, execute
   }
 }
 
-function createStaticWorkflow(run, hook, dispose, workflowMetadata, schemaCatalog, descriptors, factories, executeRoot) {
+function createStaticWorkflow(run, hook, dispose, asynchronous, workflowMetadata, schemaCatalog, descriptors, factories, executeRoot) {
   const workflow = deepFreeze(workflowMetadata);
   const plugins = deepFreeze(descriptors);
   assertWorkflowAbi(workflow);
   return function invokeWorkflow(inputs, options) {
     return run(staticWorkflowLifecycle(
-      workflow, schemaCatalog, plugins, factories, executeRoot, hook, dispose, inputs, options,
+      workflow, schemaCatalog, plugins, factories, executeRoot, hook, dispose, asynchronous, inputs, options,
     ));
   };
 }
 
 function createStaticWorkflowSync(...setup) {
-  return createStaticWorkflow(runLifecycleSync, invokeRuntimeHookSync, disposeRuntimePluginsSync, ...setup);
+  return createStaticWorkflow(runLifecycleSync, invokeRuntimeHookSync, disposeRuntimePluginsSync, false, ...setup);
 }
 
 function createStaticWorkflowAsync(...setup) {
-  return createStaticWorkflow(runLifecycleAsync, invokeRuntimeHookAsync, disposeRuntimePluginsAsync, ...setup);
+  return createStaticWorkflow(runLifecycleAsync, invokeRuntimeHookAsync, disposeRuntimePluginsAsync, true, ...setup);
 }

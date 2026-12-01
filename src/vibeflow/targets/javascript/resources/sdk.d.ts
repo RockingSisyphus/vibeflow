@@ -16,8 +16,39 @@ export function defineRule<T extends RuleOptions>(options: T): Resource & Readon
 export function defineRuleset(options: Options & {id: string; workflow_default?: boolean; graph_scope?: "current_graph" | "effective_subtree"; calls?: readonly RuleCall[]; relations?: readonly RuleRelation[]; entrypoints?: Readonly<Record<string, readonly string[]>>}): Resource;
 export function defineDataSchema(options: Options): Resource;
 export function defineBaseLib<T extends BaseLibOptions>(options: T): Resource & Readonly<Pick<T, "implementation">>;
-export const FlowKind: Readonly<{PROCESS: "process"; TERMINAL: "terminal"; DECISION: "decision"; WORKFLOW: "workflow"; GLOBAL_STATE: "global_state"}>;
-export type FlowKind = typeof FlowKind[keyof typeof FlowKind];
+export const FlowKind: Readonly<{PROCESS: "process"; TERMINAL: "terminal"; WORKFLOW: "workflow"; GLOBAL_STATE: "global_state"}>;
+export type FlowKind = string;
+export interface FlowKindOptions {
+  readonly id: string;
+}
+export function defineFlowKind(options: FlowKindOptions): Resource;
+interface LinkedChildRequest {
+  readonly inputs: Readonly<Record<string, unknown>>;
+  readonly segment: string | undefined;
+}
+export interface LinkedChildSupervisor {
+  contains(name: string): boolean;
+  skipped(name: string): boolean;
+  runChild(invoke: () => Promise<Record<string, unknown>>, parent: AbortSignal,
+    recordFailure: (error: unknown, options?: {cleanup?: boolean}) => Error): Promise<Record<string, unknown>>;
+  /** A null outcome settles this call without publishing data. */
+  runCall(name: string, invoke: () => Promise<Record<string, unknown>>,
+    stop: (reason: string) => void): Promise<Record<string, unknown> | null>;
+}
+/** Runtime for a FlowKind that manages the child bound by a Node call's link. */
+export interface CompositeContext {
+  readonly binding: Readonly<Record<string, Json>>;
+  readonly options: Readonly<Record<string, unknown>>;
+  readonly inputs: Readonly<Record<string, unknown>>;
+  readonly childInputKeys: readonly string[];
+  /** Delegate with yield* to run the linked child and receive its public outputs. */
+  runChild(inputs: Readonly<Record<string, unknown>>, segment?: string,
+    supervisor?: LinkedChildSupervisor): Generator<LinkedChildRequest, Record<string, unknown>, unknown>;
+  validateOptions(schema: Readonly<Record<string, Json>>, label?: string): void;
+  trace(kind: string, details?: Readonly<Record<string, unknown>>, boundary?: boolean): void;
+  fail(code: string, message: string): never;
+}
+export type CompositeRuntime = (context: CompositeContext) => Generator<LinkedChildRequest, Record<string, unknown>, unknown>;
 export interface NodeTypeOptions extends Options {id: string; display_name?: string; description?: string; flow_kind?: FlowKind; presentation?: Presentation & {readonly parallel_shape?: string}}
 export function defineNodeType(options: NodeTypeOptions): Resource;
 export function defineResource(options: Options & {kind: string}): Resource;

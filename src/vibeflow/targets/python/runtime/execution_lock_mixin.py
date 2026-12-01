@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, AsyncIterator, Iterator
 
-from vibeflow.core.constants import FlowKind
+from vibeflow.targets.python.runtime.flow_plugins import frame_flow_scope
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, finish_actions
 from vibeflow.targets.python.runtime.execution_locks import (
     CURRENT_EXECUTION_LEASE,
@@ -40,8 +40,6 @@ class RuntimeExecutionLockMixin:
         self._lease: ExecutionLease | None = None
         self._lease_context_token = None
         self._run_lock_tokens: list[_HeldExecutionLock] = []
-        self._global_state_started = False
-        self._global_state_nodes: list[str] = []
 
     @contextmanager
     def _start_execution_lease(self):
@@ -229,61 +227,18 @@ class RuntimeExecutionLockMixin:
 
     @contextmanager
     def _locked_frame_scope(self, frame: NodeFrame, held_lock: _HeldExecutionLock | None) -> Iterator[None]:
-        node_name = frame.id
-        definition_id = frame.definition_id
-        is_global_state = not frame.is_planned and frame.flow_kind is FlowKind.GLOBAL_STATE
-        global_state_entered = False
-        primary_error: BaseException | None = None
+        primary = None
         try:
-            # A ready invocation may have waited for another execution domain.
             self._signal.throw_if_aborted()
-            if is_global_state:
-                self._record_runtime_event(
-                    "global_state_enter",
-                    node_name,
-                    definition_id,
-                    details=self._lease_details(),
-                )
-                self._global_state_started = True
-                self._global_state_nodes.append(node_name)
-                if self._lease is not None:
-                    qualified = ".".join(
-                        self._trace_event_path((node_name,))
-                    )
-                    self._lease.global_state_nodes.append(
-                        qualified or node_name
-                    )
-                global_state_entered = True
-            yield
-        except BaseException as exc:
-            primary_error = exc
+            with frame_flow_scope(self, frame):
+                yield
+        except BaseException as error:
+            primary = error
             raise
         finally:
-            cleanup_error: BaseException | None = None
-            if global_state_entered:
-                try:
-                    details = self._lease_details()
-                    details["failed"] = primary_error is not None
-                    self._record_runtime_event(
-                        "global_state_exit",
-                        node_name,
-                        definition_id,
-                        details=details,
-                    )
-                except BaseException as exc:
-                    cleanup_error = exc
-            try:
-                if held_lock is not None:
-                    self._release_execution_lock(
-                        held_lock,
-                        node_name=node_name,
-                        definition_id=definition_id,
-                    )
-            except BaseException as exc:
-                if cleanup_error is None:
-                    cleanup_error = exc
-            if primary_error is None and cleanup_error is not None:
-                raise cleanup_error
+            if held_lock is not None:
+                finish_actions((lambda: self._release_execution_lock(
+                    held_lock, node_name=frame.id, definition_id=frame.definition_id),), primary=primary)
 
     def _lease_details(self) -> dict[str, object]:
         lease = self._lease

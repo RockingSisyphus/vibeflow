@@ -10,7 +10,8 @@ from uuid import uuid4
 from vibeflow.tooling.file_io import atomic_write
 
 
-PREVIEW_VERSION = 7
+PREVIEW_VERSION = 9
+READABLE_PREVIEW_VERSIONS = (7, 8, PREVIEW_VERSION)
 
 
 def script_call(method, value):
@@ -79,7 +80,7 @@ def reindex(root):
             value = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(value,dict):
                 raise ValueError("snapshot record must be an object")
-            if value.get("version") != PREVIEW_VERSION:
+            if value.get("version") not in READABLE_PREVIEW_VERSIONS:
                 obsolete += 1
                 continue
             if not isinstance(value, dict) or not isinstance(value.get("workflow"), dict):

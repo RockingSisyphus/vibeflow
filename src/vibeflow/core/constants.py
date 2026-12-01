@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 
-from enum import Enum
+from enum import StrEnum
 
 
-class FlowKind(Enum):
-    """Core behavior selected by a NodeType."""
+class FlowKind(StrEnum):
+    """Public names for the built-in kinds. Plugins can declare other IDs."""
 
     PROCESS = "process"
     TERMINAL = "terminal"
-    DECISION = "decision"
     WORKFLOW = "workflow"
     GLOBAL_STATE = "global_state"
 
@@ -21,6 +20,7 @@ EFFECT_SCOPE_TRUSTED = "trusted"
 EFFECT_SCOPE_GLOBAL_STATE = "global_state"
 
 TARGET_FEATURE_GLOBAL_STATE = "global_state"
+TARGET_FEATURE_NODE_FLOW_SCOPE = "node_flow_scope"
 TARGET_FEATURE_EXECUTION_LOCKS = "execution_locks"
 
 __all__ = [
@@ -30,4 +30,5 @@ __all__ = [
     "EFFECT_SCOPE_TRUSTED",
     "TARGET_FEATURE_EXECUTION_LOCKS",
     "TARGET_FEATURE_GLOBAL_STATE",
+    "TARGET_FEATURE_NODE_FLOW_SCOPE",
 ]

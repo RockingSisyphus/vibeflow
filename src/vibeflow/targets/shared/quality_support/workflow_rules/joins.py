@@ -10,25 +10,24 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
     schedule_edges = tuple(compiled.schedule_edges)
     transfer_edges = tuple(compiled.transfer_edges)
     incoming_edges: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
-    outgoing_targets: dict[str, set[str]] = {}
     transfer_incoming: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
     for edge in schedule_edges:
         incoming_edges.setdefault(edge.target, []).append(edge)
-        outgoing_targets.setdefault(edge.source, set()).add(edge.target)
     for edge in transfer_edges:
         transfer_incoming.setdefault(edge.target, []).append(edge)
     paths = BranchPaths(graph, compiled)
     for node in graph.nodes:
         if node.join_policy == JOIN_POLICY_ALL:
-            successors = outgoing_targets.get(node.id, set())
+            dispatch = compiled.dispatches.get(node.id)
             predecessors = {edge.source for edge in incoming_edges.get(node.id, ())}
-            if len(predecessors) > 1 and len(successors) > 1:
-                state.errors.append(_data_finding(
+            if len(predecessors) > 1 and dispatch is not None and not dispatch.exclusive:
+                successors = {edge.target for edge in dispatch.edge_kinds}
+                state.warnings.append(_data_finding(
                     "GRAPH.JOIN.FORK_CONFLICT", node.id,
-                    f"node '{node.id}' cannot collect multiple branches and dispatch another fanout in the same call",
-                    node=node.id, severity="error", details={"owner": owner,
+                    f"node '{node.id}' collects multiple branches and dispatches another fanout in the same call",
+                    node=node.id, details={"owner": owner,
                         "predecessors": sorted(predecessors), "successors": sorted(successors),
-                        "suggestion": "Add a separate downstream dispatch node after the all-join."}))
+                        "suggestion": "Consider a separate dispatch node if the two stages are hard to distinguish."}))
             _append_all_join_edge_class_findings(
                 node,
                 incoming_edges.get(node.id, ()),
@@ -43,7 +42,7 @@ def append_join_policy_health(graph, compiled, state, *, owner: str = "pipeline"
                 transfer_incoming.get(node.id, ()),
                 schedule_edges,
                 nodes_by_name,
-                getattr(compiled, "flow_kinds", {}),
+                compiled.flow_topology,
                 state,
                 owner=owner,
             )

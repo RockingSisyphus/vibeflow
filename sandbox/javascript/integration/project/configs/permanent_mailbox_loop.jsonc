@@ -15,28 +15,25 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.mailbox",
         "display_name": "Permanent Port loop",
         "description": "Processes Port values until the host aborts this invocation.",
-        "loop": {
-          "body": "sandbox.permanent_port_body",
-          "max_iterations": null,
-          "carry": [
-            {
-              "from": "app.session",
-              "as": "app.session",
-              "update": "app.session"
-            }
-          ]
+        "link": {
+          "kind": "nodeset",
+          "ref": "sandbox.permanent_port_body"
         },
-        "requires": [
-          {
-            "type": "app.session",
-            "cardinality": "exactly_one",
-            "display_name": "Application session"
+        "config": {
+          "settings": {
+            "max_iterations": null,
+            "carry": [
+              {
+                "from": "app.session",
+                "as": "app.session",
+                "update": "app.session"
+              }
+            ]
           }
-        ],
-        "provides": []
+        }
       },
       {
         "id": "start_application",

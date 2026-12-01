@@ -13,23 +13,19 @@ from pathlib import Path
 from typing import Mapping
 
 from vibeflow.core.rules import RuleGraphError, compile_ruleset
-from vibeflow.tooling.project.config_loader import load_config_document, load_workspace_config_document
 from vibeflow.tooling.project.resources import prepare_workflow_resources
-from vibeflow.tooling.project.workspace_loader import find_project_config, load_project_workspace, load_workspace_config
+from vibeflow.tooling.project.workspace_loader import load_project_workspace, load_workspace_config
 
 
 def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", phase: str = "static") -> dict[str, object]:
-    document = load_workspace_config_document(config, workspace=workspace) if workspace else load_config_document(config)
-    owner = workspace.root_for_path(config) if workspace else None
-    project_config = owner.config_path if owner else find_project_config(config)
-    if project_config is None:
-        raise ValueError(f"workflow has no owning project: {config}")
-    active_workspace = workspace or load_project_workspace(project_config)
-    if owner is None:
-        owner = active_workspace.root_for_path(config)
-    if owner is None:
-        raise ValueError(f"workflow does not belong to a registered root: {config}")
-    loaded = prepare_workflow_resources(active_workspace, config)
+    workspace = workspace or load_project_workspace(config)
+    loaded = prepare_workflow_resources(workspace, config)
+    return prepared_rule_plans(loaded, workspace, node_path=node_path, phase=phase)
+
+
+def prepared_rule_plans(loaded, workspace, *, node_path="", phase="static"):
+    config = loaded.document.path
+    owner = workspace.root_for_path(config)
     catalogs = loaded.catalogs
     from vibeflow.targets.shared.bindings import native_binding
     handlers = {item.id:native_binding(catalogs, "rule", item.id) for item in catalogs.rules}
@@ -37,9 +33,8 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
     rulesets = {item.id: item for item in catalogs.rulesets}
     if owner.project_target == "python":
         from vibeflow.tooling.application.python.rule_defaults import declared_rule_resources
-        registry, rules, rulesets = declared_rule_resources(active_workspace, config, prepared_resources=loaded)
-    defaults = _project_rule_defaults(owner, document=document, workspace=workspace, handlers=handlers,
-        rules=rules, origins=catalogs.origins)
+        registry, rules, rulesets = declared_rule_resources(workspace, config, prepared_resources=loaded)
+    defaults = _project_rule_defaults(owner, handlers=handlers, rules=rules, origins=catalogs.origins)
     for rule_id, params in defaults.items():
         rule = rules[rule_id]
         rules[rule_id] = replace(rule, params_defaults={**rule.params_defaults, **params})
@@ -83,8 +78,7 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
     if owner.project_target == "python":
         from vibeflow.tooling.application.python.rule_defaults import reached_library_ids
         reached_libraries = reached_library_ids(registry, {call.get("definition_id") for _, call in calls if call.get("status") != "planned"})
-    resources = _resource_plans(catalogs, calls=calls, data=document.data, project=owner.project_config,
-        compiled_plan=compiled_plan, reached_libraries=reached_libraries)
+    resources = _resource_plans(catalogs, calls=calls, compiled_plan=compiled_plan, reached_libraries=reached_libraries)
     workflow = [compiled_plan(task.reference) for task in tasks if task.subject.owner == "pipeline"]
     workflow_selection = next(choice for subject,choice in graph_choices if subject.owner == "pipeline")
     workflow_coverage = [{"graph_scope":task.graph_scope, "graph_paths":[list(item.call_path) for item in task.subjects],
@@ -112,7 +106,7 @@ def effective_rule_plans(config: Path, *, workspace=None, node_path: str = "", p
             "plugins":plain(catalogs.plugin_records)}
 
 
-def _resource_plans(catalogs, *, calls, data, project, compiled_plan, reached_libraries):
+def _resource_plans(catalogs, *, calls, compiled_plan, reached_libraries):
     def ids(values):
         return {value if isinstance(value,str) else value.get("id") for value in values
                 if isinstance(value,str) or isinstance(value,Mapping) and value.get("enabled",True) is not False}
@@ -156,66 +150,12 @@ def _resource_plans(catalogs, *, calls, data, project, compiled_plan, reached_li
     return sorted(output,key=lambda item:(item["kind"],item["id"]))
 
 
-def _project_rule_defaults(root, *, document, workspace, handlers, rules, origins):
+def _project_rule_defaults(root, *, handlers, rules, origins):
     if root.project_target == "python":
         from vibeflow.tooling.application.python.rule_defaults import source_rule_defaults
         return source_rule_defaults(handlers, rules=rules, origins=origins)
     from vibeflow.tooling.application.javascript.rule_defaults import source_rule_defaults
     return source_rule_defaults(handlers, rules=rules, origins=origins)
-
-
-def rule_plans_mermaid(payload: Mapping[str, object]) -> str:
-    lines = ["flowchart TD", "  classDef rule fill:#dbeafe,stroke:#2563eb,color:#172554;"]
-    groups = [("workflow", plan) for plan in payload["workflow"]]
-    for scope in payload.get("scopes", ()):
-        for plan in scope["plans"]:
-            groups.append((scope["call"], plan))
-    for node in payload["nodes"]:
-        for plan in node["plans"]:
-            groups.append((node["call"], plan))
-    for resource in payload.get("resources", ()):
-        for plan in resource["plans"]:
-            groups.append((resource["kind"] + ":" + resource["id"], plan))
-    for index, (owner, plan) in enumerate(groups):
-        prefix = f"g{index}_"
-        lines.append(f'  subgraph g{index}["{_label(owner)} · {_label(plan["ruleset_id"])}"]')
-        local = {call["id"]: prefix + str(number) for number, call in enumerate(plan["calls"])}
-        for call in plan["calls"]:
-            label_lines = [call["id"], call["rule_id"]]
-            if call.get("origins"):
-                label_lines.append("origin: " + " → ".join(call["origins"]))
-            for name, value in sorted(call["params"].items()):
-                source = call.get("parameter_sources", {}).get(name)
-                label_lines.append(name + "=" + _parameter_label(value))
-                if source:
-                    label_lines.append("source: " + str(source))
-            label = _label("\\n".join(label_lines))
-            lines.append(f'    {local[call["id"]]}["{label}"]:::rule')
-        for relation in plan["relations"]:
-            source, target = relation["source"], relation["target"]
-            for value in (source, target):
-                if value not in local:
-                    local[value] = prefix + str(len(local))
-                    lines.append(f'    {local[value]}["{_label(value)}"]')
-            lines.append(f'    {local[source]} -->|"{relation["kind"]}"| {local[target]}')
-        lines.append("  end")
-    return "\n".join(lines) + "\n"
-
-
-def _label(value: object) -> str:
-    # Native SVG labels show Mermaid/HTML entities literally. JSON character
-    # escapes keep arbitrary declaration text readable without creating markup.
-    return str(value).replace("&", r"\u0026").replace('"', r"\u0022").replace("<", r"\u003c").replace(">", r"\u003e")
-
-
-def _parameter_label(value: object) -> str:
-    if isinstance(value, str):
-        return value if value else "(empty string)"
-    if isinstance(value, Mapping):
-        return "{" + ", ".join(str(key) + "=" + _parameter_label(item) for key, item in sorted(value.items())) + "}"
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(_parameter_label(item) for item in value) + "]"
-    return json.dumps(value, ensure_ascii=False)
 
 
 def main(argv=None) -> int:
@@ -225,12 +165,11 @@ def main(argv=None) -> int:
     parser.add_argument("--node", default="", help="qualified invocation path, e.g. outer/inner")
     parser.add_argument("--phase", choices=("import", "static", "run"), default="static")
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
         workspace = load_workspace_config(args.workspace) if args.workspace else None
         payload = effective_rule_plans(args.config, workspace=workspace, node_path=args.node, phase=args.phase)
-        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n" if args.json else rule_plans_mermaid(payload)
+        text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(text, encoding="utf-8")

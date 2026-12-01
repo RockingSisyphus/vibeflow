@@ -3,7 +3,7 @@ import inspect
 import sys
 from pathlib import Path
 
-from vibeflow.core.flow import STATUS_PLANNED, LOOP_DEFINITION_IDS
+from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.targets.python.project.registry import NodeRegistry, NodeRegistryError
 from vibeflow.targets.python.project.source_closure import collect_python_source_facts
 from vibeflow.targets.python.quality.source_context import PythonSourceFile, PythonSourceNode, PythonSourceCall, build_python_source_context
@@ -14,7 +14,7 @@ def workflow_node_ids(graph):
     selected = set()
     for subject in graph_rule_subjects(graph):
         for node in subject.graph.nodes:
-            if node.status != STATUS_PLANNED and node.definition_id not in LOOP_DEFINITION_IDS and node.definition_id not in subject.graph.nodeset_types:
+            if node.status != STATUS_PLANNED and node.definition_id not in subject.graph.nodeset_types:
                 selected.add(node.definition_id)
     return tuple(sorted(selected))
 

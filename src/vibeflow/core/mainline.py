@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 
-from vibeflow.core.constants import FlowKind
-from vibeflow.core.flow import GraphConfig, JOIN_POLICY_ALL, EdgeSpec
+from vibeflow.core.conditions import EXCLUSIVE, PARALLEL, POSSIBLE
+from vibeflow.core.flow import JOIN_POLICY_ALL, EdgeSpec
 
 EDGE_CLASS_MAINLINE = "mainline"
 EDGE_CLASS_DATA_BYPASS = "data_bypass"
@@ -20,30 +20,18 @@ class MainlineFinding:
 
 
 def mainline_findings(graph, compiled, *, owner="pipeline"):
-    return _mainline_findings(graph, compiled.edges, compiled.schedule_edges,
-        tuple(edge for edge in compiled.edges if edge.transfer and not edge.schedule),
-        flow_kinds=compiled.flow_kinds, owner=owner)
-
-
-def _mainline_findings(
-    graph: GraphConfig,
-    sync_edges: tuple[EdgeSpec, ...],
-    mainline_edges: tuple[EdgeSpec, ...],
-    data_bypass_edges: tuple[EdgeSpec, ...],
-    *,
-    flow_kinds: Mapping[str, FlowKind],
-    owner: str,
-) -> tuple[MainlineFinding, ...]:
+    topology = compiled.flow_topology
+    sync_edges, mainline_edges = compiled.edges, compiled.schedule_edges
+    data_bypass_edges = (edge for edge in compiled.transfer_edges if not edge.schedule)
     findings: list[MainlineFinding] = []
     schedule_outgoing = _outgoing(mainline_edges)
     schedule_incoming = _incoming(mainline_edges)
-    starts = _start_nodes(graph, mainline_edges, flow_kinds)
-    ends = _end_nodes(graph, mainline_edges, flow_kinds)
-    can_reach_end = _reverse_reachable(ends, mainline_edges)
+    starts, ends = set(topology.entries), set(topology.exits)
     reachable_from_start = _walk(starts, schedule_outgoing) | starts
+    mainline_path = _first_mainline_path(starts, ends, mainline_edges)
 
     for edge in data_bypass_edges:
-        if edge.target in starts:
+        if not starts or edge.target in starts:
             continue
         if edge.target in reachable_from_start and schedule_incoming.get(edge.target):
             continue
@@ -66,58 +54,43 @@ def _mainline_findings(
             )
         )
 
-    for node in graph.nodes:
-        outgoing = schedule_outgoing.get(node.id, ())
-        if len({edge.target for edge in outgoing}) <= 1:
+    nodes_by_name = {node.id: node for node in graph.nodes}
+    postdominators = None
+    for source, dispatch in compiled.dispatches.items():
+        if dispatch.exclusive:
             continue
-        if flow_kinds.get(node.id) == FlowKind.DECISION:
-            continue
-        if _fanout_has_explicit_join(outgoing, schedule_outgoing, {item.id: item for item in graph.nodes}):
-            continue
-        branch_nodes = sorted({target for edge in outgoing for target in _walk({edge.target}, schedule_outgoing)} | {edge.target for edge in outgoing})
-        findings.append(
-            _finding(
-                "GRAPH.MAINLINE.UNDECLARED_SYNC_FANOUT",
-                owner,
-                outgoing[0],
-                f"node '{node.id}' dispatches multiple branches without an explicit downstream all-join",
-                attempted=EDGE_CLASS_MAINLINE,
-                mainline_path=_first_mainline_path(starts, ends, mainline_edges),
-                branch_nodes=branch_nodes,
-                branch_edges=list(outgoing),
-                suggested_fixes=[
-                    f"serialize the outgoing work after '{node.id}' into a single mainline chain",
-                    "keep only shortcut/data-transfer edges when a downstream mainline path already exists",
-                    "connect the work to an explicit downstream all-join",
-                ],
-            )
-        )
 
-    for edge in mainline_edges:
-        if flow_kinds.get(edge.source) != FlowKind.DECISION:
-            continue
-        if edge.target in can_reach_end:
-            continue
-        findings.append(
-            _finding(
-                "GRAPH.MAINLINE.DECISION_BRANCH_DEAD_END",
-                owner,
-                edge,
-                f"decision branch {edge.source}->{edge.target} cannot reach an end node",
-                attempted=EDGE_CLASS_MAINLINE,
-                mainline_path=_path_between(edge.target, next(iter(ends), edge.target), mainline_edges),
-                branch_nodes=sorted(_walk({edge.target}, schedule_outgoing) | {edge.target}),
-                branch_edges=[item for item in mainline_edges if item.source in _walk({edge.target}, schedule_outgoing) | {edge.target}],
-                suggested_fixes=[
-                    f"connect branch '{edge.when or edge.target}' back to a node that reaches an end terminal",
-                    f"remove edge {edge.source}->{edge.target} if this branch is not used",
-                    f"connect every branch to an explicit downstream all-join",
-                ],
+        if postdominators is None:
+            postdominators = _postdominators(schedule_outgoing, nodes_by_name)
+        unjoined = {PARALLEL: [], POSSIBLE: []}
+        for left, right, kind in dispatch.pairs:
+            if kind != EXCLUSIVE and not _has_explicit_join(left, right, postdominators, schedule_incoming, nodes_by_name):
+                unjoined[kind].append((left, right))
+        for kind, pairs in unjoined.items():
+            if not pairs:
+                continue
+            related = tuple(dict.fromkeys(edge for pair in pairs for edge in pair))
+            targets = {edge.target for edge in related}
+            rule_id = ("GRAPH.MAINLINE.UNDECLARED_SYNC_FANOUT" if kind == PARALLEL
+                       else "GRAPH.MAINLINE.POSSIBLY_CONCURRENT_FANOUT")
+            message = (
+                f"node '{source}' dispatches routes that can trigger together without an explicit downstream all-join"
+                if kind == PARALLEL else
+                f"node '{source}' has scheduling conditions that may trigger together without an explicit downstream all-join"
             )
-        )
+            findings.append(_finding(
+                rule_id, owner, related[0], message, attempted=kind,
+                mainline_path=mainline_path,
+                branch_nodes=sorted(_walk(targets, schedule_outgoing) | targets), branch_edges=related,
+                branch_pairs=pairs,
+                suggested_fixes=[
+                    "connect concurrently eligible routes to an explicit downstream all-join",
+                    "use disjoint conditions when exactly one route should run",
+                ],
+            ))
 
     for node in graph.nodes:
-        if node.id in reachable_from_start:
+        if not starts or node.id in reachable_from_start:
             continue
         related = tuple(edge for edge in sync_edges if edge.source == node.id or edge.target == node.id)
         if not related:
@@ -129,7 +102,7 @@ def _mainline_findings(
                 related[0],
                 f"sync node '{node.id}' is not covered by any inferred mainline path",
                 attempted=EDGE_CLASS_MAINLINE,
-                mainline_path=_first_mainline_path(starts, ends, mainline_edges),
+                mainline_path=mainline_path,
                 branch_nodes=[node.id],
                 branch_edges=list(related),
                 suggested_fixes=[
@@ -142,13 +115,7 @@ def _mainline_findings(
     return tuple(findings)
 
 
-def _fanout_has_explicit_join(
-    outgoing: Sequence[EdgeSpec],
-    schedule_outgoing: Mapping[str, Sequence[EdgeSpec]],
-    nodes_by_name: Mapping[str, object],
-) -> bool:
-    if len(outgoing) <= 1:
-        return False
+def _postdominators(schedule_outgoing, nodes_by_name):
     # Every terminating branch path must pass the join. Mere reachability
     # would also accept a branch that bypasses it and reaches an early end.
     names = set(nodes_by_name)
@@ -163,39 +130,19 @@ def _fanout_has_explicit_join(
             if value != post[name]:
                 post[name] = value
                 changed = True
-    common = set.intersection(*(post[edge.target] for edge in outgoing))
+    return post
+
+
+def _has_explicit_join(left, right, post, incoming, nodes_by_name):
+    common = post[left.target] & post[right.target]
     # The first mandatory convergence must collect the branches. A later
     # one-input all marker cannot repair an earlier implicit merge.
     nearest = [name for name in common if common - {name} <= post[name]]
     if len(nearest) != 1:
         return False
     join = nearest[0]
-    predecessors = {source for source, children in successors.items() if join in children}
+    predecessors = {edge.source for edge in incoming.get(join, ())}
     return len(predecessors) > 1 and getattr(nodes_by_name[join], "join_policy", "") == JOIN_POLICY_ALL
-
-
-def _start_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
-    incoming = _incoming(edges)
-    starts = {
-        node.id
-        for node in graph.nodes
-        if flow_kinds.get(node.id) == FlowKind.TERMINAL and not incoming.get(node.id)
-    }
-    if starts:
-        return starts
-    return {node.id for node in graph.nodes[:1]}
-
-
-def _end_nodes(graph: GraphConfig, edges: tuple[EdgeSpec, ...], flow_kinds: Mapping[str, FlowKind]) -> set[str]:
-    outgoing = _outgoing(edges)
-    ends = {
-        node.id
-        for node in graph.nodes
-        if flow_kinds.get(node.id) == FlowKind.TERMINAL and not outgoing.get(node.id)
-    }
-    if ends:
-        return ends
-    return {graph.nodes[-1].id} if graph.nodes else set()
 
 
 def _finding(
@@ -209,6 +156,7 @@ def _finding(
     branch_nodes: Sequence[str],
     branch_edges: Sequence[EdgeSpec],
     suggested_fixes: Sequence[str],
+    branch_pairs: Sequence[tuple[EdgeSpec, EdgeSpec]] = (),
 ) -> MainlineFinding:
     details = {
         "owner": owner,
@@ -222,6 +170,8 @@ def _finding(
         "why_invalid": why_invalid,
         "suggested_fixes": list(suggested_fixes),
     }
+    if branch_pairs:
+        details["branch_pairs"] = [[left.to_dict(), right.to_dict()] for left, right in branch_pairs]
     return MainlineFinding(rule_id=rule_id, source=edge.source, target=edge.target, message=why_invalid, details=details)
 
 
@@ -250,20 +200,6 @@ def _walk(starts: set[str], outgoing: Mapping[str, Sequence[EdgeSpec]]) -> set[s
             seen.add(edge.target)
             pending.append(edge.target)
     return seen
-
-
-def _reverse_reachable(ends: set[str], edges: tuple[EdgeSpec, ...]) -> set[str]:
-    incoming = _incoming(edges)
-    seen: set[str] = set()
-    pending = list(ends)
-    while pending:
-        node = pending.pop(0)
-        for edge in incoming.get(node, ()):
-            if edge.source in seen:
-                continue
-            seen.add(edge.source)
-            pending.append(edge.source)
-    return seen | ends
 
 
 def _path_between(source: str, target: str, edges: tuple[EdgeSpec, ...]) -> list[str]:

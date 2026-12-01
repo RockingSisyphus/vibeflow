@@ -1,4 +1,11 @@
 """Common entry, target and evaluated operation facts for architecture consumers."""
+import json
+
+
+def call_path_key(path):
+    return json.dumps(list(path), ensure_ascii=False, separators=(",", ":"))
+
+
 def entry_facts(graph, compiled):
     entries = {}
     for name, declaration in graph.entries.items():
@@ -10,6 +17,5 @@ def entry_facts(graph, compiled):
 
 
 def workflow_operation_facts(operations):
-    import json
-    return {json.dumps(list(path), ensure_ascii=False, separators=(",", ":")): value for path, value in operations.items()
+    return {call_path_key(path): value for path, value in operations.items()
             if value.get("actions")}

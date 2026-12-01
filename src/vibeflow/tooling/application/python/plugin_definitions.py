@@ -12,9 +12,12 @@ def normalize_contributions(contribution, bindings, *, owner, workspace):
     return normalize(contribution, bindings, root=owner.path,
         source_roots=(owner.path, workspace.root))
 
-def load_builtin_definition():
+
+def load_builtin_definitions():
+    from vibeflow.targets.python.flow_kinds import builtin_flow_kinds
     from vibeflow.targets.python.rules.plugin import builtin_plugin
-    return builtin_plugin()
+
+    return (builtin_plugin(), *builtin_flow_kinds())
 
 
 def plugin_source_paths(definition, contribution, *, owner, workspace, package, node_command, syntax_cache=None):

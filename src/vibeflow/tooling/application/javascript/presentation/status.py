@@ -1,7 +1,8 @@
 """Project existing diagnostic associations onto the user's actual Node calls."""
 from __future__ import annotations
 
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
+from vibeflow.core.flow import STATUS_PLANNED
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
 
 
 def node_health_classes(graph, findings):
@@ -18,7 +19,7 @@ def node_health_classes(graph, findings):
             path = (*prefix, node.id) if prefix is not None else None
             if path is not None:
                 paths.add(path)
-            target = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+            target = nodeset_call_target(node)
             definition = block.nodeset_types.get(target)
             if definition is not None and node.status != STATUS_PLANNED and definition.status != STATUS_PLANNED:
                 visit(definition.graph, path, {*active, id(block)})

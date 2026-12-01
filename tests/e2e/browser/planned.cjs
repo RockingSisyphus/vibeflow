@@ -33,12 +33,16 @@ const puppeteer=createRequire(renderer)('puppeteer');
         assert.equal(info['状态'],'planned');
         assert.equal(info.kind,['future','empty'].includes(path)?'blocking':'transparent');
         if(['first','second','empty','loop'].includes(path)){
-          assert.equal(info['调用声明状态'],'implemented');assert.equal(info['目标定义状态'],'planned');
+          assert.equal(info['调用声明状态'],'implemented');
+          assert.equal(info['目标定义状态'],path==='loop'?undefined:'planned');
         }
       }
       await context('empty');assert(await page.$eval('#toggle',e=>e.disabled));
       const text=await page.$eval('[data-call-path="empty"]',e=>e.textContent);
       assert.match(text,/暂无内部定义/);assert(!text.includes('可展开')&&!text.includes('可右键展开'));
+      assert.equal(await page.$('[data-call-path="empty"] .expandable-outline'),null);
+      assert.match(await page.$eval('[data-call-path="first"] .expandable-outline',
+        e=>getComputedStyle(e).strokeDasharray),/6/);
       assert.equal(await page.$$eval('[data-call-path="first/child"]',e=>e.length),0);
       await context('first');assert.equal(await page.$eval('#toggle',e=>e.disabled),false);
       await page.click('#toggle');await page.waitForSelector('[data-call-path="first/child"]');
@@ -46,7 +50,8 @@ const puppeteer=createRequire(renderer)('puppeteer');
       assert.equal(await page.$eval('[data-call-path="first/child"]',e=>e.getAttribute('opacity')),null);
       assert.equal(await page.$eval('[data-call-path="first"]',e=>e.getAttribute('opacity')),'0.6');
       assert.match(await page.$eval('[data-call-path="first"] .call-boundary',e=>getComputedStyle(e).strokeDasharray),/6/);
-      await context('loop');await page.click('#toggle');await page.waitForSelector('[data-call-path="loop/child"]');
+      await context('loop');await page.click('#toggle');await page.waitForSelector('[data-call-path="loop/target"]');
+      await context('loop/target');await page.click('#toggle');await page.waitForSelector('[data-call-path="loop/target/child"]');
       await context('first');await page.click('#toggle');await page.waitForFunction(()=>!document.querySelector('[data-call-path="first/child"]'));
     }
     if(process.env.VIBEFLOW_PLANNED_SCREENSHOT){await page.setViewport({width:1500,height:1600});await page.click('#fit');await page.screenshot({path:process.env.VIBEFLOW_PLANNED_SCREENSHOT,fullPage:true});}

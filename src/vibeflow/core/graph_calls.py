@@ -44,7 +44,7 @@ def graph_call_subjects(graph, *, global_config=None, node_config_overrides=None
         for node in current.nodes:
             if node.node_config_overrides and nodeset_call_target(node) not in definitions:
                 findings.append(call_config_finding("NODESET.CONFIG.INVALID_PATH", (*prefix, node.id),
-                    "node_configs is only valid on a Nodeset or Loop call"))
+                    "node_configs requires a direct Nodeset call or a link to a Node or Nodeset"))
         found.append(GraphCallSubject("nodeset:" + definition.type_key if definition else "pipeline",
             current, prefix, call, parent_path=prefix[:-1] if prefix else None,
             definition=definition, global_config=config, overrides=local, available_nodeset_types=definitions,

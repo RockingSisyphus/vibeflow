@@ -3,13 +3,13 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.compiler import CompiledGraph, CoreCompilations
 from vibeflow.core.contracts import provider_keys, requirement_types
 from vibeflow.block_compiler.model import BlockPlan, DataProviderPlan, DataRequirementPlan, ExecutionLockPlan, RoutePlan, WorkflowPlan
-from vibeflow.core.flow import GraphConfig, LoopSpec, STATUS_IMPLEMENTED, STATUS_PLANNED
+from vibeflow.core.flow import GraphConfig, STATUS_IMPLEMENTED, STATUS_PLANNED
+from vibeflow.targets.python.sdk.composites import CompositeRuntime
 from vibeflow.targets.python.sdk.protocols import PureNode
 from vibeflow.targets.python.project.registry import NodeRegistry
 from vibeflow.core.config.scope import ConfigScope, attach_global_config
@@ -25,15 +25,15 @@ class NodeFrame:
     params: Mapping[str, object]
     incoming: tuple[RoutePlan, ...]
     outgoing: tuple[RoutePlan, ...]
-    flow_kind: FlowKind | None
     is_nodeset: bool
+    link_kind: str = ""
+    flow_scope: Callable | None = None
     status: str = STATUS_IMPLEMENTED
     effect_scope: str = "unconstrained"
-    is_loop: bool = False
     max_concurrency: int = 8
     nodeset_type_id: str = ""
-    exports: tuple[DataProviderPlan, ...] = ()
-    loop_spec: LoopSpec = field(default_factory=LoopSpec)
+    composite_strategy: CompositeRuntime | None = None
+    composite_options: Mapping[str, object] = field(default_factory=dict)
     execution_lock: ExecutionLockPlan | None = None
     subplan: "ExecutionPlan | None" = None
     accepts_context: bool = False
@@ -52,10 +52,6 @@ class NodeFrame:
         return tuple(edge for edge in self.outgoing if edge.schedule)
 
     @property
-    def is_terminal(self) -> bool:
-        return self.flow_kind is FlowKind.TERMINAL
-
-    @property
     def is_planned_stub(self) -> bool:
         return bool(self.planned_stub_module)
 
@@ -70,10 +66,6 @@ class NodeFrame:
     @property
     def provide_keys(self) -> tuple[str, ...]:
         return provider_keys(self.provides)
-
-    @property
-    def export_keys(self) -> tuple[str, ...]:
-        return provider_keys(self.exports)
 
 
 @dataclass(frozen=True)
@@ -97,10 +89,6 @@ class ExecutionPlan:
     @property
     def order(self):
         return self.block.order
-
-    @property
-    def contains_global_state(self):
-        return self.block.contains_global_state
 
     @cached_property
     def input_targets(self):
@@ -159,9 +147,10 @@ def build_execution_plan(
     compilations = session.core_compilations if session is not None else CoreCompilations()
     compilation = session.checked_compilation(graph) if session is not None else None
     if compilation is None:
+        from vibeflow.core.workflows.entries import choose_entry
         from vibeflow.targets.python.project.compiler import GraphCompiler
         compilation = GraphCompiler().compile_with_findings(graph, registry=registry, plugin_registry=plugin_registry,
-            compilations=compilations)
+            compilations=compilations, execution_entry=choose_entry(graph.entries, graph.default_entry, entry))
     if getattr(registry, "_loaders", {}):
         from vibeflow.targets.python.project.sources import collect_workflow_source_context
         collect_workflow_source_context(registry, compilation.workflow.graph)
@@ -169,7 +158,8 @@ def build_execution_plan(
         global_config=global_config, node_config_overrides=node_config_overrides,
         entry=entry, for_execution=True, allow_planned_stub=normalize_options(runtime_options).allow_planned_stub,
         core_compilations=compilations)
-    plan = bind_python_workflow(prepared)
+    plan = bind_python_workflow(prepared, source_roots=getattr(registry, "source_roots", ()),
+                                namespaces=registry.source_namespaces)
     return bind_node_instances(plan, registry) if instantiate else plan
 
 

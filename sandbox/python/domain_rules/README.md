@@ -19,8 +19,8 @@ Node 类只包含执行代码。模型分类默认浅蓝色，数据变换分类
 ```bash
 python -m vibeflow validate --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc --json
 python -m vibeflow quality-check --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --json
-python -m vibeflow review-rules --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc --json
-python -m vibeflow export-mermaid --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc
+python -m vibeflow review-rules --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc
+python -m vibeflow export-architecture --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc
 python -m vibeflow run --workspace sandbox/python/domain_rules/vibeflow_config.jsonc --config sandbox/python/domain_rules/project/configs/model.jsonc --input sandbox/python/domain_rules/input.json --run-root /tmp/vibeflow-domain-runs
 ```
 

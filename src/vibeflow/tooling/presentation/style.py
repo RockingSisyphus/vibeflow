@@ -17,7 +17,6 @@ SYSTEM_STYLE_COLORS: Mapping[str, StyleColors] = {
     "healthWarning": StyleColors(fill="#fef3c7", stroke="#d97706", text="#78350f"),
     "externalDependency": StyleColors(fill="#e0f2fe", stroke="#0284c7", text="#0c4a6e"),
     "nodesetNode": StyleColors(fill="#ede9fe", stroke="#7c3aed", text="#3b0764"),
-    "loopNode": StyleColors(fill="#f0fdfa", stroke="#0f766e", text="#134e4a"),
     "baseLibResource": StyleColors(fill="#ecfdf5", stroke="#059669", text="#064e3b"),
     "pluginResource": StyleColors(fill="#eff6ff", stroke="#2563eb", text="#1e3a8a"),
     "plannedResource": StyleColors(fill="#fef08a", stroke="#ca8a04", text="#713f12"),

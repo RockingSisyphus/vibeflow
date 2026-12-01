@@ -7,12 +7,11 @@ import subprocess
 import sys
 
 
-def prepare_targets(architecture, *, config, workspace, load_own_target=None):
+def prepare_targets(preview, *, config, workspace, load_own_target=None):
     from vibeflow.tooling.presentation.preview.exporter import workflow_identity
-    current = workflow_identity(config, workspace, target=architecture.get("project_target", "python"))
-    graphs = {current["id"]: {"workflow": current, "architecture": deepcopy(architecture)}}
+    current = workflow_identity(config, workspace, target=preview["architecture"]["project_target"])
+    graphs = {current["id"]: {"workflow": current, **deepcopy(preview)}}
     pending = [current["id"]]
-    failures = {}
     while pending:
         identity = pending.pop()
         item = graphs[identity]
@@ -29,20 +28,19 @@ def prepare_targets(architecture, *, config, workspace, load_own_target=None):
                 path = (root.path / reference["path"]).resolve()
                 target = workflow_identity(path, workspace, target=root.project_target)
                 prepared = (load_own_target(path, workspace)
-                    if load_own_target is not None and root.project_target == architecture.get("project_target", "python")
+                    if load_own_target is not None and root.project_target == current["target"]
                     else _load(path, workspace))
-                graphs[target_id] = {"workflow":target, "architecture":deepcopy(prepared)}
+                graphs[target_id] = {"workflow": target, **deepcopy(prepared)}
                 pending.append(target_id)
             except Exception as error:
                 graphs[target_id] = {"workflow":{"id":target_id,"root_id":reference["root"],"path":reference["path"],"name":reference["path"]}, "error":str(error)}
     primary = graphs.pop(current["id"])
-    return primary["architecture"], graphs
+    return primary, graphs
 
 
 def _load(path, workspace):
     """Cross-Target facts cross the CLI boundary as JSON, including zip installs."""
-    from vibeflow.tooling.project.config_loader import strip_jsonc_comments
-    command = [sys.executable, "-B", "-m", "vibeflow", "export-architecture", "--config", str(path)]
+    command = [sys.executable, "-B", "-m", "vibeflow", "export-architecture", "--preview-data", "--config", str(path)]
     if workspace.path.name == "vibeflow_config.jsonc" and workspace.path.is_file():
         command += ["--workspace", str(workspace.path)]
     environment = os.environ.copy()
@@ -51,7 +49,7 @@ def _load(path, workspace):
     result = subprocess.run(command, env=environment, capture_output=True, text=True, encoding="utf-8")
     if result.returncode:
         raise ValueError("target facts unavailable: " + (result.stderr or result.stdout).strip())
-    return json.loads(strip_jsonc_comments(result.stdout))
+    return json.loads(result.stdout)
 
 
 def preview_workspace(config, workspace=None):

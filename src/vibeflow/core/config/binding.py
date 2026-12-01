@@ -7,7 +7,7 @@ from vibeflow.core.config.concurrency import MAX_CONCURRENCY, business_config, d
 from vibeflow.core.config.node import NodeConfigError, NodeConfigSpec, merge_node_config
 from vibeflow.core.config.scope import GLOBAL_CONFIG_PARAMETER, normalize_config_scope, scoped_node_params
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
+from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.graph_calls import GraphCallSubject, call_config_finding, graph_call_subjects
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.core.workflows.operations import node_operations
@@ -49,14 +49,15 @@ def resolve_call_config(node, subject, schema):
     local = node.params
     override = subject.overrides.get(node.id, {})
     limit = dispatch_limit({**local, **override})
-    key = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+    from vibeflow.core.nodeset_dependencies import nodeset_call_target
+    key = nodeset_call_target(node)
     nodeset = subject.available_nodeset_types.get(key)
-    composite = nodeset is not None or node.definition_id in LOOP_DEFINITION_IDS
+    composite = nodeset is not None
     if GLOBAL_CONFIG_PARAMETER in local or GLOBAL_CONFIG_PARAMETER in override:
         raise NodeConfigError(f"'{GLOBAL_CONFIG_PARAMETER}' is reserved for the workflow configuration scope")
     if effective_planned_behavior(node, nodeset).kind == "python_stub":
         params = business_config({**local, **scope.values, **override})
-    elif composite and node.status != STATUS_PLANNED:
+    elif composite and node.link is None and node.status != STATUS_PLANNED:
         params = {}
     elif node.status == STATUS_PLANNED or schema is None:
         params = business_config({**local, **override})

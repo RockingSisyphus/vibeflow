@@ -4,47 +4,71 @@ window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,n
   let sequence=0;
   function arrows(group){
     const defs=node("defs"),ids={};
-    for(const [kind,color] of [["flow","#37352f"],["parallel","#006d77"],["data","#716c60"],["relation","#47453e"]]){
+    for(const [kind,color] of [["flow","#37352f"],["parallel","#006d77"],["conditional","#623da2"],["possible","#9a5b12"],["data","#716c60"],["relation","#47453e"]]){
       const id="arrow-"+(++sequence);ids[kind]=id;
       const marker=node("marker",{id,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto"});
       marker.append(node("path",{d:kind==="data"?"M1 1 L9 5 L1 9":"M0 0 L10 5 L0 10 Z",fill:kind==="data"?"none":color,stroke:color,"stroke-width":1.3}));defs.append(marker);
     }
     group.append(defs);return ids;
   }
-  function connection(group,points,info,edgeId,markers,attributes={}){
+  function connection(group,points,info,edgeId,markers,attributes={},arrow=true){
     const d=points.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ");
-    const path=node("path",{d,class:"edge-line edge-"+info.kind,"marker-end":`url(#${markers[info.kind]})`,
+    const path=node("path",{d,class:"edge-line edge-"+info.kind,
       "data-edge-id":edgeId,"data-edge-kind":info.kind,...attributes});
+    if(arrow)path.setAttribute("marker-end",`url(#${markers[info.kind]})`);
     if(info.kind==="data")path.setAttribute("stroke-dasharray","7 5");
     group.append(path,node("path",{d,class:"edge-hit","data-edge-id":edgeId,"data-edge-kind":info.kind}));
-    const hint=node("title",[info.label,info.facts.when?"条件："+info.facts.when:"",...info.lines].filter(Boolean).join("\n"));path.append(hint);
+    const hint=node("title",Array.from(new Set([info.label,...info.lines])).join("\n"));path.append(hint);
   }
   function drawBody(layout,offsetX=0,offsetY=0,plannedAncestor=false) {
     const group=node("svg",{width:layout.width,height:layout.height,viewBox:`0 0 ${layout.width} ${layout.height}`});
     const markers=arrows(group);
     const items=new Map(layout.values.map(v=>[v.id,v]));
+    const labels=[],junctions=[];
+    function endpoint(id,toward){
+      if(items.has(id))return VFShapes.connection(items.get(id),toward);
+      const point=layout.junctions.get(id);
+      return {x:point.x+point.width/2,y:point.y+point.height/2};
+    }
     layout.edges.forEach(edge=>{
-      const index=Number(edge.id.slice(4)),facts=layout.facts[index],info=layout.edgeInfo[index],from=items.get(facts.from),to=items.get(facts.to);
-      if(!from||!to)throw new Error("连边缺少节点");
-      const edgeId="edge-"+(++sequence);info.sourcePath=from.path;info.targetPath=to.path;getEdgeFacts().set(edgeId,info);
+      const {from,to,info,labelLines,condition,arrow}=layout.routes.get(edge.id);
+      const edgeId="edge-"+(++sequence);getEdgeFacts().set(edgeId,info);
+      const attributes={"data-from":info.sourcePath,...(info.branches?
+        {"data-dispatch-when":info.facts.when}:{"data-to":info.targetPath})};
       for(const section of edge.sections||[]){
         const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint].map(p=>({...p}));
-        points[0]=VFShapes.connection(from,points[1]);points[points.length-1]=VFShapes.connection(to,points[points.length-2]);
-        connection(group,points,info,edgeId,markers,{"data-from":from.path,"data-to":to.path});
+        points[0]=endpoint(from,points[1]);points[points.length-1]=endpoint(to,points[points.length-2]);
+        connection(group,points,info,edgeId,markers,attributes,arrow);
+      }
+      if(info.branches){
+        const point=endpoint(to);
+        junctions.push(node("circle",{cx:point.x,cy:point.y,r:4,class:"dispatch-junction","data-edge-id":edgeId}));
       }
       const position=edge.labels?.[0];
-      if(info.labelLines.length&&position){const g=node("g",{"data-edge-id":edgeId,"data-edge-kind":info.kind});g.append(node("rect",{x:position.x,y:position.y,width:position.width,height:position.height,class:"edge-label-background"}));
-        info.labelLines.forEach((line,i)=>g.append(node("text",{x:position.x+8,y:position.y+19+i*18,class:"edge-label"},line)));group.append(g);}
+      if(position){const g=node("g",{"data-edge-id":edgeId,"data-edge-kind":info.kind});g.append(node("rect",{x:position.x,y:position.y,width:position.width,height:position.height,class:"edge-label-background"+(condition?" edge-label-conditioned":"")}));
+        labelLines.forEach((line,i)=>g.append(node("text",{x:position.x+8,y:position.y+19+i*18,class:"edge-label"},line)));labels.push(g);}
     });
+    group.append(...junctions,...labels);
     for(const item of layout.values){
       const attributes={transform:`translate(${item.x},${item.y})`};attributes[layout.entity==="resource"?"data-resource-id":"data-call-path"]=item.path;
       const planned=item.card.planned;
       if(planned){attributes["data-planned"]="true";if(!plannedAncestor)attributes.opacity="0.6";}
       const g=node("g",attributes);getVisible().set(item.path,{...item,x:item.x+offsetX,y:item.y+offsetY});
       if(item.inner){
-        const values=item.card.values;
-        g.append(node("rect",{width:item.width,height:item.height,class:"call-boundary"+(planned?" planned-outline":""),style:`fill:${values.fill||"#ece7d8"};stroke:${values.stroke||"#56534a"}`}));
+        const values=item.card.values,shape=VFShapes.frameShape(item.card);
+        g.append(VFShapes.expandableOutline(shape,item.width,item.height,values.stroke,planned));
+        const shell=VFShapes.outline(shape,item.width,item.height);
+        shell.setAttribute("class","call-boundary"+(planned?" planned-outline":""));
+        shell.setAttribute("style",`fill:${values.fill||"#ece7d8"};stroke:${values.stroke||"#56534a"}`);
+        g.append(shell);
         const header=node("g",{class:"group-header"});
+        if(shape!=="rect"){
+          const clipId="group-header-"+(++sequence);
+          const clip=node("clipPath",{id:clipId});
+          clip.append(VFShapes.outline(shape,item.width,item.height));
+          group.querySelector("defs").append(clip);
+          header.setAttribute("clip-path",`url(#${clipId})`);
+        }
         header.append(node("rect",{width:item.width,height:item.header.height,fill:values.fill||"#f3efe3"}));
         for(const row of item.header.rows)header.append(node("text",{x:20,y:row.y,class:"card-"+row.kind,fill:values.text||"#24231f"},row.text));
         header.append(node("path",{d:`M0 ${item.header.height} H${item.width}`,stroke:values.stroke||"#56534a"}));

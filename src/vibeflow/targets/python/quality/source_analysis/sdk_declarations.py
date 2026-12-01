@@ -3,7 +3,7 @@
 import ast
 
 
-CONSTRUCTORS = frozenset({"Plugin", "node", "node_type", "rule", "ruleset", "data_schema", "base_lib", "lifecycle",
+CONSTRUCTORS = frozenset({"Plugin", "node", "node_type", "flow_kind", "rule", "ruleset", "data_schema", "base_lib", "lifecycle",
      "RuleCall", "RuleRelation", "SourceLocator",
     "DataProvider", "DataRequirement", "NodeContractDescriptor"})
 

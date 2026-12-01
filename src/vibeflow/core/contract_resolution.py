@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field, replace
 
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED, GraphConfig, NodesetTypeSpec
+from vibeflow.core.flow import STATUS_PLANNED, GraphConfig, NodesetTypeSpec
 from vibeflow.core.models import ImplementationFacts
 
 
@@ -56,7 +56,7 @@ class EffectiveGraphs:
 def _implementation_ids(definitions):
     return tuple(sorted({node.definition_id for definition in definitions.values()
         for node in definition.graph.nodes if node.status != STATUS_PLANNED
-        and node.definition_id not in LOOP_DEFINITION_IDS and node.definition_id not in definitions}))
+        and node.definition_id not in definitions}))
 
 
 def _port_values(ports):
@@ -65,11 +65,17 @@ def _port_values(ports):
 
 def _bind_graph(graph, definitions, implementations, *, declarations=None):
     declarations = definitions if declarations is None else declarations
-    nodes = []
-    for node in graph.nodes:
-        if node.status != STATUS_PLANNED and node.definition_id not in LOOP_DEFINITION_IDS:
-            contract = declarations.get(node.definition_id) or implementations.get(node.definition_id)
+    nodes = resolve_call_contracts(graph.nodes, declarations, implementations.get)
+    return replace(graph, nodes=nodes, nodeset_types=definitions)
+
+
+def resolve_call_contracts(nodes, declarations, implementation_contract):
+    """Read actual ports from a Nodeset declaration or a business Node contract."""
+    resolved = []
+    for node in nodes:
+        if node.status != STATUS_PLANNED:
+            contract = declarations.get(node.definition_id) or implementation_contract(node.definition_id)
             if contract is not None:
                 node = replace(node, requires=tuple(contract.requires), provides=tuple(contract.provides))
-        nodes.append(node)
-    return replace(graph, nodes=tuple(nodes), nodeset_types=definitions)
+        resolved.append(node)
+    return tuple(resolved)

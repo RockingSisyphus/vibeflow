@@ -122,7 +122,7 @@ def test_override_precedence_and_user_rule_export(rule_project):
     assert result.returncode==0,result.stdout
     assert next(item for item in audit(work) if item["handler"]=="checker")["total"]==5
     exported=cli(work,"review-rules","--workspace",work / "vibeflow_config.jsonc","--config",work / "project/configs/calculate.jsonc",
-        "--node","calculate","--json")
+        "--node","calculate")
     document=json.loads(exported.stdout)
     provider=next(item for item in document["nodes"][0]["plans"][0]["calls"] if item["id"]=="provider")
     assert provider["params"]["value"]==5 and provider["params"]["mode"]=="warning"

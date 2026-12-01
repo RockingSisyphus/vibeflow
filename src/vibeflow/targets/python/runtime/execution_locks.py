@@ -18,8 +18,6 @@ from uuid import uuid4
 class ExecutionLease:
     run_id: str
     lease_id: str
-    global_state_nodes: list[str] = field(default_factory=list)
-    state_change_reported: bool = False
 
     @classmethod
     def create(cls) -> "ExecutionLease":

@@ -19,61 +19,42 @@
       {
         "display_name": "Retry Loop",
         "description": "Runs a retry body until loop.done becomes true.",
-        "requires": [
-          {
-            "type": "loop.current",
-            "cardinality": "exactly_one",
-            "display_name": "Loop Current"
-          }
-        ],
-        "provides": [
-          {
-            "key": "loop.next",
-            "type": "loop.next",
-            "display_name": "Loop Next"
-          },
-          {
-            "key": "loop.done",
-            "type": "loop.done",
-            "display_name": "Loop Done"
-          },
-          {
-            "key": "loop.iterations",
-            "type": "loop.iterations",
-            "display_name": "Loop Iterations"
-          }
-        ],
-        "loop": {
-          "body": "loop.retry_step",
-          "max_iterations": 5,
-          "carry": [
-            {
-              "from": "loop.current",
-              "as": "loop.current",
-              "update": "loop.next"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "loop.next",
-              "as": "loop.next"
-            },
-            {
+        "link": {
+          "kind": "nodeset",
+          "ref": "loop.retry_step"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "carry": [
+              {
+                "from": "loop.current",
+                "as": "loop.current",
+                "update": "loop.next"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "loop.next",
+                "as": "loop.next"
+              },
+              {
+                "from": "loop.done",
+                "as": "loop.done"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "loop.iterations"
+              }
+            ],
+            "stop_when": {
               "from": "loop.done",
-              "as": "loop.done"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "loop.iterations"
+              "equals": true
             }
-          ],
-          "stop_when": {
-            "from": "loop.done",
-            "equals": true
           }
         },
         "id": "retry_loop",
-        "definition_id": "vibeflow.loop.while"
+        "definition_id": "sandbox.loop.retry"
       },
       {
         "display_name": "End",

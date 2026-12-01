@@ -25,11 +25,11 @@ def normalize_contributions(contribution, bindings, *, owner, workspace):
     return normalize(contribution, bindings, owner=owner, workspace=workspace) if normalize else contribution
 
 
-def load_builtin_definition(target):
+def load_builtin_definitions(target):
     if target == "project":
         from vibeflow.targets.shared.rule_support.plugin import project_plugin
-        return project_plugin()
-    return target_application(target, "plugin_definitions").load_builtin_definition()
+        return (project_plugin(),)
+    return target_application(target, "plugin_definitions").load_builtin_definitions()
 
 
 def plugin_source_paths(definition, contribution, *, owner, workspace, package, node_command, syntax_cache=None):

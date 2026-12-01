@@ -8,6 +8,7 @@ import sys
 
 from vibeflow.core.descriptors.contributions import resource_kind
 from vibeflow.core.descriptors.models import ResourceImplementationConflict, SourceLocator
+from vibeflow.core.flow_kinds import FlowCompiler, FlowKindDescriptor
 
 
 def _source_path(source, root, roots):
@@ -15,15 +16,22 @@ def _source_path(source, root, roots):
         return (root / source.ref).resolve()
     if source.kind not in {"module", "package"}:
         raise ValueError(f"Python source kind '{source.kind}' cannot identify a direct implementation")
-    parts = source.ref.split(".")
-    for directory in (root, *roots):
+    path, _ = resolve_module_source(source.ref, (root, *roots) if root is not None else roots)
+    return path
+
+
+def resolve_module_source(name, roots):
+    """Return the module path and whether it was found by name in a source root."""
+    parts = name.split(".")
+    for directory in roots:
         module = Path(directory).joinpath(*parts)
         for candidate in (module.with_suffix(".py"), module / "__init__.py"):
             if candidate.is_file():
-                return candidate.resolve()
-    loaded = sys.modules.get(source.ref)
+                path = candidate.resolve()
+                return path, path.is_relative_to(Path(directory).resolve())
+    loaded = sys.modules.get(name)
     if loaded is not None and getattr(loaded, "__file__", None):
-        return Path(loaded.__file__).resolve()
+        return Path(loaded.__file__).resolve(), False
     # PathFinder inspects package paths without executing package initializers.
     paths = sys.path
     spec = None
@@ -36,8 +44,8 @@ def _source_path(source, root, roots):
             spec = None
             break
     if spec is None or not spec.origin or spec.origin in {"built-in", "frozen"}:
-        raise ValueError(f"cannot resolve declared Python module '{source.ref}'")
-    return Path(spec.origin).resolve()
+        raise ValueError(f"cannot resolve declared Python module '{name}'")
+    return Path(spec.origin).resolve(), False
 
 
 def _loaded_export(path, symbol, *, module_name=""):
@@ -64,6 +72,8 @@ def _loaded_export(path, symbol, *, module_name=""):
 
 def normalize_resource(entry, value, *, root, source_roots=()):
     """Validate one loaded implementation for either ownership category."""
+    if isinstance(entry.descriptor, FlowKindDescriptor) and isinstance(value, FlowCompiler):
+        return entry
     if value is None:
         # Resolve lazy locators without executing the implementation. Ownership is
         # a Rule decision over these facts, never a loader restriction.

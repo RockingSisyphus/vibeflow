@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow_kinds import FlowKindDescriptor, flow_kind_id
 from vibeflow.core.contracts import DataProvider, DataRequirement
 from vibeflow.core.flow import GraphConfig
 
 if TYPE_CHECKING:
-    from vibeflow.core.compiler import CompiledGraph
+    from vibeflow.core.compiler import CompiledGraph, ExecutionDomains
     from vibeflow.core.findings import HealthFinding
 
 
@@ -23,7 +23,7 @@ class ImplementationFact:
     """Static, target-supplied facts about one node implementation."""
 
     definition_id: str
-    flow_kind: FlowKind | None = None
+    flow_kind: FlowKindDescriptor | None = None
     effect_scope: str = ""
     requires: tuple[DataRequirement, ...] = ()
     provides: tuple[DataProvider, ...] = ()
@@ -45,8 +45,8 @@ class ImplementationFact:
         )
         if not all(isinstance(value, str) for value in text_fields):
             raise ValueError("implementation facts must contain only strings")
-        if self.flow_kind is not None and not isinstance(self.flow_kind, FlowKind):
-            raise ValueError("implementation flow_kind must be a FlowKind")
+        if self.flow_kind is not None and not isinstance(self.flow_kind, FlowKindDescriptor):
+            raise ValueError("implementation flow_kind must be a registered FlowKindDescriptor")
         requires = tuple(self.requires)
         provides = tuple(self.provides)
         if not all(isinstance(item, DataRequirement) for item in requires):
@@ -73,7 +73,7 @@ class ImplementationFact:
     def to_dict(self) -> dict[str, object]:
         return {
             "definition_id": self.definition_id,
-            "flow_kind": self.flow_kind.value if self.flow_kind is not None else None,
+            "flow_kind": flow_kind_id(self.flow_kind),
             "effect_scope": self.effect_scope,
 
             "requires": [item.to_dict() for item in self.requires],
@@ -172,6 +172,8 @@ class CoreCompileRequest:
     known_nodeset_types: frozenset[str] = field(default_factory=frozenset)
     owner: str = "pipeline"
     declaration_only: bool = False
+    checked_execution: ExecutionDomains | None = None
+    execution_entry: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.graph, GraphConfig):

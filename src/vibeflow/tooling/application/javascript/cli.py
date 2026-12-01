@@ -30,7 +30,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "validate": handle_validate,
         "inspect-config": handle_inspect_config,
         "export-architecture": handle_export_architecture,
-        "export-mermaid": handle_export_mermaid,
         "review": handle_review,
         "quality-check": handle_quality_check,
     }
@@ -55,27 +54,12 @@ def add_audit_parsers(subparsers: argparse._SubParsersAction) -> None:
     )
     _add_audit_input(inspect)
 
-    for name, help_text in (
-        ("export-architecture", "export target-neutral Architecture JSONC"),
-        ("export-mermaid", "export target-neutral Mermaid"),
-    ):
-        command = subparsers.add_parser(name, help=help_text)
-        _add_audit_input(command)
-        command.add_argument("--output")
-        if name == "export-architecture":
-            command.add_argument("--check", action="store_true")
-        if name == "export-mermaid":
-            command.add_argument("--expand-nodesets", dest="expand_nodesets", action="store_true")
-            command.add_argument("--collapse-nodeset_types", dest="expand_nodesets", action="store_false")
-            command.add_argument("--hide-contract", action="store_true")
-            command.add_argument("--hide-semantics", action="store_true")
-            command.set_defaults(expand_nodesets=False)
-        if name == "export-mermaid":
-            command.add_argument(
-                "--mermaid-layout",
-                choices=("default", "review-columns"),
-                default="default",
-            )
+    export = subparsers.add_parser("export-architecture", help="export target-neutral Architecture JSONC")
+    _add_audit_input(export)
+    export.add_argument("--output")
+    mode = export.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--preview-data", action="store_true", help="export architecture and offline node details as JSON")
 
     review = subparsers.add_parser(
         "review",
@@ -225,6 +209,12 @@ def handle_export_architecture(args: argparse.Namespace) -> int:
         _print_error(error, as_json=True)
         return 1
     assert result is not None
+    if args.preview_data:
+        from vibeflow.tooling.presentation.preview.node_rules import preview_data
+        payload = preview_data(result.architecture, result.graph, result.catalogs.nodes.get)
+        _write_or_print(json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n",
+                        Path(args.output).resolve() if args.output else None)
+        return 0
     text = render_architecture(result)
     output = Path(args.output).resolve() if args.output else None
     if bool(args.check):
@@ -250,19 +240,6 @@ def handle_export_architecture(args: argparse.Namespace) -> int:
         return 0
     _write_or_print(text, output)
     return 0
-
-
-def handle_export_mermaid(args: argparse.Namespace) -> int:
-    from vibeflow.tooling.application.javascript.presentation.diagrams import render_mermaid
-
-    return _handle_text_export(
-        args,
-        render_mermaid,
-        expand_nodesets=bool(args.expand_nodesets),
-        show_contract=not bool(args.hide_contract),
-        show_semantics=not bool(args.hide_semantics),
-        mermaid_layout=str(args.mermaid_layout),
-    )
 
 
 def handle_review(args: argparse.Namespace) -> int:
@@ -433,19 +410,6 @@ def _audit_success_payload(result) -> dict[str, object]:
     if result.toolchain is not None:
         payload["toolchain"] = result.toolchain.to_dict()
     return add_result_scope(payload, "vibeflow_structure")
-
-
-def _handle_text_export(args: argparse.Namespace, renderer, **render_options) -> int:
-    result, error = _audit(args)
-    if error is not None:
-        _print_error(error, as_json=True)
-        return 1
-    assert result is not None
-    _write_or_print(
-        renderer(result, **render_options),
-        Path(args.output).resolve() if args.output else None,
-    )
-    return 0
 
 
 def _write_or_print(text: str, output: Path | None) -> None:

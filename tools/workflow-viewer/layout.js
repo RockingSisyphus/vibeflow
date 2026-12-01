@@ -34,47 +34,93 @@ window.VFLayout=(()=>{
     }
     return result;
   }
+  function drawingRoutes(edgeInfo,values,prefix){
+    const groups=new Map(),byEdge=new Map(),junctions=[];
+    const paths=new Map(values.map(item=>[item.id,item.path]));
+    edgeInfo.forEach((info,index)=>{
+      info.key=prefix+"/@edge/"+index;
+      info.sourcePath=paths.get(info.facts.from);
+      info.targetPath=paths.get(info.facts.to);
+      const condition=info.facts.condition;
+      if(!info.scheduled||!condition||info.kind!=="parallel")return;
+      const signature=JSON.stringify([info.facts.from,condition.key,condition.operator,condition.literal]);
+      if(!groups.has(signature))groups.set(signature,[]);
+      groups.get(signature).push(info);
+    });
+    const routes=new Map(),edges=[];
+    function add(from,to,info,lines,condition,arrow){
+      const id="route"+edges.length;
+      const labelLines=lines.flatMap(line=>VFShapes.wrap(line,300,12));
+      routes.set(id,{from,to,info,labelLines,condition,arrow});
+      edges.push({id,sources:[from],targets:[to],...(labelLines.length?{labels:[{
+        id:"label"+id,text:labelLines.join("\n"),width:Math.max(...labelLines.map(t=>VFShapes.width(t)))+16,height:labelLines.length*18+12,
+      }]}:{})});
+    }
+    const occupied=new Set(paths.keys());
+    for(const branches of groups.values()){
+      if(new Set(branches.map(info=>info.facts.to)).size<2)continue;
+      const index=junctions.length;
+      let junction="@dispatch/"+index;
+      while(occupied.has(junction))junction+="@";
+      occupied.add(junction);
+      junctions.push({id:junction,width:8,height:8});
+      const first=branches[0],{from,when}=first.facts;
+      const info={key:prefix+"/@dispatch/"+index,facts:{from,when},sourcePath:first.sourcePath,
+        kind:"conditional",label:"条件并发分发",lines:["条件："+when],branches};
+      add(from,junction,info,info.lines,true,false);
+      for(const branch of branches){
+        byEdge.set(branch,junction);
+        branch.groupKey=info.key;
+      }
+    }
+    for(const info of edgeInfo){
+      const junction=byEdge.get(info);
+      add(junction||info.facts.from,info.facts.to,info,junction?info.branchLines:info.lines,
+        !junction&&info.hasCondition,true);
+    }
+    return {routes,edges,junctions};
+  }
   return {async body(context,key,prefix="",ancestors=[],override=null,entity="call",localPrefix=[]){
   const {data,state,elk}=context;
   if(!elk)throw new Error("离线 ELK 布局资源缺失。");
   const body=override||data.bodies[key];if(!body)throw new Error("缺少图定义 "+key);
   if(ancestors.includes(key)&&body.kind!=="workflow")throw new Error("Nodeset 定义形成递归："+ancestors.concat(key).join(" → "));
   const architecture=body.architecture||data.architecture;
+  const nodeRules=body.kind==="link-target"?null:data.node_rules?.[body.kind==="workflow"?"workflow":key];
   const facts=Array.isArray(body.facts.nodes)?body.facts.nodes:Object.values(body.facts.nodes||{});
   const values=await Promise.all(facts.map(async original=>{
-    const localPath=[...localPrefix,original.id];
-    const options=VFModel.childOptions(original,body,localPath,data.bodies);
-    const actions=architecture.workflow_operations?.[JSON.stringify(localPath)]?.actions||original.operations||[];
+    const localPath=original.link_target?localPrefix:[...localPrefix,original.id];
+    const pathKey=JSON.stringify(localPath);
+    const expansion=VFModel.childExpansion(original,architecture,data.bodies);
+    const canExpand=Boolean(expansion&&!expansion.reason);
+    const actions=original.link_target?[]:(architecture.workflow_operations?.[pathKey]?.actions||[]);
     const operations=actions.map(action=>{
       if(action.operation!=="call"||!action.workflow)return action;
       const {entry}=VFModel.workflowTarget(action.workflow,data.workflow_graphs,true);
       return entry?{...action,workflow:{...action.workflow,entry}}:action;
     });
-    const facts={...original,preview_operations:operations,preview_expandable:options.some(o=>!o.error)};
+    const facts={...original,...(original.link_target?{}:architecture.call_execution?.[pathKey]),...nodeRules?.[original.id],source:original.source??body.facts.source,
+      preview_operations:operations,preview_expandable:canExpand,
+      preview_expansion_reason:expansion?.reason};
     const segment=encodeURIComponent(facts.id),path=entity==="resource"?facts.id:prefix?prefix+"/"+segment:segment,card=VFShapes.measure(facts,architecture);
     facts.preview_presentation=card.presentation;
-    const item={id:facts.id,path,localPath,body,architecture,options,facts,card,width:card.width,height:card.height};
-    const selected=options.find(o=>!o.error),child=selected?.key;
-    if(state.expanded.has(path)&&child&&!selected.error&&data.bodies[child]?.facts.nodes?.length){
+    const item={id:facts.id,path,localPath,body,architecture,facts,card,width:card.width,height:card.height};
+    if(state.expanded.has(path)&&canExpand){
       const childPrefix=path;
-      item.inner=await VFLayout.body(context,child,childPrefix,ancestors.concat(key),null,"call",localPath);
+      item.inner=await VFLayout.body(context,expansion.key,childPrefix,ancestors.concat(key),null,"call",localPath);
       item.width=Math.max(360,item.inner.width+40);
       item.header=VFShapes.groupHeader(facts,architecture,item.width);
       item.height=item.header.height+item.inner.height+40;
     }
     return item;
   }));
-  const edgeInfo=VFModel.graphEdges(body.facts,architecture);
-  const edges=edgeInfo.map((info,i)=>{
-    info.key=prefix+"/@edge/"+i;
-    info.labelLines=info.lines.flatMap(line=>VFShapes.wrap(line,300,12));
-    const label=info.labelLines.join("\n"),facts=info.facts;
-    return {id:"edge"+i,sources:[facts.from],targets:[facts.to],...(label?{labels:[{id:"label"+i,text:label,width:Math.max(...info.labelLines.map(t=>VFShapes.width(t)))+16,height:info.labelLines.length*18+12}]}:{})};
-  });
+  const {routes,edges,junctions}=drawingRoutes(VFModel.graphEdges(body.facts,architecture),values,prefix);
   const specification={id:"root",layoutOptions:{"elk.algorithm":"layered","elk.direction":body.direction||"DOWN",
     "elk.edgeRouting":"ORTHOGONAL","elk.spacing.nodeNode":"48","elk.layered.spacing.nodeNodeBetweenLayers":"82",
-    "elk.spacing.edgeNode":"24","elk.padding":"[top=24,left=24,bottom=24,right=24]"},children:values.map(v=>({id:v.id,width:v.width,height:v.height})),edges};
+    "elk.spacing.edgeNode":"24","elk.padding":"[top=24,left=24,bottom=24,right=24]"},
+    children:[...values.map(v=>({id:v.id,width:v.width,height:v.height})),...junctions],edges};
   const graph=await (entity==="resource"?elk.layout(specification):flowLayout(elk,specification));
-  return {width:graph.width||40,height:graph.height||40,values:values.map(v=>Object.assign(v,graph.children.find(n=>n.id===v.id))),
-    edges:graph.edges||[],facts:body.facts.edges||[],edgeInfo,entity};
+  const positions=new Map(graph.children.map(item=>[item.id,item]));
+  return {width:graph.width||40,height:graph.height||40,values:values.map(v=>Object.assign(v,positions.get(v.id))),
+    junctions:new Map(junctions.map(({id})=>[id,positions.get(id)])),edges:graph.edges||[],routes,entity};
 }};})();

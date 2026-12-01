@@ -90,6 +90,9 @@
     "presentation": {
       "$ref": "#/$defs/presentation"
     },
+    "link_adapter": {
+      "type": "boolean"
+    },
     "metadata": {
       "type": "object"
     },

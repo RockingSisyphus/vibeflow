@@ -6,11 +6,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 from vibeflow.block_compiler.model import (
-    LoopPlan,
+    ExecutionLockPlan,
+    SourceRef,
     PipelineInputSpec,
     PipelineOutputSpec,
     RoutePlan,
 )
+from vibeflow.core.call_links import LinkInputContract
 from vibeflow.core.conditions import Condition
 from vibeflow.core.readiness import CallReadiness
 from vibeflow.targets.javascript.frontend.bindings import (
@@ -29,14 +31,16 @@ class EmissionNode(Protocol):
     params: Mapping[str, Any]
     join_policy: str
     max_concurrency: int
-    is_terminal: bool
     is_nodeset: bool
-    is_loop: bool
+    link_kind: str
+    composite_runtime: object
+    composite_options: Mapping[str, Any]
     subplan: "EmissionWorkflow | None"
-    loop: object
     completion: str
     executor: str
     workflow_operations: Mapping[str, Any]
+    execution_lock: ExecutionLockPlan | None
+    flow_runtime: SourceRef | None
 
 
 class EmissionWorkflow(Protocol):
@@ -48,8 +52,12 @@ class EmissionWorkflow(Protocol):
     routes: Sequence[object]
     order: Sequence[str]
     entries: Sequence[str]
+    exits: frozenset[str]
     readiness: Mapping[str, CallReadiness]
     max_steps: int
+    single_call: str
+    link_inputs: LinkInputContract
+    execution_lock: ExecutionLockPlan | None
     schemas: Mapping[str, Mapping[str, Any]]
     entry_mode: str
 
@@ -204,48 +212,6 @@ class BoundImplementationView:
 
 
 
-@dataclass(frozen=True)
-class BoundLoopView:
-    max_iterations: int | None = 1000
-    stop_after: int = 0
-    stop_when_source: str = ""
-    stop_when_equals: bool = True
-    carry: tuple[object, ...] = ()
-    collect: tuple[object, ...] = ()
-    outputs: tuple[object, ...] = ()
-
-    @classmethod
-    def from_plan(cls, value: LoopPlan | None) -> "BoundLoopView":
-        if value is None:
-            return cls()
-        source = ""
-        equals = True
-        if value.stop_when is not None:
-            condition = value.stop_when
-            if not isinstance(condition.literal, bool):
-                raise AotPlanError(
-                    "loop stop condition must compare a boolean for JS AOT"
-                )
-            source = condition.key
-            equals = (
-                condition.literal
-                if condition.operator == "=="
-                else not condition.literal
-            )
-        return cls(
-            max_iterations=value.max_iterations,
-            stop_after=value.stop_after or 0,
-            stop_when_source=source,
-            stop_when_equals=equals,
-            carry=tuple(value.carry),
-            collect=tuple(value.collect),
-            outputs=tuple(value.outputs),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return _loop_payload(self)
-
-
 def module_specifier(value: str) -> str:
     module = str(value).strip()
     if not module:
@@ -308,27 +274,9 @@ def _optional_field(
     return payload
 
 
-def _loop_payload(loop: BoundLoopView) -> dict[str, Any]:
-    payload = dict(
-        max_iterations=loop.max_iterations,
-        carry=[item.to_dict() for item in loop.carry],
-        collect=[item.to_dict() for item in loop.collect],
-        outputs=[item.to_dict() for item in loop.outputs],
-    )
-    if loop.stop_after:
-        payload["stop_after"] = loop.stop_after
-    if loop.stop_when_source:
-        payload["stop_when"] = {
-            "from": loop.stop_when_source,
-            "equals": loop.stop_when_equals,
-        }
-    return payload
-
-
 __all__ = [
     "BoundImplementationView",
     "BoundInputView",
-    "BoundLoopView",
     "BoundOutputView",
     "BoundProviderView",
     "BoundRequirementView",

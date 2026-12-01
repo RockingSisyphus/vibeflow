@@ -120,5 +120,7 @@ try:
                   "errors":[item.code for item in result.health.errors]}}, ensure_ascii=False, default=json_value))
 except Exception as error:
     print("FAILURE " + json.dumps({"type":type(error).__name__,"message":str(error),
-        "code":getattr(error,"code",None)}, ensure_ascii=False))
+        "code":getattr(error,"code",None),
+        "cleanup_errors":[str(item) for item in getattr(error,"cleanup_errors",())],
+        "execution_errors":[str(item) for item in getattr(error,"execution_errors",())]}, ensure_ascii=False))
     raise

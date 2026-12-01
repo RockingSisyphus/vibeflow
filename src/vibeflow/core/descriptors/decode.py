@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 
 from vibeflow.core.contracts import (
     CARDINALITIES,
@@ -23,6 +23,10 @@ from vibeflow.core.descriptors.models import BaseLibDescriptor, DataSchemaDescri
 from vibeflow.core.config.node import normalize_node_config_spec
 from vibeflow.core.config.binding import check_node_config_keys
 from vibeflow.core.rules.models import RuleDescriptor, RulesetDescriptor
+from vibeflow.core.flow_kinds import DEFAULT_FLOW_KIND, FlowKindDescriptor
+
+if TYPE_CHECKING:
+    from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
 
 
 def decode_resource(
@@ -31,6 +35,8 @@ def decode_resource(
     expected_kind: str | None = None,
 ) -> (
     NodeDescriptor
+    | NodeTypeDescriptor
+    | FlowKindDescriptor
     | BaseLibDescriptor
     | DataSchemaDescriptor
     | PluginDescriptor
@@ -52,13 +58,15 @@ def decode_resource(
     if kind in {"rule", "ruleset"}:
         from vibeflow.core.descriptors.rule_decode import parse_rule, parse_ruleset
         return (parse_rule if kind == "rule" else parse_ruleset)(data)
+    if kind == "flow_kind":
+        _check_fields(data, allowed={"kind", "id"}, field="flow_kind")
+        return FlowKindDescriptor(_required_string(data.get("id"), field="flow_kind.id"))
     if kind == "node_type":
-        from vibeflow.core.constants import FlowKind
         from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
         _check_fields(data, allowed={"kind", "id", "display_name", "description", "flow_kind", "rulesets", "presentation"}, field="node_type")
         return NodeTypeDescriptor(id=_required_string(data.get("id"), field="node_type.id"),
             display_name=_optional_string(data.get("display_name")), description=_optional_string(data.get("description")),
-            flow_kind=FlowKind(data.get("flow_kind", FlowKind.PROCESS)),
+            flow_kind=_required_string(data.get("flow_kind", DEFAULT_FLOW_KIND), field="node_type.flow_kind"),
             rulesets=data.get("rulesets", ()), presentation=_mapping_or_empty(data.get("presentation"), field="node_type.presentation"))
     parser: dict[str, Callable[[Mapping[str, Any]], object]] = {
         "node": _parse_node,
@@ -72,7 +80,7 @@ def decode_resource(
     except KeyError as exc:
         raise DescriptorModelError(
             f"unsupported resource kind '{kind}'; kind must be one of "
-            f"{sorted((*parser, 'rule', 'ruleset'))}"
+            f"{sorted((*parser, 'flow_kind', 'node_type', 'rule', 'ruleset'))}"
         ) from exc
     return selected(data)  # type: ignore[return-value]
 
@@ -99,6 +107,7 @@ def _parse_node(data: Mapping[str, Any]) -> NodeDescriptor:
             "rulesets",
             "presentation",
             "metadata",
+            "link_adapter",
         },
         field="node",
     )
@@ -119,6 +128,7 @@ def _parse_node(data: Mapping[str, Any]) -> NodeDescriptor:
         tags=_string_list(data.get("tags", ()), field="node.tags"),
         external=_boolean(data.get("external", False), field="node.external"),
         contract=_parse_contract(raw_contract),
+        link_adapter=_boolean(data.get("link_adapter", False), field="node.link_adapter"),
         implementations=_parse_implementations(
             data.get("implementations", ()),
             field="node.implementations",

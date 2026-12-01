@@ -1,0 +1,60 @@
+{
+  "pipeline": {
+    "execution_lock": {
+      "key": "sandbox.global-state.serial"
+    },
+    "nodes": [
+      {
+        "id": "start",
+        "definition_id": "sandbox.start",
+        "display_name": "Start",
+        "description": "Starts the dedicated global-state sandbox case."
+      },
+      {
+        "id": "state",
+        "definition_id": "sandbox.global_state_failure",
+        "display_name": "Global State Failure",
+        "description": "Changes ambient state before reporting a business failure.",
+        "execution_lock": {
+          "key": "sandbox.global-state.serial"
+        }
+      },
+      {
+        "id": "end",
+        "definition_id": "sandbox.start",
+        "display_name": "End",
+        "description": "Marks the end when the previous call succeeds."
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "state",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "state",
+        "to": "end",
+        "schedule": true,
+        "transfer": true
+      }
+    ]
+  },
+  "plugins": [
+    {
+      "source": {
+        "kind": "file",
+        "ref": "plugins/code_plugin/plugin.py",
+        "export": "plugin"
+      }
+    }
+  ],
+  "base_lib": {
+    "modules": [
+      "good_math",
+      "good_chain_a",
+      "sandbox_arithmetic"
+    ]
+  }
+}

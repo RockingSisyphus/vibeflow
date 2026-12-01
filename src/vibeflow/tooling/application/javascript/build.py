@@ -9,6 +9,7 @@ from typing import Any, Callable, Mapping
 
 from vibeflow.targets.javascript.build.builder import BuildRequest, BuildResult, build_aot
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
+from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources
 from vibeflow.targets.javascript.build.quality_source import javascript_quality_policy
 from vibeflow.targets.javascript.build.project_graph import bind_platform_calls, prepare_call_graph
 from vibeflow.targets.javascript.quality.rules import JavascriptRuleReport
@@ -72,6 +73,7 @@ class PreparedProjectBuild:
     catalogs: DescriptorCatalogs
     plan: WorkflowPlan
     javascript_bindings: JavascriptBindingPlan
+    flow_runtime_sources: FlowRuntimeSources
     import_policy: Mapping[str, Any]
     resource_use: object
     external_packages: tuple[str, ...]
@@ -187,7 +189,8 @@ def prepare_project_build(
         tuple(identifier for identifier in library_ids if prepared_resources.resource_use.allows("base_lib", identifier)),
         catalog=catalogs.base_libs, target=request.target, project_root=root.path,
     )
-    plan = calls.to_plan(workflow_id=request.workflow_id or None, source_by_definition=source_by_definition)
+    plan, flow_runtime_sources = calls.prepare_plan(package_root=package_root, node_command=request.node_command,
+        workflow_id=request.workflow_id or None, source_by_definition=source_by_definition)
 
     project_external = tuple(javascript["external_packages"])
     allowed_external = set(project_external)
@@ -263,6 +266,7 @@ def prepare_project_build(
         ),
         warnings=tuple(warnings),
         javascript_bindings=javascript_bindings,
+        flow_runtime_sources=flow_runtime_sources,
         presentation_inputs={"compiled_definitions": calls.compiled_definitions,
                              "global_config": raw_global, "operations": calls.configs.operations},
     )
@@ -291,6 +295,7 @@ def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
                 app_entry=request.app_entry,
                 node_command=request.node_command,
                 javascript_bindings=prepared.javascript_bindings,
+                flow_runtime_sources=prepared.flow_runtime_sources,
                 resource_use=prepared.resource_use.to_dict(),
                 plugin_manifest={
                     "declared": list(prepared.declared_plugins),

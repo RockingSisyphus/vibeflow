@@ -28,7 +28,7 @@ def graph_trace_failures(workflow):
                 node = nodes[name]
                 if node.planned_behavior == "python_stub":
                     reason = f"{name}:planned_stub"
-                elif node.is_loop or node.is_nodeset:
+                elif node.is_nodeset:
                     if name not in children:
                         reason = f"{name}:missing_subplan"
                     elif children[name]:
@@ -83,15 +83,15 @@ def execute_graph(runtime, state):
         raise
 
 
-async def execute_graph_async(runtime, state):
+async def execute_graph_async(runtime, state, *, supervisor=None):
     if not _observe(runtime):
-        return await run_graph_async(runtime, state)
+        return await run_graph_async(runtime, state, supervisor=supervisor)
     nodes = runtime._plan.order
     name, started = f"graph:{nodes[0]}", perf_counter()
     runtime._record_runtime_event("block_enter", name, "block")
     await runtime._call_runtime_plugins_async("before_block", name, nodes)
     try:
-        last, outputs = await run_graph_async(runtime, state)
+        last, outputs = await run_graph_async(runtime, state, supervisor=supervisor)
         _record_exit(runtime, name, started, outputs)
         await runtime._call_runtime_plugins_async("after_block", name, nodes)
         return last, outputs

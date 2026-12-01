@@ -14,12 +14,24 @@ const puppeteer=createRequire(manifest)('puppeteer');
   await page.goto(pathToFileURL(entry).href);await page.waitForSelector('[data-call-path="add_one_flow"]');
   assert.match(await page.$eval('body',e=>e.textContent),/Add One Flow/);
   await page.click('#fit');
+  await page.click('[data-call-path="seed"]');
+  await page.waitForFunction(()=>document.querySelector('#details').textContent.includes('configs/config_with_imports.jsonc'));
+  await page.waitForFunction(()=>[...document.querySelectorAll('#details pre')].some(e=>e.textContent.includes('workflow-details')));
+  const edge=await page.$eval('.edge-line[data-from="seed"][data-to="add_one_flow"]',e=>e.dataset.edgeId);
+  await page.click(`[data-edge-id="${edge}"] .edge-label-background`);
+  await page.waitForFunction(()=>{
+   const details=document.querySelector('#details').textContent;
+   return details.includes('initial numeric value')&&details.includes('exactly_one');
+  });
   await page.click('#zoom');await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');
   await page.keyboard.type('150%');await page.keyboard.press('Enter');
   assert.equal(await page.$eval('#zoom',e=>e.value),'150%');
   await page.click('[data-call-path="add_one_flow"]',{button:'right'});
   await page.waitForSelector('#toggle:not([hidden])');await page.click('#toggle');
   await page.waitForSelector('[data-call-path^="add_one_flow/"]');
+  await page.click('#fit');
+  await page.click('[data-call-path="add_one_flow/add_one"]');
+  await page.waitForFunction(()=>document.querySelector('#details').textContent.includes('configs/nodeset_types/add_one.jsonc'));
   for(const [index,name] of [[2,'Math Tools'],[3,'minimal.python']]){
    await page.click(`#tabs button:nth-child(${index})`);
    await page.waitForFunction(name=>document.querySelector('#scene').textContent.includes(name),{},name);

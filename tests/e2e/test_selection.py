@@ -1,10 +1,12 @@
 """Default, replaced, empty and nested rule selections emit normal diagnostics."""
 from collections import Counter
 import json
+import shlex
+import sys
 
 import pytest
 
-from .support import cli, example
+from .support import cli, command, example
 
 
 @pytest.mark.parametrize("language",["python","javascript"])
@@ -30,7 +32,7 @@ def test_rule_scopes_and_local_choices(language,name,tmp_path,toolchain):
 
     if name == "default":
         args = ("--workspace", work / "vibeflow_config.jsonc", "--config", work / "project/configs/default.jsonc")
-        review = json.loads(cli(work, "review-rules", *args, "--json").stdout)
+        review = json.loads(cli(work, "review-rules", *args).stdout)
         choices = {row["call"]: row["selection"] for row in review["nodes"]}
         assert choices["direct"]["origin_kind"] == "node_type"
         assert choices["direct"]["references"] == ["selection.boundary_checks"]
@@ -46,8 +48,21 @@ def test_rule_scopes_and_local_choices(language,name,tmp_path,toolchain):
         lines = output.read_text(encoding="utf-8").splitlines()
         architecture = json.loads("\n".join(line for line in lines if not line.startswith("//")))
         calls = {row["id"]: row for row in architecture["workflow"]["nodes"]}
+        details_args = shlex.split(architecture["details_command"])
+        details = json.loads(command(sys.executable, "-B", *details_args[1:], cwd=work).stdout)
+        assert details["rules"] == review
+        assert details["node_type_rulesets"]["selection.boundary"] == ["selection.boundary_checks"]
+        assert any(row["kind"] == "rule" and row["id"] == "selection.local_check" for row in details["resources"])
+        assert "resource_use" not in architecture and "rule_selections" not in architecture
+        assert "rulesets" not in architecture["node_types"]["selection.boundary"]
         for call in ("direct", "start", "disabled"):
             assert calls[call]["node_type"] == "selection.boundary"
             assert calls[call]["flow_kind"] == "terminal"
             assert calls[call]["presentation"]["values"]["shape"] == "hex"
-            assert calls[call]["rule_selection"] == choices[call]
+            assert "rule_selection" not in calls[call]
+        if language == "javascript":
+            checks = architecture["rule_checks"]
+            assert set(checks) == {"findings"}
+            assert "SELECTION.LOCAL" in {item["code"] for item in checks["findings"]}
+            assert report["rule_checks"]["facts"]["declarations"]
+            assert report["rule_checks"]["subjects"]

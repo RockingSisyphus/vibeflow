@@ -71,13 +71,8 @@ class RuntimeTraceMixin:
         with preserve_failure(error):
             self._record_runtime_event(kind, node_name, definition_id, **details)
 
-    def _finish_run(self, state, *, lease_started, owns_trace_sink, primary):
-        """All finalizers run, including after an earlier finalizer fails."""
-        actions = []
-        if self.trace.exception:
-            actions.append(lambda: self._record_global_state_change_warning(self.trace.exception))
-        if lease_started:
-            actions.extend((self._end_execution_lease, lambda: self._write_trace(state.result)))
+    def _finish_run_trace(self, state, *, owns_trace_sink, primary):
+        actions = [lambda: self._write_trace(state.result)]
         if owns_trace_sink and self._trace_sink is not None:
             sink = self._trace_sink
             actions.extend((lambda: sink.write_summary(self.trace), sink.close))
@@ -98,10 +93,12 @@ class RuntimeTraceMixin:
         elapsed_ms: float | None = None,
         failure: str = "",
         details: Mapping[str, object] | None = None,
+        boundary: bool = False,
+        path: tuple[str, ...] | None = None,
     ) -> None:
         if self.runtime_options.trace == "off":
             return
-        if self.runtime_options.trace == "boundary" and kind not in {"run_start", "run_end", "business_exit", "nodeset_enter", "nodeset_exit", "nodeset_failed", "loop_enter", "loop_exit", "loop_block_enter", "loop_block_exit", "loop_failed", "node_failed", "planned_stub", "block_enter", "block_exit", "block_failed", "type_resolve", "lock_wait", "lock_acquired", "lock_released", "global_state_enter", "global_state_exit", "global_state_may_have_changed"}:
+        if self.runtime_options.trace == "boundary" and not boundary and kind not in {"run_start", "run_end", "business_exit", "nodeset_enter", "nodeset_exit", "nodeset_failed", "node_failed", "planned_stub", "block_enter", "block_exit", "block_failed", "type_resolve", "lock_wait", "lock_acquired", "lock_released"}:
             return
         event: dict[str, object] = {"kind": kind, "node": node_name, "type": definition_id}
         if input_summary is not None:
@@ -114,7 +111,7 @@ class RuntimeTraceMixin:
             event["failure"] = failure
         if details is not None:
             event["details"] = dict(details)
-        self.trace.add_event(event, self._trace_event_path((node_name,)), self._trace_sink)
+        self.trace.add_event(event, self._trace_event_path((node_name,)) if path is None else path, self._trace_sink)
         from vibeflow.targets.python.runtime.observation import current_observation
         observer = current_observation()
         if observer is not None:

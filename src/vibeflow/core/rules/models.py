@@ -12,7 +12,6 @@ from math import isfinite
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.descriptors.models import RuleImplementationDescriptor, ResourceImplementationConflict
 from vibeflow.core.findings import Finding
 
@@ -46,8 +45,6 @@ def readonly(value: Any, _memo: dict[int, Any] | None = None) -> Any:
 
 
 def plain(value: Any) -> Any:
-    if isinstance(value, FlowKind):
-        return value.value
     if isinstance(value, Mapping):
         return {str(key): plain(item) for key, item in value.items()}
     if isinstance(value, (tuple, list)):

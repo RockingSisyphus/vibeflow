@@ -8,6 +8,8 @@ from vibeflow.targets.python.runtime.helpers import planned_items
 from vibeflow.core.rules.models import plain
 from vibeflow.tooling.architecture.graph_facts import execution_lock_data
 from .review_model import node_flow_kind
+from vibeflow.core.flow_kinds import flow_kind_id
+from vibeflow.core.constants import TARGET_FEATURE_GLOBAL_STATE
 from .review_model import node_review_effect_scope, resources_payload
 
 
@@ -25,11 +27,13 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
                 "provides": providers_to_dicts(node.provides),
                 "status": node.status,
                 "planned_behavior": node.planned_behavior.to_dict(),
-                "flow_kind": plain(node_flow_kind(node, compiled)),
+                "flow_kind": flow_kind_id(node_flow_kind(node, compiled)),
                 "effect_scope": node_review_effect_scope(graph, node, None, compiled=compiled),
 
                 "execution_lock": _declared_lock_key(domains.call_locks.get((node.id,))),
-                "effective_execution_lock": execution_lock_data(domains.call_locks.get((node.id,))),
+                "effective_execution_lock": execution_lock_data(domains.call_locks.get((node.id,)))
+                    if domains.execution_checked((node.id,)) else None,
+                **({"execution_checked": False} if not domains.execution_checked((node.id,)) else {}),
                 "metadata": node.metadata.to_dict(),
                 "style": node.style.to_dict(),
                 "similar_to": node.similar_to.to_dict(),
@@ -56,7 +60,7 @@ def compiled_graph_payload(graph: GraphConfig, compiled: CompiledGraph, *, resou
         "planned": list(planned),
         "production_ready": not planned,
         "execution_lock": _declared_lock_key(domains.block_locks.get(())),
-        "contains_global_state": compiled.contains_global_state,
+        "contains_global_state": domains.feature_state(TARGET_FEATURE_GLOBAL_STATE),
     }
     if graph.root_id or graph.root_path or graph.source_path:
         payload["graph_source"] = {"root_id": graph.root_id, "root_path": graph.root_path, "source_path": graph.source_path}

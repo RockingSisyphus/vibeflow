@@ -2,7 +2,7 @@
 import {defineNode} from "@vibeflow/plugin";
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 const value=(inputs,kind)=>inputs[kind].value;
-export const choose=defineNode({id:'math.choose',node_type:'vibeflow.type.decision',contract:{
+export const choose=defineNode({id:'math.choose',node_type:'vibeflow.type.process',contract:{
  requires:[{type:'math.seed',cardinality:'exactly_one',display_name:'Seed'}],provides:[{key:'stop_route',type:'math.stop',display_name:'Stop'}],
  input_semantics:{'math.seed':['Requested execution path']},output_semantics:{stop_route:['Choose explicit Kill or normal continuation']}},
  run(inputs){return {stop_route:value(inputs,'math.seed').stop};}});

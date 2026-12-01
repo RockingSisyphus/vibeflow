@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Mapping
 
 from vibeflow.core.flow import (
-    LOOP_DEFINITION_IDS,
     STATUS_PLANNED,
 )
 from vibeflow.core.findings import HealthFinding
@@ -27,8 +26,6 @@ def _validate_node_definitions_in_scope(nodes, nodeset_types, *, registry: NodeR
     findings: list[HealthFinding] = []
     for node in nodes:
         if node.status == STATUS_PLANNED:
-            continue
-        if node.definition_id in LOOP_DEFINITION_IDS:
             continue
         if node.definition_id in nodeset_types:
             continue

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typing import Generic, Iterable, Iterator, TypeVar
 
 from vibeflow.core.descriptors.models import BaseLibDescriptor, DataSchemaDescriptor, NodeDescriptor, PluginDescriptor
+from vibeflow.core.flow_kinds import FlowKindDescriptor
 
 
 DescriptorT = TypeVar(
@@ -94,6 +95,19 @@ class _DescriptorCatalog(Generic[DescriptorT]):
     def freeze(self) -> None:
         self._frozen = True
 
+    def bind(self, bind_descriptor) -> None:
+        """Resolve declaration references before freezing the selected catalog."""
+        if self._frozen:
+            raise DescriptorCatalogError("DESCRIPTOR.FROZEN", "contributed catalogs are read-only")
+        for identifier, descriptor in self._descriptors.items():
+            try:
+                self._descriptors[identifier] = bind_descriptor(descriptor)
+            except ValueError as exc:
+                raise DescriptorCatalogError(
+                    "DESCRIPTOR.INVALID", str(exc), identifier, self.source_for(identifier),
+                    details={"location": self.location_for(identifier)},
+                ) from exc
+
     def get(self, descriptor_id: str) -> DescriptorT | None:
         return self._descriptors.get(str(descriptor_id).strip())
 
@@ -150,6 +164,11 @@ class NodeTypeCatalog(_DescriptorCatalog):
     descriptor_type = NodeTypeDescriptor
 
 
+class FlowKindCatalog(_DescriptorCatalog):
+    descriptor_label = "flow_kind"
+    descriptor_type = FlowKindDescriptor
+
+
 class BaseLibCatalog(_DescriptorCatalog[BaseLibDescriptor]):
     descriptor_label = "base_lib"
     descriptor_type = BaseLibDescriptor
@@ -196,6 +215,7 @@ class DescriptorCatalogs:
 
     plugins: PluginCatalog = field(default_factory=PluginCatalog)
     node_types: NodeTypeCatalog = field(default_factory=NodeTypeCatalog)
+    flow_kinds: FlowKindCatalog = field(default_factory=FlowKindCatalog)
     rules: RuleCatalog = field(default_factory=RuleCatalog)
     rulesets: RulesetCatalog = field(default_factory=RulesetCatalog)
     origins: object = field(default_factory=dict, repr=False, compare=False)
@@ -219,6 +239,7 @@ class DescriptorCatalogs:
         return {
             "nodes": self.nodes.to_dict(),
             "node_types": self.node_types.to_dict(),
+            "flow_kinds": self.flow_kinds.to_dict(),
             "base_lib": self.base_libs.to_dict(),
             "data_schemas": self.schemas.to_dict(),
 

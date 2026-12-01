@@ -45,6 +45,17 @@
     "mode": "async"
   },
   {
+    "name": "global_state_without_lock",
+    "config": "pass_global_state_without_lock.jsonc",
+    "initial": {},
+    "expected_outputs": {
+      "value.out": 1
+    },
+    "expected_health_warnings": [
+      "GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED"
+    ]
+  },
+  {
     "name": "ordinary_callback_warning",
     "config": "pass_callback_warning.jsonc",
     "initial_factory": "callback",
@@ -193,8 +204,8 @@
     }
   },
   {
-    "name": "compiled_decision_branch_exit",
-    "config": "pass_compiled_decision_branch_exit.jsonc",
+    "name": "compiled_conditional_branch_exit",
+    "config": "pass_compiled_conditional_branch_exit.jsonc",
     "initial": {
       "value.in": 4
     },
@@ -207,6 +218,18 @@
       "flow.route": "external",
       "value.final": 15
     }
+  },
+  {
+    "name": "conditional_branch_left",
+    "config": "pass_strict_key_type_conditional_branch.jsonc",
+    "initial": {"calc.a": 3, "calc.b": 4, "calc.c": 9, "calc.d": 4},
+    "expected_outputs": {"final_result": 131}
+  },
+  {
+    "name": "conditional_branch_right",
+    "config": "pass_strict_key_type_conditional_branch.jsonc",
+    "initial": {"calc.a": 3, "calc.b": 4, "calc.c": 1, "calc.d": 4},
+    "expected_outputs": {"final_result": 215}
   },
   {
     "name": "task_result_join",

@@ -1,0 +1,61 @@
+{
+  "pipeline": {
+    "nodes": [
+      {
+        "id": "start",
+        "definition_id": "sandbox.start",
+        "display_name": "Start",
+        "description": "Starts the dedicated global-state sandbox case."
+      },
+      {
+        "id": "state",
+        "definition_id": "sandbox.global_state_probe",
+        "display_name": "Global State Probe",
+        "description": "Changes audited process-local ambient state."
+      },
+      {
+        "id": "end",
+        "definition_id": "sandbox.out_value_end",
+        "display_name": "End",
+        "description": "Ends after the global-state probe."
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "state",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "state",
+        "to": "end",
+        "schedule": true,
+        "transfer": true
+      }
+    ],
+    "outputs": [
+      {
+        "type": "value.out",
+        "cardinality": "exactly_one",
+        "display_name": "Value Out"
+      }
+    ]
+  },
+  "plugins": [
+    {
+      "source": {
+        "kind": "file",
+        "ref": "plugins/code_plugin/plugin.py",
+        "export": "plugin"
+      }
+    }
+  ],
+  "base_lib": {
+    "modules": [
+      "good_math",
+      "good_chain_a",
+      "sandbox_arithmetic"
+    ]
+  }
+}

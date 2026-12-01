@@ -314,10 +314,48 @@ class Normal:
         report = json.loads((runs / entry / "health_report.json").read_text(encoding="utf-8"))
         assert report["info"]["entry"] == entry
         assert [row["object_id"] for row in report["warnings"] if row["code"] == code] == expected
+        preview = json.loads((runs / entry / "preview.json").read_text(encoding="utf-8"))
+        snapshot = (runs / entry / preview["directory"] / "snapshot.js").read_text(encoding="utf-8")
+        graph = json.loads(snapshot[snapshot.index("(") + 1:snapshot.rindex(")")])["architecture"]["workflow"]
+        ambient = next(node for node in graph["nodes"] if node["id"] == "ambient")
+        assert ambient["contains_global_state"] is (True if expected else None)
+        assert ambient.get("execution_checked", True) is bool(expected)
+
+    driver = write(tmp_path / "compile_selected.py", '''
+import json
+from pathlib import Path
+import sys
+from vibeflow.block_compiler import compile_workflow
+from vibeflow.core.compiler import GraphCompileError
+from vibeflow.core.workflows.entries import project_execution_entry
+from vibeflow.targets.python.project.compiler import GraphCompiler
+from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
+from vibeflow.tooling.project.workspace_loader import load_workspace_config
+
+workspace = load_workspace_config(Path(sys.argv[1]))
+graph, _, registry, _, error = load_workspace_graph_for_export(Path(sys.argv[2]), workspace=workspace)
+if error:
+    raise RuntimeError(error.to_dict())
+checked = GraphCompiler().compile_with_findings(graph, registry=registry, execution_entry="right")
+result = {"selected": compile_workflow(checked).selected_entry}
+try:
+    project_execution_entry(checked, "left")
+except GraphCompileError as error:
+    result["unchecked"] = error.rule_id
+declarations = GraphCompiler().compile_with_findings(graph, registry=registry, declaration_only=True)
+try:
+    compile_workflow(declarations)
+except GraphCompileError as error:
+    result["declarations"] = error.rule_id
+print(json.dumps(result))
+''')
+    result = command(sys.executable, "-B", driver, root / "vibeflow_config.jsonc", workflow, cwd=tmp_path)
+    assert json.loads(result.stdout) == {"selected": "right", "unchecked": "GRAPH.ENTRY.EXECUTION_SCOPE",
+                                        "declarations": "GRAPH.EXECUTION.NOT_CHECKED"}
 
 
 @pytest.mark.parametrize("entry_project", ["javascript"], indirect=True)
-def test_javascript_reviews_a_draft_body_lock_and_checks_active_calls(entry_project, tmp_path):
+def test_javascript_reviews_a_draft_body_lock_and_builds_the_implemented_body(entry_project, tmp_path):
     _, root, config, _ = entry_project
     value = json.loads(config.read_text(encoding="utf-8"))
     boundary = value["pipeline"]["nodes"][0]
@@ -344,10 +382,12 @@ def test_javascript_reviews_a_draft_body_lock_and_checks_active_calls(entry_proj
     work = next(row for row in architecture["nodeset_types"]["entry.draft"]["body"]["nodes"] if row["id"] == "work")
     assert work["effective_execution_lock"] == {**lock, "scope": "node", "inherited": False}
     write(draft, {**declaration, "status": "implemented"})
-    result = cli(root, "validate", *args, "--json", success=False)
-    rejected = json.loads(result.stdout)
-    assert result.returncode == 1 and rejected["code"] == "TARGET.FEATURE.UNSUPPORTED"
-    assert rejected["details"]["nodes"] == ["draft.work"]
+    cli(root, "validate", *args, "--json")
+    built = json.loads(cli(root, "build", *args, "--target", "node", "--profile", "single-esm",
+                           "--out-dir", tmp_path / "bundle").stdout)
+    request = write(tmp_path / "request.json", {"initial": {}, "runtime_options": {"trace": "boundary"}})
+    result = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", built["entry"], request, cwd=tmp_path)
+    assert 'RESULT ' in result.stdout
 
 
 @pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)

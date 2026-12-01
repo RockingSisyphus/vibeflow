@@ -1,11 +1,11 @@
 <!-- vibeflow-directory-purpose -->
 # Workflow viewer
 
-Standalone offline viewer of VibeFlow snapshot protocol v4. This directory is the sole source of browser code, styles, fonts and bundled ELK. Open index.html with preview.config.js pointing at a snapshot catalog. It does not execute workflows or interpret business source. Package builders copy these assets, never maintain another source tree. Generated histories and test artifacts belong outside this source directory.
+Standalone offline viewer for VibeFlow v7 through v9 snapshots. This directory is the source of browser code, styles, fonts and bundled ELK. Open index.html with preview.config.js pointing at a snapshot catalog. Package builders copy these assets. Generated histories and test artifacts belong outside this source directory.
 
-`model.js` joins call/type/Nodeset facts and projects edge roles; `inspector.js` renders full descriptions, effective contracts, parameters and sources. Cards show concise descriptions. Flow edges distinguish scheduling, possible parallel dispatch/all-join and data-only transfer; selecting an edge exposes conditions and both sides of its data contract. Parallel styling describes scheduling topology, not a guarantee of simultaneous execution.
+`model.js` joins call, type and Nodeset facts and resolves edge port references. `inspector.js` presents contracts, parameters, sources and the command for querying rules and available resources. Existing snapshots keep their recorded rule details. Selecting an edge exposes conditions and both sides of its data contract. Parallel styling describes potential concurrency in the scheduling topology.
 
-Resource tabs show their own resource category without importing adjacent implementation resources. Plugin cards represent selected packages, not their compiler/runtime hooks or contributed Node types. BaseLib cards retain explicit relationships between independent libraries; plugin-contributed libraries, consumers and owning plugins stay out of that graph. Full implementation facts remain in the snapshot for inspection.
+Resource tabs project selected Plugin packages, independent BaseLibs and explicit library relationships from the architecture in the snapshot. The v9 `node_rules` section supplies offline selection and override badges. The inspector displays `details_command` for querying effective rule plans, NodeType bindings and the available resource catalog. See the [preview maintenance guide](../../docs/maintainers/local-preview.md).
 
 命名入口可按全部或指定入口筛选。流程中互不连通的分支各自布局，再按快照节点的首次出现顺序并排放置；展开和收起不会按分支尺寸重新交换入口顺序，嵌套子图沿用相同规则。资源视图继续紧凑排版。操作说明来自快照的调用级 Rule Record；目标图来自同份快照的 workflow_graphs，使用独立命名空间保持资源、样式和调用路径。页面不请求执行服务、不读业务源码、不从历史推测实际目标。
 

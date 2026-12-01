@@ -30,27 +30,14 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_config.add_argument("--config", required=True)
     inspect_config.add_argument("--workspace", required=False, help="workspace vibeflow_config.jsonc path")
 
-    mermaid = sub.add_parser("export-mermaid", help="export topology config to Mermaid flowchart")
-    mermaid.add_argument("--config", required=True)
-    mermaid.add_argument("--workspace", required=False, help="workspace vibeflow_config.jsonc path")
-    mermaid.add_argument("--output", required=False)
-    mermaid.add_argument("--expand-nodesets", dest="expand_nodesets", action="store_true")
-    mermaid.add_argument("--collapse-nodeset_types", dest="expand_nodesets", action="store_false")
-    mermaid.add_argument("--hide-contract", action="store_true")
-    mermaid.add_argument("--hide-semantics", action="store_true")
-    mermaid.add_argument(
-        "--mermaid-layout",
-        choices=("default", "review-columns"),
-        default="default",
-        help="Mermaid layout strategy: default inline layout or review-columns audit layout",
-    )
-    mermaid.set_defaults(expand_nodesets=False)
 
     architecture = sub.add_parser("export-architecture", help="export a generated non-executable architecture review document")
     architecture.add_argument("--config", required=True)
     architecture.add_argument("--workspace", required=False, help="workspace vibeflow_config.jsonc path")
     architecture.add_argument("--output", required=False)
-    architecture.add_argument("--check", action="store_true", help="check that --output is canonical and current without writing it")
+    mode = architecture.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="check that --output is canonical and current without writing it")
+    mode.add_argument("--preview-data", action="store_true", help="export architecture and offline node details as JSON")
 
     run = sub.add_parser("run", help="run topology config after mandatory health checks")
     run.add_argument("--config", required=True)
@@ -103,7 +90,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         "inspect-node": _handle_inspect_node,
         "inspect-config": _handle_inspect_config,
         "export-architecture": _handle_export_architecture,
-        "export-mermaid": _handle_export_mermaid,
         "review": _handle_review,
         "run": _handle_run,
         "build": _handle_build,
@@ -170,24 +156,16 @@ def _handle_inspect_config(args: argparse.Namespace) -> int:
     return status
 
 
-def _handle_export_mermaid(args: argparse.Namespace) -> int:
-    return _handle_export_graph(args, export_kind="mermaid")
-
-
 def _handle_export_architecture(args: argparse.Namespace) -> int:
-    return _handle_export_graph(args, export_kind="architecture")
+    from vibeflow.tooling.application.python.cli.export import handle_export_architecture
+
+    return handle_export_architecture(args)
 
 
 def _handle_review(args: argparse.Namespace) -> int:
     from vibeflow.tooling.application.python.cli.review import handle_review
 
     return handle_review(args)
-
-
-def _handle_export_graph(args: argparse.Namespace, *, export_kind: str) -> int:
-    from vibeflow.tooling.application.python.cli.export import handle_export_graph
-
-    return handle_export_graph(args, export_kind=export_kind)
 
 
 from vibeflow.tooling.application.python.run_observation import observed_cli_run, print_run_report

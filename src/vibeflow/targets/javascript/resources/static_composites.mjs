@@ -27,20 +27,20 @@ function staticNodesetInputs(program, child, outputs, inputs, state, event) {
   return rawInputsForChild(metadata.inputs, inputs, state.workflow, event.nodeId);
 }
 
-function staticNodesetOutputs(node, mapping, child, state, event) {
-  const outputs = outputsFromChild(node, mapping, child, state);
+function staticNodesetOutputs(node, mapping, childOutputs, state, event) {
+  const outputs = outputsFromChild(node, mapping, childOutputs, state);
   emitTrace(state.root, "nodeset_exit", {nodeId: event.nodeId, nodePath: event.nodePath}, true);
   return outputs;
 }
 
-function* staticNodesetLifecycle(executeBlock, hook, program, block, index, node, mapping, inputs) {
+function* staticNodesetLifecycle(executeBlock, hook, program, block, index, node, mapping, inputs, lease) {
   const {state} = block;
   const child = block.children[index];
   const event = staticNodeLocation(node, state);
   try {
     yield hook(state.root, "beforeNodeset", event);
     const initial = staticNodesetInputs(program, child, mapping, inputs, state, event);
-    const result = yield executeBlock(program, child, initial, state.root, [...state.path, node.id]);
+    const result = yield executeBlock(program, child, initial, state.root, [...state.path, node.id], undefined, lease);
     const outputs = staticNodesetOutputs(node, mapping, result, state, event);
     yield hook(state.root, "afterNodeset", event);
     return outputs;
@@ -59,94 +59,141 @@ function executeStaticNodesetAsync(...args) {
   return runLifecycleAsync(staticNodesetLifecycle(executeStaticBlockAsync, invokeRuntimeHookAsync, ...args));
 }
 
-function staticLoopValue(values, key, label, code, state, event) {
-  if (!Object.prototype.hasOwnProperty.call(values, key)) {
-    throw vfError(code, `${label} '${key}' is unavailable`, state.workflow, {nodePath: event.nodePath});
+function linkMapping(implementation, method, input, params, state) {
+  const value = implementation[method](input, copyStaticParams(params));
+  if (typeof value?.then === "function") {
+    Promise.resolve(value).catch(() => {});
+    throw vfError("VF_COMPLETION_MISMATCH", `${method} must be synchronous`, state.workflow);
   }
-  return values[key];
+  assertObject(value, "VF_OUTPUT_SCHEMA", `${method} must return an object`, state.workflow);
+  return value;
 }
 
-function openStaticLoop(node, spec, inputs, state) {
-  const event = {nodeId: node.id, nodePath: nodePath(state, node.id)};
-  emitTrace(state.root, "loop_enter", event, true);
-  const values = dictionary();
-  for (const [type, input] of Object.entries(inputs)) {
-    setOwn(values, type, Array.isArray(input) ? input.map(valueFromEnvelope) : valueFromEnvelope(input));
-    for (const item of Array.isArray(input) ? input : [input]) {
-      if (item?.key) setOwn(values, item.key, item.value);
-      if (item?.type) setOwn(values, item.type, item.value);
+function linkedChildInputs(metadata, values, state, event) {
+  if (!metadata.multiple_inputs?.length) return values;
+  const initial = {...values};
+  const multiple = new Map();
+  for (const key of metadata.multiple_inputs) {
+    if (!Object.hasOwn(values, key)) continue;
+    if (!Array.isArray(values[key])) {
+      throw vfError("VF_INPUT_REQUIRED", `linked Node input '${key}' must be an array`, state.workflow, {nodePath: event.nodePath});
     }
+    multiple.set(key, values[key]);
   }
-  for (const carry of spec.carry) {
-    setOwn(values, carry.as, staticLoopValue(values, carry.from, "loop carry source", "VF_INPUT_REQUIRED", state, event));
-  }
-  return {event, values, spec, state, stopped: false};
-}
-
-function staticLoopInputs(loop, iteration) {
-  const {event, values, spec, state} = loop;
-  throwIfAborted(state.root.signal, state.workflow, event.nodePath);
-  const initial = dictionary();
-  for (const carry of spec.carry) setOwn(initial, carry.as, values[carry.as]);
-  emitTrace(state.root, "loop_iteration", {...event, iteration});
+  Object.defineProperty(initial, __vfMultipleInputs, {value: multiple});
   return initial;
 }
 
-function updateStaticLoop(loop, child, iteration) {
-  const {event, values, spec, state} = loop;
-  for (const [key, value] of Object.entries(resultValues(child))) setOwn(values, key, value);
-  for (const carry of spec.carry) {
-    setOwn(values, carry.as, staticLoopValue(values, carry.update, "loop carry update", "VF_OUTPUT_KEYS", state, event));
+class LinkedChildRequest {
+  constructor(inputs, segment, supervisor) {
+    this.inputs = inputs;
+    this.segment = segment;
+    this.supervisor = supervisor;
   }
-  for (const collect of spec.collect) {
-    if (collect.mode !== "all") throw vfError("VF_INTERNAL", `unsupported loop collect mode '${collect.mode}'`, state.workflow);
-    const value = staticLoopValue(values, collect.from, "loop collect source", "VF_OUTPUT_KEYS", state, event);
-    if (!Array.isArray(values[collect.as])) setOwn(values, collect.as, []);
-    values[collect.as].push(value);
+}
+
+function* requestLinkedChild(inputs, segment, supervisor) {
+  return yield new LinkedChildRequest(inputs, segment, supervisor);
+}
+
+function* runLinkedStrategy(steps, runChild, recordFailure, fail) {
+  if (typeof steps?.next !== "function" || typeof steps[Symbol.iterator] !== "function") {
+    if (typeof steps?.then === "function") Promise.resolve(steps).catch(() => {});
+    fail("VF_AOT_FLOW_RUNTIME", "linked FlowKind runtime must return a synchronous generator");
   }
-  const count = iteration + 1;
-  setOwn(values, "loop.iterations", count);
-  loop.stopped = count >= (spec.stop_after ?? Infinity);
-  if (spec.stop_when) {
-    const key = spec.stop_when.from;
-    const value = staticLoopValue(values, key, "loop stop source", "VF_OUTPUT_KEYS", state, event);
-    if (typeof value !== "boolean") {
-      throw vfError("VF_OUTPUT_SCHEMA", `loop stop source '${key}' must be boolean`, state.workflow, {nodePath: event.nodePath});
+  try {
+    let step = steps.next();
+    while (!step.done) {
+      if (!(step.value instanceof LinkedChildRequest)) {
+        if (typeof step.value?.then === "function") Promise.resolve(step.value).catch(() => {});
+        fail("VF_AOT_FLOW_RUNTIME", "linked FlowKind runtime must yield child requests using runChild");
+      }
+      const {inputs, segment, supervisor} = step.value;
+      step = steps.next(yield* runChild(inputs, segment, supervisor));
     }
-    loop.stopped ||= value === spec.stop_when.equals;
+    return step.value;
+  } catch (cause) {
+    const failure = recordFailure(cause);
+    try { steps.return(); }
+    catch (cleanup) { recordFailure(cleanup, {cleanup: true}); }
+    throw failure;
   }
 }
 
-function finishStaticLoop(loop, node) {
-  const {event, values, spec, state, stopped} = loop;
-  if (!stopped && spec.max_iterations !== null && (spec.stop_after || spec.stop_when)) {
-    throw vfError("VF_MAX_STEPS", `loop node '${node.id}' exceeded max_iterations=${spec.max_iterations}`,
-      state.workflow, {nodePath: event.nodePath});
-  }
-  const outputs = dictionary();
-  for (const output of spec.outputs) {
-    setOwn(outputs, output.as, staticLoopValue(values, output.from, "loop output source", "VF_OUTPUT_KEYS", state, event));
-  }
-  emitTrace(state.root, "loop_exit", event, true);
-  return validateNodeOutputs(node, outputs, state);
-}
-
-function* staticLoopLifecycle(executeBlock, program, block, index, node, spec, inputs) {
+function* staticLinkLifecycle(executeBlock, asynchronous, program, block, index, node, [implementation, composite], inputs, lease) {
   const {state} = block;
+  const event = staticNodeLocation(node, state);
   const child = block.children[index];
-  const loop = openStaticLoop(node, spec, inputs, state);
-  for (let i = 0; i < (spec.max_iterations ?? Infinity) && !loop.stopped; i += 1) {
-    const initial = staticLoopInputs(loop, i);
-    const result = yield executeBlock(program, child, initial, state.root, [...state.path, node.id, `iter_${i}`]);
-    updateStaticLoop(loop, result, i);
+  const metadata = program.blocks[program.calls[child][0]][0];
+  const params = block.params[index];
+  const path = [...state.path, node.id];
+  const fail = (code, message) => { throw vfError(code, message, state.workflow, event); };
+  function recordFailure(cause, options) {
+    const {signal} = state.root;
+    const error = isSignalCancellation(cause, signal)
+      ? abortFailure(signal, state.workflow, event.nodePath, event.blockPath) : cause;
+    return recordExecutionFailure(state.root, error, state.workflow, state.path, node.id, options);
   }
-  return finishStaticLoop(loop, node);
+  function* runChild(values, segment, supervisor) {
+    assertObject(values, "VF_INPUT_REQUIRED", "linked child inputs must be an object", state.workflow);
+    if (segment !== undefined && (typeof segment !== "string" || !segment)) {
+      fail("VF_AOT_FLOW_RUNTIME", "linked child trace segment must be a non-empty string");
+    }
+    const initial = linkedChildInputs(metadata, values, state, event);
+    const childPath = segment === undefined ? path : [...path, segment];
+    if (supervisor !== undefined) {
+      if (!asynchronous) fail("VF_COMPLETION_MISMATCH", "supervised linked calls require async execution");
+      return yield supervisor.runChild(
+        () => executeBlock(program, child, initial, state.root, childPath, undefined, lease, supervisor),
+        state.root.signal,
+        recordFailure,
+      );
+    }
+    return yield executeBlock(program, child, initial, state.root, childPath, undefined, lease);
+  }
+
+  emitTrace(state.root, "link_enter", event, true);
+  let options;
+  if (composite) {
+    options = yield* staticImplementationLifecycle(
+      implementation, node, copyStaticParams(params), inputs, state, asynchronous, false,
+    );
+    assertObject(options, "VF_OUTPUT_SCHEMA", "linked node must return an object containing composite options", state.workflow);
+  }
+  const mappedInputs = linkMapping(implementation, "link_inputs", inputs, params, state);
+  let values;
+  if (!composite) {
+    values = yield* runChild(mappedInputs);
+  } else {
+    const [strategy, binding] = composite;
+    if (typeof strategy !== "function") fail("VF_AOT_FLOW_RUNTIME", "linked FlowKind runtime has no callable export");
+    const steps = strategy(Object.freeze({
+      binding: copyStaticParams(binding),
+      options,
+      inputs: mappedInputs,
+      childInputKeys: Object.freeze(metadata.inputs.map(port => port.key)),
+      runChild: requestLinkedChild,
+      validateOptions(schema, label) {
+        const failure = validateJsonSchema(options, schema, label);
+        if (failure) fail("VF_OUTPUT_SCHEMA", failure);
+      },
+      trace(kind, details = {}, boundary = false) {
+        emitTrace(state.root, kind, {...details, ...event}, boundary);
+      },
+      fail,
+    }));
+    values = yield* runLinkedStrategy(steps, runChild, recordFailure, fail);
+    assertObject(values, "VF_OUTPUT_SCHEMA", "linked FlowKind runtime must return an object for link_outputs", state.workflow);
+  }
+  const outputs = validateNodeOutputs(node, linkMapping(implementation, "link_outputs", values, params, state), state);
+  emitTrace(state.root, "link_exit", event, true);
+  return outputs;
 }
 
-function executeStaticLoopSync(...args) {
-  return runLifecycleSync(staticLoopLifecycle(executeStaticBlockSync, ...args));
+function executeStaticLinkSync(...args) {
+  return runLifecycleSync(staticLinkLifecycle(executeStaticBlockSync, false, ...args));
 }
 
-function executeStaticLoopAsync(...args) {
-  return runLifecycleAsync(staticLoopLifecycle(executeStaticBlockAsync, ...args));
+function executeStaticLinkAsync(...args) {
+  return runLifecycleAsync(staticLinkLifecycle(executeStaticBlockAsync, true, ...args));
 }

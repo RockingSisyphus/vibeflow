@@ -31,7 +31,6 @@ _SHARED_COMMANDS = frozenset(
         "build",
         "validate",
         "inspect-config",
-        "export-mermaid",
         "export-architecture",
         "review",
         "quality-check",
@@ -59,6 +58,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "review-rules":
         from vibeflow.tooling.application.rule_review import main as rule_main
         return rule_main(raw_args[1:])
+    if command == "workflow-details":
+        from vibeflow.tooling.application.workflow_details import main as details_main
+        return details_main(raw_args[1:])
     if command not in (
         _PYTHON_ONLY_COMMANDS | _JAVASCRIPT_ONLY_COMMANDS | _SHARED_COMMANDS
     ):
@@ -120,12 +122,12 @@ def build_parser() -> argparse.ArgumentParser:
         ("inspect-node", "inspect a Python node implementation"),
         ("inspect-resources", "inspect resources selected by one workflow"),
         ("inspect-config", "inspect a workflow configuration"),
-        ("export-mermaid", "export a workflow as Mermaid"),
         ("export-architecture", "export a workflow architecture document"),
         ("review", "review a workflow"),
         ("preview", "open or rebuild the local preview catalog"),
         ("coordination", "serve local workflow communication or connect a host"),
         ("review-rules", "inspect a workflow's effective rule graphs"),
+        ("workflow-details", "print effective rules, NodeType bindings and available resources"),
         ("run", "run a Python workflow"),
         ("delegate-cli", "run a delegated Python CLI workflow"),
         ("quality-check", "check a project"),
@@ -232,7 +234,6 @@ def _show_shared_command_help(command: str) -> int:
         "build": "compile a Python or JavaScript workflow into an AOT bundle",
         "validate": "validate a workflow configuration",
         "inspect-config": "inspect a workflow configuration",
-        "export-mermaid": "export a workflow as Mermaid",
         "export-architecture": "export a workflow architecture document",
         "review": "review a workflow",
         "quality-check": "check project architecture and maintainability",
@@ -275,27 +276,9 @@ def _show_shared_command_help(command: str) -> int:
         if command.startswith("export-"):
             parser.add_argument("--output", help="output file")
         if command == "export-architecture":
-            parser.add_argument("--check", action="store_true")
-        if command == "export-mermaid":
-            parser.add_argument(
-                "--expand-nodesets",
-                dest="expand_nodesets",
-                action="store_true",
-                help="expand nodeset and loop-body detail",
-            )
-            parser.add_argument(
-                "--collapse-nodeset_types",
-                dest="expand_nodesets",
-                action="store_false",
-                help="keep nodeset and loop-body calls collapsed",
-            )
-            parser.add_argument("--hide-contract", action="store_true")
-            parser.add_argument("--hide-semantics", action="store_true")
-            parser.add_argument(
-                "--mermaid-layout",
-                choices=("default", "review-columns"),
-                default="default",
-            )
+            mode = parser.add_mutually_exclusive_group()
+            mode.add_argument("--check", action="store_true")
+            mode.add_argument("--preview-data", action="store_true", help="export architecture and offline node details as JSON")
     parser.print_help()
     return 0
 

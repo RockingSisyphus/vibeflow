@@ -3,9 +3,6 @@ from pathlib import Path
 import hashlib
 
 from vibeflow.core.descriptors.source_bundle import source_resources, implementation_sources
-from vibeflow.core.descriptors.models import NodeDescriptor
-from vibeflow.core.rules import compile_ruleset
-from vibeflow.core.rules.selection import resolve_node_selection
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
 
 
@@ -23,13 +20,6 @@ def _resource_annotations(resource_use, catalogs):
         if record.get("id"):
             selected[("plugin",record["id"])] = record
     return selected
-
-
-def _rule_plans(descriptor, catalogs):
-    selected = resolve_node_selection(descriptor).references if isinstance(descriptor, NodeDescriptor) else descriptor.rulesets
-    return {phase:[compile_ruleset(rule_id,rules=catalogs.rules,rulesets=catalogs.rulesets,
-                                  entrypoint=phase).to_dict() for rule_id in selected]
-            for phase in ("import","static","run")}
 
 
 def resource_architecture(catalogs, *, project_root, source_facts=(), resource_use=None,
@@ -92,9 +82,11 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
         key=kind+":"+descriptor.id
         ownership = origin.owner.to_dict() if origin else {"kind":"plugin", "id":plugin_id,
             "root_id":package.get("root", ""), "path":package.get("package_path", "")}
-        resources[key]={**descriptor.to_dict(),"id":descriptor.id,"kind":kind,"plugin_id":plugin_id,"owner":ownership,
+        declaration = descriptor.to_dict()
+        declaration.pop("rulesets", None)
+        resources[key]={**declaration,"id":descriptor.id,"kind":kind,"plugin_id":plugin_id,"owner":ownership,
             "origin":origin.to_dict() if origin else {"owner":ownership,"path":source_rows[0]["path"] if source_rows else ""},
-            "status":status,"markers":markers,"diagnostics":related,"effective_rules":_rule_plans(descriptor,catalogs),
+            "status":status,"markers":markers,"diagnostics":related,
             "effective_presentation":presentation.to_dict(),"sources":source_rows}
         for row in source_rows:edges.append({"from":key,"to":row["id"],"relation":row["role"]})
     # Planned selections need no implementation descriptor, but remain real
@@ -107,7 +99,7 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
         presentation = resolve_presentation(record, native_class=native, status_class="plannedResource",
             call_style=record.get("style", {}), resource_kind=kind)
         resources[key] = {**record, "kind":kind, "id":identity, "plugin_id":"", "status":"planned",
-            "markers":["planned"], "effective_rules":{}, "sources":[],
+            "markers":["planned"], "sources":[],
             "effective_presentation":presentation.to_dict()}
     for record in catalogs.plugin_records:
         if record.get("loaded") or not record.get("id"):continue
@@ -115,20 +107,9 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
         presentation=resolve_presentation(record,native_class="pluginResource",status_class="plannedResource",
                                           call_style=record.get("style",{}),resource_kind="plugin_declaration")
         resources[key]={**record,"kind":"plugin_declaration","id":record["id"],"plugin_id":record["id"],"owner":{"kind":"plugin","id":record["id"]},
-            "status":"planned","markers":["planned"],"rulesets":[],"effective_rules":{},"sources":[],
+            "status":"planned","markers":["planned"],"sources":[],
             "origin":{"owner":{"kind":"plugin","id":record["id"]},"path":str(known_roots.get(record.get("root"),root)/record.get("source",{}).get("ref",""))},
             "effective_presentation":presentation.to_dict()}
-    for descriptor in catalogs.rules:
-        origin=catalogs.origins.get(("rules",descriptor.id))
-        package="plugin_declaration:"+origin.owner.plugin_id if origin else ""
-        if package not in resources:continue
-        for implementation in descriptor.implementations:
-            locator=implementation.source
-            if locator.kind != "file":continue
-            path=str((root/locator.ref).resolve())
-            if path not in snapshots:continue
-            key=include_file(path,{"kind":"rule","id":descriptor.id,"role":"entry","symbol":locator.export or ""})
-            edges.append({"from":package,"to":key,"relation":"rule_implementation","rule_id":descriptor.id})
     # Unconstrained resources still expose reached local code as unknown ownership.
     for path in snapshots:
         if Path(path).is_relative_to(root) or any(Path(path).is_relative_to(value) for value in known_roots.values()):

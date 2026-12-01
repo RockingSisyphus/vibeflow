@@ -13,7 +13,7 @@ import sys
 
 def implementation_packages(inputs, *, roots, framework):
     modules, files = dict(inputs.modules), inputs.files
-    prefixes, resources = {}, []
+    prefixes, resources, bundled_modules = {}, [], {}
 
     def external(path):
         return not any(path.is_relative_to(root) for root in (*roots, framework))
@@ -26,7 +26,7 @@ def implementation_packages(inputs, *, roots, framework):
 
     for name, hint in sorted(modules.items()):
         module = sys.modules.get(name)
-        local = next((path for root in roots
+        local = None if hint is not None else next((path for root in roots
                       if (path := resolve_local_module_path(name, project_root=root)) is not None), None)
         filename = hint or local or getattr(module, '__file__', None)
         specification = None if filename else importlib.util.find_spec(name)
@@ -34,7 +34,7 @@ def implementation_packages(inputs, *, roots, framework):
         if not filename:
             continue
         path = Path(filename).resolve()
-        if not external(path):
+        if path.is_relative_to(framework) or (hint is None and not external(path)):
             continue
         top_name = (getattr(module, '__package__', '') or name).split('.')[0]
         top = sys.modules.get(top_name)
@@ -45,9 +45,13 @@ def implementation_packages(inputs, *, roots, framework):
             resource = importlib.resources.files(top) if top is not None and top_spec is not None else (
                 MultiplexedPath(*origins) if len(origins) > 1 else origins[0])
             add(origins[0], resource, tuple(value.parent for value in origins), Path(top_name))
+            origin = next((item for item in origins if path.is_relative_to(item)), None)
+            if origin is not None:
+                bundled_modules[name] = Path('_dependencies') / top_name / path.relative_to(origin)
         else:
             loader = getattr(module, '__loader__', None) or getattr(specification, 'loader', None)
             add(path, None, (path.parent,), Path(path.name), loader)
+            bundled_modules[name] = Path('_dependencies') / path.name
     for path in sorted(files):
         path = Path(path).resolve()
         if not external(path):
@@ -59,7 +63,7 @@ def implementation_packages(inputs, *, roots, framework):
             add(outer, outer, (outer.parent,), Path(outer.name))
         else:
             add(path, None, (path.parent,), Path(path.name))
-    return tuple(prefixes.items()), tuple(resources)
+    return tuple(prefixes.items()), tuple(resources), bundled_modules
 
 
 def copy_implementation_packages(resources, staging):

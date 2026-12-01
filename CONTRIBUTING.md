@@ -51,16 +51,9 @@ The `test` extra includes pytest, pytest-xdist and PyYAML, which the YAML CLI
 Sandbox uses. CI installs this same dependency group from `pyproject.toml`;
 PyYAML is not a runtime dependency of the framework itself.
 
-SVG rendering uses the locked Mermaid/Puppeteer dependencies in
-`tools/mermaid-renderer` (or `kernel/tools/mermaid-renderer` in a distribution).
-The renderer loads its page, modules and fonts through a temporary HTTP server
-bound to `127.0.0.1`, rather than browser `file://` navigation. It exposes only
-registered rendering assets under a random URL prefix and closes after each
-render, including failures. Browser evidence tests similarly register only the
-specific SVG files being inspected. The browser must permit loopback HTTP.
-
-On Linux, each SVG render runs inside a child subreaper that owns and reaps
-its browser descendants. Direct `tools/run_tests.py` and `tools/verify_project.py`
+Browser tests use the locked Puppeteer dependencies in `tests/e2e/runtime`.
+They open the offline HTML preview and use loopback HTTP when a JavaScript
+application needs to serve its files. `tools/run_tests.py` and `tools/verify_project.py`
 entrypoints also supervise their complete process trees. For a custom batch use
 `python src/vibeflow/tooling/application/process_supervisor.py --state /path/outside/repo/process-state.json -- python batch.py`.
 The state records termination signals, timeouts, child exit status and cleanup;

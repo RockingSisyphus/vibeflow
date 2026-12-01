@@ -12,6 +12,37 @@
 
 仓库可能包含未提交修改。实施变更时在现有工作树上合并，避免重置或覆盖无关内容。
 
+## 维护架构产物与查询详情
+
+Config、Nodeset 和资源声明是源文件。改动后用 `review --config` 更新已登记的 workflow 架构正文、项目索引和 HTML 快照。用 `export-architecture --config ... --output ...` 单独生成 workflow 正文。源码仓库可用同一个入口核对已提交的生成样例。
+
+```bash
+PYTHONPATH=src python -m vibeflow export-architecture \
+  --config sandbox/python/multifile_resources/project/configs/workflow.jsonc \
+  --output sandbox/python/multifile_resources/project/ARCHITECTURE.jsonc --check
+```
+
+修改正文或快照契约时，一并核对两端的导出、文档登记与新鲜度检查、HTML 节点和边详情、关联 workflow 及随包命令。正文、项目索引和快照各自的内容见[架构事实](../design/system-architecture.md#架构事实)，浏览器消费和快照版本见[本地预览维护说明](local-preview.md)。
+
+需要追查某个 Rule 为何生效、比较两个调用的覆盖，或确认资源应从哪里引用时，在源码仓库根目录直接运行。
+
+```bash
+python tools/workflow_details.py --config sandbox/python/multifile_resources/project/configs/workflow.jsonc --node model
+```
+
+`--node` 按调用路径筛选局部规则计划，嵌套调用例如 `--node outer/inner`。`--phase` 接受 `import`、`static` 和 `run`，默认为 `static`。`--workspace` 可显式指定 `vibeflow_config.jsonc`。生成的 `details_command` 从工作区根目录运行。提供项目启动器时使用 `python run.py workflow-details`，其余项目使用 `python -m vibeflow workflow-details`，需确保当前解释器可导入 VibeFlow。
+
+标准输出固定为 JSON。
+
+| 字段 | 用途 |
+| --- | --- |
+| `rules` | 根图、子图作用域、节点调用及相关资源的有效选择，以及指定阶段的展开计划，含规则来源、参数及覆盖。 |
+| `node_type_rulesets` | 当前 Catalog 中各 NodeType 的局部默认选择。和 `rules.nodes` 对照可追溯实际调用的继承、替换和显式清空。 |
+| `resources` | 本次 Config 装配所得 Catalog 的类型、ID 与声明来源。 |
+| `resource_use` | 资源使用决策记录，查询直接准备声明时为 `null`。 |
+
+[`workflow_details.py`](../../tools/workflow_details.py) 转发至 Tooling 查询入口。它准备一次资源，复用 `review-rules` 的规则计划和 `inspect-resources` 的声明遍历。查询会加载所选插件的声明来解析选择。需要运行检查、确认资源使用政策的裁决或生成 HTML 时使用 `review`。查询成功退出码为 0，准备或规划失败时输出 JSON 诊断并退出 1。
+
 ## 验证入口与边界
 
 安装 Python 测试依赖：`python -m pip install -e '.[test]'`。统一入口为：

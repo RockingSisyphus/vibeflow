@@ -31,27 +31,24 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.mailbox",
         "display_name": "loop",
         "description": "loop",
-        "requires": [
-          {
-            "type": "app.session",
-            "cardinality": "exactly_one",
-            "display_name": "Application session"
+        "link": {
+          "kind": "nodeset",
+          "ref": "addition.port_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": null,
+            "carry": [
+              {
+                "from": "app.session",
+                "as": "app.session",
+                "update": "app.session"
+              }
+            ]
           }
-        ],
-        "provides": [],
-        "loop": {
-          "body": "addition.port_body",
-          "max_iterations": null,
-          "carry": [
-            {
-              "from": "app.session",
-              "as": "app.session",
-              "update": "app.session"
-            }
-          ]
         }
       },
       {

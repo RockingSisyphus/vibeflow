@@ -1,21 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections import Counter
 from typing import Mapping, Sequence
 
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
+from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.planned import PLANNED_BEHAVIOR_PYTHON_STUB, PLANNED_BEHAVIOR_TRANSPARENT, effective_planned_behavior
-
-
-@dataclass(frozen=True)
-class _DecisionFlow:
-    outgoing: dict[str, list[str]]
-    outgoing_edges: dict[str, list[object]]
-    incoming_edges: dict[str, list[object]]
-    can_reach_end: set[str]
 
 
 def _flowchart_health_facts(
@@ -32,36 +22,21 @@ def _flowchart_health_facts(
     active_names = {node.id for node in active_nodes}
     incoming, outgoing, outgoing_edges, incoming_edges = _flow_maps(compiled, active_names)
     node_by_name = {node.id: node for node in active_nodes}
-    starts = {
-        name
-        for name in active_names
-        if (
-            compiled.flow_kinds.get(name) == FlowKind.TERMINAL
-        )
-        and not incoming[name]
-    }
+    starts = active_names & compiled.flow_topology.entries
     if entry_starts is not None:
         starts &= entry_starts
     ends = {
         name
         for name in active_names
         if (
-            compiled.flow_kinds.get(name) == FlowKind.TERMINAL
-            or _is_permanent_loop(node_by_name[name])
+            name in compiled.flow_topology.exits
+            or node_by_name[name].long_lived_endpoint
         )
         and not outgoing[name]
     }
     _append_boundary_findings(starts, ends, state, owner=owner)
     _append_reachability_findings(starts, active_names, incoming_edges, outgoing_edges, outgoing, state, owner=owner)
-    can_reach_end = _append_end_reachability_findings(ends, active_names, incoming_edges, outgoing_edges, incoming, state, owner=owner)
-    if ends:
-        decision_flow = _DecisionFlow(
-            outgoing,
-            outgoing_edges,
-            incoming_edges,
-            can_reach_end,
-        )
-        _append_decision_branch_health(graph, compiled, state, decision_flow, owner=owner)
+    _append_end_reachability_findings(ends, active_names, incoming_edges, outgoing_edges, incoming, state, owner=owner)
     _append_explicit_edge_duplicate_warnings(graph, state, owner=owner)
     _append_orphan_findings(active_names, incoming_edges, outgoing_edges, incoming, outgoing, state, owner=owner)
 
@@ -91,20 +66,6 @@ def node_participates_in_flow(graph, node) -> bool:
         return True
     nodeset = graph.nodeset_types.get(node.definition_id)
     return effective_planned_behavior(node, nodeset).kind in {PLANNED_BEHAVIOR_TRANSPARENT, PLANNED_BEHAVIOR_PYTHON_STUB}
-
-
-def _is_permanent_loop(node: object) -> bool:
-    if getattr(node, "definition_id", "") not in LOOP_DEFINITION_IDS:
-        return False
-    loop = getattr(node, "loop", None)
-    stop_when = getattr(loop, "stop_when", None)
-    return (
-        getattr(loop, "max_iterations", 1000) is None
-        and not getattr(loop, "stop_after", 0)
-        and not getattr(stop_when, "source", "")
-    )
-
-
 
 
 def _append_boundary_findings(starts: set[str], ends: set[str], state, *, owner: str) -> None:
@@ -148,9 +109,9 @@ def _append_end_reachability_findings(
     state,
     *,
     owner: str,
-) -> set[str]:
+) -> None:
     if not ends:
-        return set()
+        return
     can_reach_end = _walk(ends, incoming)
     for name in sorted(active_names - can_reach_end):
         state.errors.append(
@@ -162,7 +123,6 @@ def _append_end_reachability_findings(
                 details=_node_flow_details(owner, name, incoming_edges, outgoing_edges),
             )
         )
-    return can_reach_end
 
 
 def _append_orphan_findings(
@@ -190,33 +150,6 @@ def _append_orphan_findings(
             )
 
 
-def _append_decision_branch_health(graph, compiled, state, flow: _DecisionFlow, *, owner: str) -> None:
-    nodes_by_name = {node.id: node for node in graph.nodes}
-    for node in graph.nodes:
-        if node.status == STATUS_PLANNED or compiled.flow_kinds.get(node.id) != FlowKind.DECISION:
-            continue
-        _append_single_decision_health(node, nodes_by_name, state, flow, owner=owner)
-
-
-def _append_single_decision_health(node, nodes_by_name, state, flow: _DecisionFlow, *, owner: str) -> None:
-    for edge in flow.outgoing_edges.get(node.id, ()):
-        target = getattr(edge, "target", "")
-        if target in nodes_by_name and not _is_loop_branch(node.id, target, flow.outgoing) and target not in flow.can_reach_end:
-            state.errors.append(
-                _flow_finding(
-                    "GRAPH.DECISION.BRANCH_CANNOT_REACH_END",
-                    node.id,
-                    f"decision branch {node.id}->{target} cannot reach a terminal end node",
-                    object_type="node",
-                    details={
-                        **_node_flow_details(owner, node.id, flow.incoming_edges, flow.outgoing_edges),
-                        "branch_edge": _edge_summary(edge),
-                        "target": target,
-                    },
-                )
-            )
-
-
 def _append_explicit_edge_duplicate_warnings(graph, state, *, owner: str) -> None:
     for edge, count in Counter(graph.edges).items():
         if count <= 1:
@@ -237,10 +170,6 @@ def _append_explicit_edge_duplicate_warnings(graph, state, *, owner: str) -> Non
                 },
             )
         )
-
-
-def _is_loop_branch(node_name: str, target: str, outgoing: dict[str, list[str]]) -> bool:
-    return node_name in _walk({target}, outgoing)
 
 
 def _node_flow_details(

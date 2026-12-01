@@ -3,7 +3,8 @@
 from vibeflow.core.config.concurrency import business_config
 from vibeflow.core.config.scope import child_invocation_scope, config_override_conflicts, normalize_config_scope
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.flow import LOOP_DEFINITION_IDS, STATUS_PLANNED
+from vibeflow.core.flow import STATUS_PLANNED
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
 
 
 def current_node_configuration_warnings(graph, *, owner, global_config=None, overrides=None):
@@ -13,7 +14,7 @@ def current_node_configuration_warnings(graph, *, owner, global_config=None, ove
     for node in graph.nodes:
         if node.status == STATUS_PLANNED:
             continue
-        key = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+        key = nodeset_call_target(node)
         nodeset = graph.nodeset_types.get(key)
         details = {"owner": owner, "nodeset": key} if nodeset else {"owner": owner, "definition_id": node.definition_id}
         subject = "nodeset call" if nodeset else "local node"

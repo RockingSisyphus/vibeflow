@@ -26,10 +26,7 @@ class CheckedRunResult:
 
 
 def checked_result(run_id, run_dir, health, context, outputs):
-    from vibeflow.targets.python.runtime.values import _public_result_value
-
-    public = {spec.as_key: _public_result_value(context.get(spec.as_key))
-              for spec in outputs if context.exists(spec.as_key)}
+    public = context.public_outputs()
     _write_json(run_dir / "output_summary.json", _summarize_run_result(context))
     return CheckedRunResult(run_id, run_dir, health, context, bool(outputs), public)
 

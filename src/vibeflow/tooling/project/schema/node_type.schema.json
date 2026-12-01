@@ -22,13 +22,8 @@
       "type": "string"
     },
     "flow_kind": {
-      "enum": [
-        "process",
-        "terminal",
-        "decision",
-        "workflow",
-        "global_state"
-      ],
+      "type": "string",
+      "minLength": 1,
       "default": "process"
     },
     "rulesets": {

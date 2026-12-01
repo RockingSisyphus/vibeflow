@@ -1,26 +1,20 @@
 from __future__ import annotations
 
 from vibeflow.core.rules.models import plain
-from vibeflow.core.rules.selection import selection_data
 
-import inspect
 from pathlib import Path
 from typing import Mapping
 
 from vibeflow.core.compiler import CompiledGraph
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
-from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, LoopSpec, NodeCallSpec, STATUS_PLANNED
-from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow import GraphConfig, NodeCallSpec, STATUS_PLANNED
+from vibeflow.core.flow_kinds import flow_kind_id
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.tooling.presentation.node_presentation import registry_descriptor, resolve_presentation
 from vibeflow.tooling.application.python.presentation.helpers import compile_for_render
 from vibeflow.tooling.application.python.presentation.review_model import (
-    invocation_for_node,
-    loop_field_schema,
-    node_flow_kind,
-    node_review_effect_scope,
+    nodeset_for_node,
     node_review_metadata,
-    rendered_resources_payload,
     resources_payload,
     source_reference,
 )
@@ -51,10 +45,9 @@ def build_architecture_facts(prepared) -> dict[str, object]:
         compile_graph=prepared.graph_for,
         node_definitions=_node_definitions_document(graph, registry=registry, roots=roots),
         node_types=registry.prepared_resources.catalogs.node_types.to_dict() if getattr(registry, "prepared_resources", None) else {},
-        resources=_resources_document(graph, resources, roots=roots),
+        workspace_path=prepared.workspace.path if prepared.workspace is not None else None,
         global_config=resources_payload(resources).get("global_config", {}),
-        operations=prepared.operations, edge_facts=prepared.edge_facts_for,
-        extras={"resource_use": resources.resource_use.to_dict() if getattr(resources, "resource_use", None) else None}))
+        operations=prepared.operations, edge_facts=prepared.edge_facts_for))
     if getattr(registry, "prepared_resources", None) is not None and prepared.source_config_available:
         from vibeflow.tooling.architecture.resources import resource_architecture
         sources = prepared.source_context
@@ -64,11 +57,7 @@ def build_architecture_facts(prepared) -> dict[str, object]:
             selected_nodes={item.definition_id for item in sources.nodes},
             findings=getattr(registry,"review_findings",()),
             roots={str(root_id):str(path) for path,root_id in registry.source_root_ids.items()})
-    from vibeflow.core.rules.planning import selection_report
     payload["call_effect_scopes"] = [{"call_path":list(path), "effect_scope":scope} for path,scope in sorted(getattr(registry,"call_effect_scopes",{}).items())]
-    catalogs = getattr(getattr(registry, "prepared_resources", None), "catalogs", None)
-    if catalogs is not None:
-        payload["rule_selections"] = selection_report(graph, catalogs)
     from vibeflow.tooling.presentation.portable_paths import portable_paths
     known_roots = {str(root_id):str(path) for path,root_id in getattr(registry,"source_root_ids",{}).items()}
     return portable_paths(payload, roots={**roots, **known_roots}, primary_root=graph.root_path)
@@ -107,7 +96,7 @@ def _node_definition_occurrences(graph: GraphConfig) -> dict[str, list[tuple[Gra
     bodies = [graph, *(nodeset.graph for _, nodeset in sorted(graph.nodeset_types.items()))]
     for body in bodies:
         for node in body.nodes:
-            if node.definition_id not in LOOP_DEFINITION_IDS and invocation_for_node(body, node) is not None:
+            if node.link is None and nodeset_for_node(body, node) is not None:
                 continue
             occurrences.setdefault(node.definition_id, []).append((body, node))
     return occurrences
@@ -120,8 +109,6 @@ def _node_definition_document(
     registry: object | None,
     roots: Mapping[str, str],
 ) -> dict[str, object]:
-    if node_id in LOOP_DEFINITION_IDS:
-        return _loop_node_definition_document(node_id, roots=roots)
     has_implemented_occurrence = any(node.status != STATUS_PLANNED for _, node in occurrences)
     descriptor = registry_descriptor(registry, node_id)
     if descriptor is None:
@@ -133,12 +120,11 @@ def _node_definition_document(
             "info": {
                 "display_name": metadata["display_name"],
                 "description": metadata["description"],
-                "flow_kind": plain(node.flow_kind),
+                "flow_kind": flow_kind_id(node.flow_kind),
                 "effect_scope": "unconstrained" if has_implemented_occurrence else "unavailable",
             },
             "contract": None,
             "config": None,
-            "rulesets": [],
         }
     return {
         "id": node_id,
@@ -149,65 +135,10 @@ def _node_definition_document(
                              if source_reference(root_id, root_path, registry.source_info(node_id).path).get("path")), {}),
         "info": {**_node_info_document(descriptor), "effect_scope": registry.effect_scope(node_id) if has_implemented_occurrence else "unavailable"},
         "contract": _node_contract_document(descriptor.contract),
-        "rulesets": selection_data(registry.rulesets(node_id)),
         "declared_presentation":dict(descriptor.presentation),
-        "declared_rulesets":selection_data(descriptor.rulesets),
         "presentation": resolve_presentation(descriptor).to_dict(),
         "config": _node_config_document(registry, node_id),
     }
-
-
-def _loop_node_definition_document(node_id: str, *, roots: Mapping[str, str]) -> dict[str, object]:
-    field_schema = loop_field_schema()
-    return {
-        "id": node_id,
-        "source": {
-            **_python_source(LoopSpec, roots=roots),
-            "runtime": {
-                "module": "vibeflow.targets.python.runtime.composites",
-                "class": "RuntimeCompositeMixin",
-                "entrypoints": ["_run_composite", "_run_composite_async"],
-            },
-        },
-        "info": {
-            "display_name": "While Loop",
-            "description": "Repeats one nodeset body with optional termination, carried state, collected values, and exposed outputs; an unbounded loop is valid when max_iterations is null.",
-            "version": "",
-            "flow_kind": None,
-            "effect_scope": "unconstrained",
-            "author": None,
-            "tags": ["loop", "nodeset", "control_flow"],
-            "external": False,
-        },
-        "contract": {
-            "requires": [],
-            "provides": [],
-            "input_semantics": {
-                "call_contract": ["Each invocation declares its complete requires list."],
-                "carry": ["Each carry entry maps initial state, body input, and body update keys."],
-            },
-            "output_semantics": {
-                "call_contract": ["Each invocation declares its complete provides list."],
-                "collect": ["Collected body outputs use the declared mode and target key."],
-                "outputs": ["Loop state or body outputs are exposed through explicit from/as mappings."],
-            },
-        },
-        "config": {
-            "defaults": {
-                "max_iterations": LoopSpec().max_iterations,
-                "stop_when.equals": True,
-                "collect[].mode": "all",
-            },
-            "schema": {
-                "node_field": "loop",
-                "termination": "stop_after_or_stop_when_or_neither",
-                "combined_stop": "OR",
-                "fields": field_schema,
-            },
-        },
-    }
-
-
 
 
 def _node_info_document(info: object) -> dict[str, object]:
@@ -215,7 +146,7 @@ def _node_info_document(info: object) -> dict[str, object]:
         "display_name": str(getattr(info, "display_name", "") or ""),
         "description": str(getattr(info, "description", "") or ""),
         "version": str(getattr(info, "version", "") or ""),
-        "flow_kind": plain(getattr(info, "flow_kind", None)),
+        "flow_kind": flow_kind_id(getattr(info, "flow_kind", None)),
         "author": getattr(info, "author", None),
         "tags": list(getattr(info, "tags", ()) or ()),
         "external": bool(getattr(info, "external", False)),
@@ -239,84 +170,6 @@ def _node_config_document(registry: object, node_id: str) -> dict[str, object] |
     return _snapshot(config_spec.to_dict())
 
 
-def _resources_document(
-    graph: GraphConfig,
-    resources: object | None,
-    *,
-    roots: Mapping[str, str],
-) -> dict[str, object]:
-    payload = rendered_resources_payload(resources, graph)
-    base_lib = payload.get("base_lib", {})
-    modules = base_lib.get("modules", ()) if isinstance(base_lib, Mapping) else ()
-    plugins = payload.get("plugins", ())
-
-    document = {
-        "base_lib": [
-            _resource_document(item, kind="base_lib", roots=roots)
-            for item in sorted(modules, key=lambda item: (str(item.get("module", "")), str(item.get("id", ""))))
-            if isinstance(item, Mapping)
-        ],
-        "plugins": [
-            _resource_document(item, kind="plugin", roots=roots)
-            for item in sorted(plugins, key=lambda item: (str(item.get("name", "")), str(item.get("module", ""))))
-            if isinstance(item, Mapping)
-        ],
-    }
-
-
-    return document
-
-
-def _resource_document(item: Mapping[str, object], *, kind: str, roots: Mapping[str, str]) -> dict[str, object]:
-    root_id = str(item.get("root_id", "") or "")
-    root_path = str(item.get("root_path", "") or roots.get(root_id, ""))
-    info = item.get("info", {})
-    info_map = info if isinstance(info, Mapping) else {}
-    common: dict[str, object] = {
-        "id": str(item.get("id", "") or ""),
-        "status": str(item.get("status", "implemented") or "implemented"),
-        "display_name": _resource_value(item, info_map, "display_name"),
-        "category": _resource_value(item, info_map, "category"),
-        "description": _resource_value(item, info_map, "description"),
-        "version": _resource_value(item, info_map, "version"),
-        "rulesets": list(item.get("rulesets", ())),
-        "source": source_reference(root_id, root_path, item.get("source_path", "")),
-    }
-    if kind == "base_lib":
-        return {"module": str(item.get("module", "") or ""), **common}
-    plugin_document: dict[str, object] = {
-        "name": str(item.get("name", "") or ""),
-        "type": str(item.get("type", info_map.get("type", "")) or ""),
-        "targets": sorted(
-            str(value)
-            for value in item.get("targets", ())
-            if isinstance(value, str)
-        ),
-        "dependencies": sorted(
-            str(value)
-            for value in item.get("dependencies", ())
-            if isinstance(value, str)
-        ),
-        "config": _snapshot(item.get("config", {})),
-        "config_keys": sorted(str(key) for key in item.get("config_keys", ()) if isinstance(key, str)),
-        **common,
-    }
-    module = str(item.get("module", "") or "")
-    class_name = str(item.get("class", "") or "")
-    if module:
-        plugin_document["module"] = module
-    if class_name:
-        plugin_document["class"] = class_name
-    priority = item.get("priority")
-    if isinstance(priority, int) and not isinstance(priority, bool):
-        plugin_document["priority"] = priority
-    return plugin_document
-
-
-def _resource_value(item: Mapping[str, object], info: Mapping[str, object], field: str) -> str:
-    return str(item.get(field, "") or info.get(field, "") or "")
-
-
 def _root_paths(graph: GraphConfig) -> dict[str, str]:
     roots: dict[str, str] = {}
     candidates = [(graph.root_id, graph.root_path), *((item.root_id, item.root_path) for item in graph.nodeset_types.values())]
@@ -324,27 +177,6 @@ def _root_paths(graph: GraphConfig) -> dict[str, str]:
         if root_id and root_path:
             roots[str(root_id)] = str(root_path)
     return roots
-
-
-def _python_source(node_cls: type, *, roots: Mapping[str, str]) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "module": str(getattr(node_cls, "__module__", "") or ""),
-        "class": str(getattr(node_cls, "__qualname__", getattr(node_cls, "__name__", "")) or ""),
-    }
-    try:
-        path = inspect.getsourcefile(node_cls) or ""
-        line = inspect.getsourcelines(node_cls)[1]
-    except (OSError, TypeError):
-        path = ""
-        line = 0
-    for root_id, root_path in sorted(roots.items()):
-        source = source_reference(root_id, root_path, path)
-        if source.get("path"):
-            payload.update(source)
-            break
-    if line:
-        payload["line"] = line
-    return payload
 
 
 def _declared_python_source(registry, node_id, descriptor, *, roots):

@@ -129,11 +129,11 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
                 str(issue.source_location.get("field", issue.object_id)),
                 {"selection_errors": [item.to_dict() for item in selection_errors]},
             )
-    from vibeflow.tooling.application.plugin_definitions import load_builtin_definition
-    builtin = load_builtin_definition(root.project_target)
-    definitions.setdefault(root.project_target, []).append(builtin)
-    contributions = [builtin.contributions()]
-    bindings = {(builtin.id, *key): value for key, value in builtin.bindings().items()}
+    from vibeflow.tooling.application.plugin_definitions import load_builtin_definitions
+    builtins = load_builtin_definitions(root.project_target)
+    definitions.setdefault(root.project_target, []).extend(builtins)
+    contributions = [definition.contributions() for definition in builtins]
+    bindings = _definition_bindings(builtins)
     records, lifecycle, load_states, packages = [], [], {}, []
     default_scope = "project" if root.project_target == "project" else "root"
     for selection in plugin_selections:
@@ -213,39 +213,35 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             raise ResourcePreparationError(code, str(exc),
                                       str((owner.path / source.ref).resolve()) if source.kind == "file" else str(config_path), field, details) from exc
     try:
-        from vibeflow.core.descriptors.node_types import resolve_node_type, resolve_planned_types, validate_node_type
+        from vibeflow.core.descriptors.node_types import resolve_planned_types, validate_node_type
         from vibeflow.tooling.project.resources.ownership import standalone_resources, workflow_node_references
         resource_inventory, resource_bindings, discovered_states = (standalone_resources(workspace, root,
             node_command=node_command, discovery_cache=discovery_cache,
             syntax_cache=syntax_caches.setdefault(root.project_target, {}), loading_context=binding_contexts.setdefault(root.project_target, {}))
             if include_business else ((), {}, {}))
         load_states.update(discovered_states)
-        types = {entry.descriptor.id: entry.descriptor for entry in
-                 (*resource_inventory, *(entry for contribution in contributions for entry in contribution.resources))
-                 if resource_kind(entry.descriptor) == "node_type"}
         references = workflow_node_references(graph) if graph is not None else {}
-
-        def bind_entry(entry, *, selected):
+        resources = tuple(entry for entry in resource_inventory
+                          if resource_kind(entry.descriptor) != "node" or entry.descriptor.id in references)
+        # A project inventory can span several Targets. Bind its type references when a Target is selected.
+        catalogs = compose_contributions(tuple(contributions), resources=resources,
+            bind_node_types=root.project_target != "project", flow_bindings=bindings)
+        for entry in resource_inventory:
             node = entry.descriptor
-            if resource_kind(node) != "node":
-                return entry
+            if resource_kind(node) != "node" or node.id in references:
+                continue
+            node_type = catalogs.node_types.get(node.node_type)
+            if node_type is None:
+                continue
             try:
-                if selected:
-                    return replace(entry, descriptor=resolve_node_type(node, types))
-                if node.node_type in types:
-                    validate_node_type(node, types[node.node_type])
+                validate_node_type(node, node_type)
             except ValueError as exc:
                 raise ResourcePreparationError("DESCRIPTOR.INVALID", str(exc), entry.origin.path,
                     details={"location": entry.origin.to_dict()}) from exc
-            return None
-
-        resources = tuple(bound for entry in resource_inventory
-                          if (bound := bind_entry(entry, selected=entry.descriptor.id in references)) is not None)
-        contributions = [replace(contribution, resources=tuple(bind_entry(entry, selected=True)
-            for entry in contribution.resources)) for contribution in contributions]
-        catalogs = compose_contributions(tuple(contributions), resources=resources)
         if graph is not None:
-            graph = resolve_planned_types(graph, types)
+            from vibeflow.core.call_links import bind_call_links
+            graph = bind_call_links(graph, catalogs.nodes)
+            graph = resolve_planned_types(graph, catalogs.node_types)
     except (ResourcePreparationError, GraphConfigError):
         raise
     except DescriptorCatalogError as exc:
@@ -302,10 +298,15 @@ def prepare_workflow_catalogs(workflow_config, *, workspace=None, node_command="
 def load_builtin_plugins(target="python") -> PreparedResources:
     """Use the same composition boundary for programmatic and standalone commands."""
     from types import MappingProxyType
-    from vibeflow.tooling.application.plugin_definitions import load_builtin_definition
+    from vibeflow.tooling.application.plugin_definitions import load_builtin_definitions
     from vibeflow.tooling.application.plugin_definitions import attach_plugin_definitions
-    definition = load_builtin_definition(target)
-    catalogs = compose_contributions((definition.contributions(),))
-    attach_plugin_definitions(catalogs, {target: (definition,)})
-    bindings = MappingProxyType({(definition.id, *key): value for key, value in definition.bindings().items()})
+    builtins = load_builtin_definitions(target)
+    bindings = MappingProxyType(_definition_bindings(builtins))
+    catalogs = compose_contributions(tuple(item.contributions() for item in builtins),
+                                      bind_node_types=True, flow_bindings=bindings)
+    attach_plugin_definitions(catalogs, {target: builtins})
     return PreparedResources(catalogs, bindings, (), ())
+
+
+def _definition_bindings(definitions):
+    return {(definition.id, *key): value for definition in definitions for key, value in definition.bindings().items()}

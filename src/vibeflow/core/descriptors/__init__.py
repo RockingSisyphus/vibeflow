@@ -3,6 +3,7 @@
 from vibeflow.core.descriptors.json_values import freeze_json, freeze_mapping, thaw_json
 from vibeflow.core.descriptors.ownership import ResourceOwner
 from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
+from vibeflow.core.flow_kinds import FlowKindDescriptor, FlowCompiler, FlowExecution, FlowTopology
 
 from vibeflow.core.descriptors.catalogs import BaseLibCatalog, DataSchemaRegistry, DescriptorCatalogError, DescriptorCatalogs, NodeCatalog, PluginCatalog, SchemaRegistry
 from vibeflow.core.descriptors.models import IMPLEMENTATION_COMPLETIONS, IMPLEMENTATION_LANGUAGES, IMPLEMENTATION_TARGETS, JSON_SCHEMA_2020_12, SOURCE_LOCATOR_KINDS, BaseLibDescriptor, DataSchemaDescriptor, DescriptorModelError, ImplementationDescriptor, RuleImplementationDescriptor, NodeContractDescriptor, NodeDescriptor, PluginDescriptor, SourceLocator
@@ -41,7 +42,7 @@ __all__ = [
     "RuleImplementationDescriptor",
     "NodeCatalog",
     "NodeContractDescriptor",
-    "NodeDescriptor", "NodeTypeDescriptor",
+    "NodeDescriptor", "NodeTypeDescriptor", "FlowKindDescriptor", "FlowCompiler", "FlowExecution", "FlowTopology",
     "PLUGIN_TYPES",
     "PluginCatalog",
     "PluginDescriptor",

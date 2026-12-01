@@ -9,13 +9,13 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, TypeAlias
 
 
+from vibeflow.core.call_links import LinkInputContract
 from vibeflow.core.conditions import Condition
-from vibeflow.core.constants import FlowKind
-from vibeflow.core.flow import validate_edge_roles
+from vibeflow.core.flow import STATUS_IMPLEMENTED, validate_edge_roles
 
-WORKFLOW_ABI_VERSION = "vibeflow.workflow.v17"
+WORKFLOW_ABI_VERSION = "vibeflow.workflow.v21"
 _CARDINALITIES = frozenset({"exactly_one", "optional_one", "all"})
-_BLOCK_KINDS = frozenset({"workflow", "nodeset", "loop"})
+_BLOCK_KINDS = frozenset({"workflow", "nodeset"})
 _ENTRY_MODES = frozenset({"sync", "async"})
 _COMPLETIONS = frozenset({"immediate", "suspend"})
 _EXECUTORS = frozenset({"current", "event_loop", "thread"})
@@ -207,75 +207,6 @@ class RoutePlan:
 
 
 @dataclass(frozen=True)
-class LoopCarryPlan:
-    source: str
-    target: str
-    update: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target, "update": self.update}
-
-
-@dataclass(frozen=True)
-class LoopCollectPlan:
-    source: str
-    target: str
-    mode: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target, "mode": self.mode}
-
-
-@dataclass(frozen=True)
-class LoopOutputPlan:
-    source: str
-    target: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target}
-
-
-@dataclass(frozen=True)
-class LoopPlan:
-    body_type_key: str
-    max_iterations: int | None
-    stop_after: int | None
-    stop_when: Condition | None
-    carry: tuple[LoopCarryPlan, ...] = ()
-    collect: tuple[LoopCollectPlan, ...] = ()
-    outputs: tuple[LoopOutputPlan, ...] = ()
-
-    def __post_init__(self) -> None:
-        if self.max_iterations is not None and (
-            isinstance(self.max_iterations, bool)
-            or self.max_iterations < 1
-        ):
-            raise PortablePlanError(
-                "loop max_iterations must be null or an integer >= 1"
-            )
-        if self.stop_after is not None and (
-            isinstance(self.stop_after, bool) or self.stop_after < 1
-        ):
-            raise PortablePlanError(
-                "loop stop_after must be an integer >= 1"
-            )
-
-    def to_dict(self) -> dict[str, object]:
-        payload: dict[str, object] = {
-            "body": self.body_type_key,
-            "max_iterations": self.max_iterations,
-            "carry": [item.to_dict() for item in self.carry],
-            "collect": [item.to_dict() for item in self.collect],
-            "outputs": [item.to_dict() for item in self.outputs],
-        }
-        if self.stop_after is not None:
-            payload["stop_after"] = self.stop_after
-        if self.stop_when is not None:
-            payload["stop_when"] = self.stop_when.to_dict()
-        return payload
-
-
-@dataclass(frozen=True)
 class NodeCallPlan:
     id: str
     definition_id: str
@@ -284,12 +215,11 @@ class NodeCallPlan:
     provides: tuple[DataProviderPlan, ...]
     params: PortableObject
     config_overrides: PortableObject
-    flow_kind: FlowKind | None
+    flow_kind: str | None
     join_policy: str
     status: str
     planned_behavior: str
     is_nodeset: bool
-    is_loop: bool
     nodeset_type_id: str
     child_block: str
     exports: tuple[DataProviderPlan, ...]
@@ -300,11 +230,17 @@ class NodeCallPlan:
     executor: str = "current"
     effect_scope: str = "none"
     execution_lock: ExecutionLockPlan | None = None
-    contains_global_state: bool = False
+    required_features: tuple[str, ...] = ()
     max_concurrency: int = 8
+    flow_runtime: SourceRef | None = None
+    link_kind: str = ""
+    composite_runtime: SourceRef | None = None
+    composite_options: PortableObject = PortableObject()
     workflow_operations: PortableObject = PortableObject()
 
     def __post_init__(self) -> None:
+        if self.flow_kind is not None and (not isinstance(self.flow_kind, str) or not self.flow_kind):
+            raise PortablePlanError("node flow_kind must be a FlowKind ID or null")
         if not isinstance(self.max_concurrency, int) or isinstance(self.max_concurrency, bool) or self.max_concurrency < 1:
             raise PortablePlanError("node max_concurrency must be a positive integer")
         if self.completion not in _COMPLETIONS:
@@ -323,14 +259,17 @@ class NodeCallPlan:
             raise PortablePlanError(
                 "node execution_lock must be an ExecutionLockPlan or null"
             )
-        if not isinstance(self.contains_global_state, bool):
-            raise PortablePlanError(
-                "node contains_global_state must be a boolean"
-            )
-
-    @property
-    def is_terminal(self) -> bool:
-        return self.flow_kind is FlowKind.TERMINAL
+        if self.flow_runtime is not None and (not isinstance(self.flow_runtime, SourceRef) or not self.flow_runtime.export):
+            raise PortablePlanError("node flow_runtime must name an exported source implementation")
+        if self.link_kind not in {"", "node", "nodeset"}:
+            raise PortablePlanError("node link_kind must name a Node or Nodeset link")
+        if self.link_kind and (not self.is_nodeset or (self.status == STATUS_IMPLEMENTED and not self.child_block)):
+            raise PortablePlanError("an implemented link must bind a child block")
+        if self.composite_runtime is not None and (
+            not self.link_kind or not self.child_block
+            or not isinstance(self.composite_runtime, SourceRef) or not self.composite_runtime.export
+        ):
+            raise PortablePlanError("node composite_runtime must name an exported implementation for a linked child block")
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -341,13 +280,16 @@ class NodeCallPlan:
             "provides": [item.to_dict() for item in self.provides],
             "params": self.params.to_value(),
             "config_overrides": self.config_overrides.to_value(),
-            "flow_kind": self.flow_kind.value if self.flow_kind is not None else None,
+            "flow_kind": self.flow_kind,
+            "flow_runtime": self.flow_runtime.to_dict() if self.flow_runtime is not None else None,
             "join_policy": self.join_policy,
             "max_concurrency": self.max_concurrency,
             "status": self.status,
             "planned_behavior": self.planned_behavior,
             "is_nodeset": self.is_nodeset,
-            "is_loop": self.is_loop,
+            "link_kind": self.link_kind,
+            "composite_runtime": self.composite_runtime.to_dict() if self.composite_runtime is not None else None,
+            "composite_options": self.composite_options.to_value(),
             "nodeset_type_id": self.nodeset_type_id,
             "child_block": self.child_block,
             "exports": [item.to_dict() for item in self.exports],
@@ -364,7 +306,7 @@ class NodeCallPlan:
                 if self.execution_lock is not None
                 else None
             ),
-            "contains_global_state": self.contains_global_state,
+            "required_features": list(self.required_features),
         }
 
 
@@ -384,9 +326,9 @@ class BlockPlan:
     entries: tuple[str, ...]
     exits: tuple[str, ...]
     max_steps: int
-    loop: LoopPlan | None = None
+    single_call: str = ""
     execution_lock: ExecutionLockPlan | None = None
-    contains_global_state: bool = False
+    required_features: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in _BLOCK_KINDS:
@@ -397,10 +339,11 @@ class BlockPlan:
             raise PortablePlanError(
                 "block execution_lock must be an ExecutionLockPlan or null"
             )
-        if not isinstance(self.contains_global_state, bool):
-            raise PortablePlanError(
-                "block contains_global_state must be a boolean"
-            )
+
+    @cached_property
+    def link_inputs(self) -> LinkInputContract:
+        requirements = self.node(self.single_call).requires if self.single_call else ()
+        return LinkInputContract.from_ports(self.inputs, requirements)
 
     @cached_property
     def readiness(self):
@@ -429,13 +372,13 @@ class BlockPlan:
             "entries": list(self.entries),
             "exits": list(self.exits),
             "max_steps": self.max_steps,
-            "loop": self.loop.to_dict() if self.loop is not None else None,
+            "single_call": self.single_call,
             "execution_lock": (
                 self.execution_lock.to_dict()
                 if self.execution_lock is not None
                 else None
             ),
-            "contains_global_state": self.contains_global_state,
+            "required_features": list(self.required_features),
         }
 
 
@@ -503,10 +446,6 @@ class WorkflowPlan:
     @property
     def execution_lock(self) -> ExecutionLockPlan | None:
         return self.root_block.execution_lock
-
-    @property
-    def contains_global_state(self) -> bool:
-        return self.root_block.contains_global_state
 
     def block(self, block_id: str) -> BlockPlan:
         for block in self.blocks:

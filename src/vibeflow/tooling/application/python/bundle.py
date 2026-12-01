@@ -12,7 +12,7 @@ from threading import RLock
 from vibeflow.block_compiler import workflow_plan_from_dict, WORKFLOW_ABI_VERSION, map_plan_sources
 from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.core.descriptors.models import SourceLocator
-from vibeflow.core.descriptors.node_types import resolve_node_type
+from vibeflow.core.descriptors.node_types import resolve_flow_kind, resolve_node_type
 from vibeflow.core.findings import HealthFinding, HealthReport
 from vibeflow.core.workflows.entries import choose_entry
 from vibeflow.targets.python.project.registry import NodeRegistry, load_node_implementation
@@ -39,7 +39,9 @@ class PythonBundle:
         relocate = lambda value: str(self.path / value[len('@bundle/'):]) if isinstance(value,str) and value.startswith('@bundle/') else value
         self.workflow = map_plan_sources(workflow_plan_from_dict(self.data['workflow']),
             lambda source:replace(source,ref=relocate(source.ref)))
-        self._node_types = {key: decode_resource(value) for key, value in self.data['node_types'].items()}
+        flow_kinds = {key: decode_resource(value) for key, value in self.data['flow_kinds'].items()}
+        self._node_types = {key: resolve_flow_kind(decode_resource(value), flow_kinds)
+                            for key, value in self.data['node_types'].items()}
         self.prepared = PreparedPythonWorkflow(self.workflow,
             decode_native_graph(self.data['native_config'], relocate=relocate, node_types=self._node_types),
             self.data['globals'])
@@ -60,9 +62,9 @@ class PythonBundle:
         return deepcopy(self.data['workflow_descriptor'])
 
     def _prepare_node(self, record):
-        binding = dict(record['binding'])
-        binding.update(path=self.path / binding['path'], load_root=self.path / binding['load_root'],
-            members=tuple(binding['export'].split('.')))
+        binding = record['binding']
+        binding = dict(binding, path=self.path / binding['path'], load_root=self.path / binding['load_root'],
+                       members=tuple(binding['export'].split('.')))
         descriptor = resolve_node_type(self._descriptor(record['descriptor']), self._node_types)
         return descriptor, binding, self._path(record['source']), record['source_line']
 
@@ -126,7 +128,8 @@ class PythonBundle:
         if node_config_overrides or global_config is not None:
             prepared = self._bind_config(prepared, registry, node_config_overrides, global_config)
         plan = bind_python_workflow(
-            prepared, root_block_trace_available=self._root_block_trace_available,
+            prepared, source_roots=self.roots, namespaces=self._source_namespaces,
+            root_block_trace_available=self._root_block_trace_available,
             source_hash_for_path=lambda path: self.metadata['files'][path.relative_to(self.path).as_posix()],
         )
         config_path = self.path / self.data['config_path']

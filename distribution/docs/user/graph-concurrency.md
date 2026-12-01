@@ -11,11 +11,15 @@ flowchart LR
     collect --> finish[结束]
 ```
 
-分发与收集是不同的普通节点。分发节点通过输出和正常边激活分支；收集节点使用 `join_policy: all`，等所有直接前驱本轮完成后执行一次。多值输入使用 `cardinality: all`，保留完整 envelope；结果按图中节点声明顺序交付，不按实际完成先后排序。收集后需要再次分发时，增加独立的下游分发节点。
+普通节点可分发工作，也可使用 `join_policy: all` 等待所有直接前驱本轮完成。多值输入使用 `cardinality: all`，保留完整 envelope；结果按图中节点声明顺序交付，不按实际完成先后排序。收集节点完成后可以直接分发下一轮工作。
 
-标准 Workflow 规则将同一节点既回收又分发报告为错误 `GRAPH.JOIN.FORK_CONFLICT`，分支无法到达结束节点报告为错误 `GRAPH.FLOW.CANNOT_REACH_END`；验证和构建均拒绝这两类配置。
+标准 Workflow 规则用警告 `GRAPH.JOIN.FORK_CONFLICT` 提示同一节点在多前驱 all 汇合后再次分发多路。分支无法到达结束节点仍是 `GRAPH.FLOW.CANNOT_REACH_END` 错误。
 
 这里的连接均设置 `schedule: true`。仅传数据的边使用 `schedule: false, transfer: true`。每个工作节点须有调度路径经过收集节点到达结束节点。
+
+条件分流由调度边上的 `when` 表达。例如同一字段分别等于 `"accept"` 和 `"reject"` 时，本轮最多触发一条路。若两条边可以同时触发，或因为条件比较不同字段而无法证明互斥，缺少汇合的提示会列出具体边。HTML 用紫色底框标注条件，线条样式同时区分条件触发、并发、可能同时触发和仅传递数据。
+
+同一个条件可以写在多条出边上。例如 `group == 'expanded'` 同时启动平方项和乘积项，`group == 'managed'` 同时启动并发择优和常数项。各组用自己的 `all` 汇合，后续公共节点收到任一组结果即可继续，使用默认 `any_active`。HTML 将同源同条件的调度边画成一条共享出线，在圆点处分支。点共享出线可查看整组，点单条分支可查看它和其他同源边的关系。
 
 控制和数据来自不同分支时，已触发的调用会等必需输入到齐再运行。等待输入、等待汇合前驱和等待分发名额都不占用执行名额。
 
@@ -54,3 +58,39 @@ flowchart LR
 同一运行协调域中，相同 key 互斥，不同 key 可并行。锁可声明在调用或所属图范围，保持到该范围的实际执行与清理完成。源码效果政策由所选 Ruleset 单独表达。
 
 旧任务控制器的替换步骤见[迁移说明](rule-system-migration.md)。
+
+## 用外层回调管理一组任务
+
+需要按业务结果决定等谁、继续谁或停谁时，定义一个 `vibeflow.type.concurrent` 类型的业务 Node，在异步 workflow 中把它的 `link` 指向一个 Nodeset。Config 仍用 `definition_id` 选择业务定义。
+
+外层调度边可以带条件，按组选择是否启动这个 Concurrent。链接体直接启动和汇合受管理任务的调度边使用无条件边。
+
+Nodeset 有一个可执行的开始节点、至少一路独立任务和一个可执行的结束节点。开始和结束由节点类型的 FlowKind 确定，例如可使用 Terminal。用调度边从开始节点接到每路任务，再从每路任务接到结束节点。结束节点有多个调度前驱时使用 `join_policy: "all"`。每路任务可以是一个普通 Node，也可以是含多个步骤的 Nodeset。图可以照常展开。如果某路被取消或者失败，它收尾后仍会结算这次调度。结束节点可用可缺省的输入接收任务结果，也可从开始节点取得必需输入。空的开始节点还可按普通调度规则把子图的初始输入交给它直接调度的节点。
+
+外层 Node 的 `run_pure`（Python）或 `run`（JavaScript）返回包含 `manage_tasks` 的对象。框架运行链接体的同时调用这个函数。回调可以直接返回结果，例如立即取消指定任务，也可以异步等待任务结果。回调只持有这次 Nodeset 调用中各路任务的 ID。
+
+| 操作 | 含义 |
+| --- | --- |
+| `status(id)` | 查看任务当前状态 |
+| `wait(id, timeout)` | 等指定任务完成，包括它的清理 |
+| Python `wait_any(ids, timeout)` 或 JavaScript `waitAny(ids, timeout)` | 等指定任务中的任一路 |
+| `cancel(id)` | 请求任务停止。需要确认退出时，随后等待该任务 |
+
+超时以毫秒计，返回 Python 的 `None` 或 JavaScript 的 `null`。超时后由回调决定是否取消。终态含有 `id` 和 `state`，成功时还带 `outputs`，失败时带 `error`。回调可处理失败并继续等待其他任务，也可抛出错误，停止尚未执行的组内节点并等待已启动的任务收尾。
+
+如果链接体先失败，框架会等待管理回调收尾。回调在收尾中抛出的异常会随原始失败一起报告，Python 记录在 `cleanup_errors`，JavaScript 记录在 `cleanupErrors`。
+
+```python
+async def manage_tasks(tasks):
+    first = await tasks.wait_any(["cache", "search"])
+    other = "search" if first["id"] == "cache" else "cache"
+    if first["state"] == "succeeded" and first["outputs"].get("accepted"):
+        tasks.cancel(other)
+        await tasks.wait(other)
+        return {"selected": first["id"]}
+    second = await tasks.wait(other)
+    accepted = second["state"] == "succeeded" and second["outputs"].get("accepted")
+    return {"selected": second["id"] if accepted else None}
+```
+
+`link_inputs` 把外层输入映射给 Nodeset。`link_outputs` 收到 `{"body": ..., "result": ...}`，分别包含 Nodeset 的公共输出和回调返回的对象。它负责将两者映射成外层 Node 声明的输出。管理回调与链接体都结束后，外层节点才向下游交付结果。JavaScript 任务应通过 Node context 的 `signal` 响应协作取消。

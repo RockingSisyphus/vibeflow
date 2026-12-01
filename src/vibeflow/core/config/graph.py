@@ -17,7 +17,6 @@ from vibeflow.core.flow import (
     JOIN_POLICY_SAFE_ANY,
     ENTRY_MODES,
     ENTRY_MODE_SYNC,
-    LOOP_DEFINITION_IDS,
     NodeMetadata,
     NodeSimilarity,
     NodeCallSpec,
@@ -28,7 +27,7 @@ from vibeflow.core.flow import (
     STATUS_PLANNED,
 )
 from vibeflow.core.config.edge import parse_edge as _parse_edge
-from vibeflow.core.config.node_shape import node_shape_issues, parse_execution_lock, parse_join_policy, parse_node_style
+from vibeflow.core.config.node_shape import node_shape_issues, parse_call_link, parse_execution_lock, parse_join_policy, parse_node_style
 from vibeflow.core.planned import PlannedBehavior, PlannedBehaviorError, parse_planned_behavior
 
 
@@ -86,7 +85,7 @@ def _parse_graph_body(
     if "boundary" in raw:
         raise GraphConfigError("boundary is removed; use terminal/io/data_store/document nodes")
     if "loops" in raw:
-        raise GraphConfigError("pipeline.loops is removed; use vibeflow.loop.while nodes")
+        raise GraphConfigError("pipeline.loops is removed; use linked calls")
     nodes_raw = raw.get("nodes")
     if not isinstance(nodes_raw, list) or not nodes_raw:
         raise GraphConfigError(f"{field}.nodes must be a non-empty list")
@@ -95,8 +94,6 @@ def _parse_graph_body(
     if len(names) != len(nodes):
         raise GraphConfigError("duplicate node id")
     _validate_node_similarity_targets(nodes, field=f"{field}.nodes")
-    _validate_loop_targets(nodes, known_nodeset_types, field=f"{field}.nodes")
-    _validate_nodeset_call_targets(nodes, known_nodeset_types, field=f"{field}.nodes")
     edges = tuple(_parse_edge(item, index=index) for index, item in enumerate(raw.get("edges", [])))
     try:
         inputs = parse_pipeline_inputs(raw.get("inputs", ()), field=f"{field}.inputs")
@@ -155,9 +152,6 @@ def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSp
     except ValueError as exc:
         raise GraphConfigError(str(exc)) from exc
     join_policy = parse_join_policy(item.get("join_policy", JOIN_POLICY_SAFE_ANY), field=f"{field}.join_policy")
-    from vibeflow.core.config.loop import parse_call_loop
-
-    loop = parse_call_loop(item, definition_id=definition_id, provides=provides, field=f"{field}.loop")
     execution_lock = parse_execution_lock(item, field=f"{field}.execution_lock")
     return NodeCallSpec(
         id=node_id,
@@ -170,7 +164,6 @@ def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSp
         style=parse_node_style(item.get("style", {}), field=f"{field}.style"),
         similar_to=_parse_node_similarity(item.get("similar_to", {}), field=f"{field}.similar_to"),
         join_policy=join_policy,
-        loop=loop,
         node_config_overrides=_parse_node_config_overrides(item.get("node_configs", {}), field=f"node[{node_id}].node_configs"),
         allow_config_override=_parse_bool(item.get("allow_config_override", False), field=f"node[{node_id}].allow_config_override"),
         status=status,
@@ -178,6 +171,7 @@ def _parse_node(item: Any, *, field: str, nodeset_types: set[str]) -> NodeCallSp
         planned_behavior=planned_behavior,
         workflow_operations=item.get("workflow_operations", ()),
         execution_lock=execution_lock,
+        link=parse_call_link(item["link"], field=f"{field}.link") if "link" in item else None,
     )
 
 
@@ -335,7 +329,7 @@ def _parse_status(value: Any, *, field: str) -> str:
 NODE_CALL_FIELDS = frozenset({
     "id", "definition_id", "display_name", "description", "style", "similar_to",
     "rulesets", "node_type", "status", "planned_behavior", "workflow_operations",
-    "requires", "provides", "execution_lock", "join_policy", "loop",
+    "requires", "provides", "execution_lock", "join_policy", "link",
     "config", "node_configs", "allow_config_override",
     # These retired keys have dedicated migration diagnostics.
     "async", "category", "detached", "expand", "flow_kind", "io", "name",
@@ -394,38 +388,12 @@ def _validate_node_similarity_targets(nodes: tuple[NodeCallSpec, ...], *, field:
             raise GraphConfigError(f"CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID: {field}[{index}].similar_to.node references unknown node: {target}")
 
 
-def _validate_loop_targets(nodes: tuple[NodeCallSpec, ...], nodeset_types: set[str], *, field: str) -> None:
-    for index, node in enumerate(nodes):
-        if node.definition_id not in LOOP_DEFINITION_IDS:
-            continue
-        if not node.loop.body:
-            raise GraphConfigError(f"{field}[{index}].loop.body must be a non-empty nodeset name")
-        if node.loop.body not in nodeset_types:
-            raise GraphConfigError(
-                f"{field}[{index}] loop node '{node.id}' references unknown nodeset loop body: {node.loop.body}"
-            )
-
-
-def _validate_nodeset_call_targets(nodes: tuple[NodeCallSpec, ...], nodeset_types: set[str], *, field: str) -> None:
-    for index, node in enumerate(nodes):
-        if node.status == STATUS_PLANNED or node.definition_id not in nodeset_types:
-            continue
-
-
 def _parse_node_config_overrides(value: Any, *, field: str) -> dict[str, dict[str, Any]]:
     from vibeflow.core.config.scope import normalize_node_config_overrides, ConfigBindingError
     try:
         return normalize_node_config_overrides(value)
     except ConfigBindingError as error:
         raise GraphConfigError(f"{field}: {error}") from error
-
-
-def _nodeset_reference_targets(nodes: tuple[NodeCallSpec, ...]) -> tuple[str, ...]:
-    refs: list[str] = []
-    for node in nodes:
-        if node.definition_id in LOOP_DEFINITION_IDS and node.loop.body:
-            refs.append(node.loop.body)
-    return tuple(sorted(set(refs)))
 
 
 __all__ = ["parse_graph_config_data"]

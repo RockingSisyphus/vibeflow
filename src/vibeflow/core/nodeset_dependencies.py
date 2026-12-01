@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping
 
-from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec, NodesetTypeSpec
+from vibeflow.core.flow import GraphConfig, NodeCallSpec, NodesetTypeSpec
 
 @dataclass(frozen=True)
 class NodesetDependency:
@@ -54,7 +54,9 @@ class NodesetDepthViolation:
 
 
 def nodeset_call_target(node: NodeCallSpec) -> str:
-    return node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+    if node.link is not None:
+        return node.link.block_key
+    return node.definition_id
 
 
 def referenced_nodeset_keys(graph: GraphConfig) -> tuple[str, ...]:
@@ -169,13 +171,9 @@ def _dependencies_for_nodes(
 ) -> tuple[NodesetDependency, ...]:
     dependencies: list[NodesetDependency] = []
     for node in nodes:
-        if node.definition_id in LOOP_DEFINITION_IDS and node.loop.body:
+        if (target := nodeset_call_target(node)) in graph.nodeset_types:
             dependencies.append(
-                NodesetDependency(owner, node.id, node.loop.body, "loop_body")
-            )
-        elif node.definition_id in graph.nodeset_types:
-            dependencies.append(
-                NodesetDependency(owner, node.id, node.definition_id, "nodeset")
+                NodesetDependency(owner, node.id, target, node.link.kind if node.link is not None else "nodeset")
             )
     return tuple(sorted(dependencies, key=_dependency_key))
 

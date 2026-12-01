@@ -5,7 +5,6 @@ const directBindings = new WeakMap();
 export const FlowKind = Object.freeze({
   PROCESS: "process",
   TERMINAL: "terminal",
-  DECISION: "decision",
   WORKFLOW: "workflow",
   GLOBAL_STATE: "global_state",
 });
@@ -110,6 +109,7 @@ function implementationFiles(values, origin) {
 }
 export const defineNode = options => nodeDefinition(define, options);
 export const defineNodeType = options => define("node_type", options);
+export const defineFlowKind = options => define("flow_kind", options);
 export function __discoverResources(namespace, filename) {
   return [...new Set(Object.values(namespace))]
     .filter(value => value?.descriptor && value.origin?.path === filename)

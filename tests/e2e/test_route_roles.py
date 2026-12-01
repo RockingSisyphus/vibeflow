@@ -19,7 +19,7 @@ def _control(source, target):
     return route(source, target, transfer=False)
 
 
-def _project(root, language, toolchain):
+def _project(root, language, toolchain, *, flag=True):
     workspace = register(root, language)
     suffix = "py" if language == "python" else "mjs"
     if language == "javascript":
@@ -43,18 +43,18 @@ def _project(root, language, toolchain):
     }
     if language == "python":
         lines = ["from vibeflow.targets.python.sdk import node"]
-        runs = {"produce": 'return {"number": 3}', "choose": 'return {"flag": True}',
+        runs = {"produce": 'return {"number": 3}', "choose": f"return {dict(flag=flag)!r}",
                 "consume": 'return {"doubled": 2 * inputs["route.number"]["value"]}'}
         plugin = '''from vibeflow.targets.python.sdk import Plugin, data_schema
 plugin = Plugin(id="route.schema", resources=[
-    data_schema(type_key="route.flag", schema={"type": "boolean"}),
+    data_schema(type_key="route.flag", schema={"type": "FLAG_TYPE"}),
     data_schema(type_key="route.number", schema={"type": "integer"}),
     data_schema(type_key="route.doubled", schema={"type": "integer"}),
 ])
 '''
     else:
         lines = ['import {defineNode} from "@vibeflow/plugin";']
-        runs = {"produce": "return {number: 3};", "choose": "return {flag: true};", "consume": '''
+        runs = {"produce": "return {number: 3};", "choose": f"return {json.dumps(dict(flag=flag))};", "consume": '''
     const local = params.local.visits;
     const shared = params._global.shared.visits;
     const doubled = 2 * inputs["route.number"].value + local.length + shared.length;
@@ -64,13 +64,13 @@ plugin = Plugin(id="route.schema", resources=[
 '''}
         plugin = '''import {definePlugin, defineDataSchema} from "@vibeflow/plugin";
 export const plugin = definePlugin({id: "route.schema", resources: [
-    defineDataSchema({type_key: "route.flag", schema: {type: "boolean"}}),
+    defineDataSchema({type_key: "route.flag", schema: {type: "FLAG_TYPE"}}),
     defineDataSchema({type_key: "route.number", schema: {type: "integer"}}),
     defineDataSchema({type_key: "route.doubled", schema: {type: "integer"}}),
 ]});
 '''
     for name, contract in contracts.items():
-        kind = {"terminal": "terminal", "choose": "decision"}.get(name, "process")
+        kind = "terminal" if name == "terminal" else "process"
         descriptor = {"id": f"route.{name}", "node_type": f"vibeflow.type.{kind}", "contract": contract, "rulesets": []}
         if language == "python":
             lines.append(f"@node(**{descriptor!r})\nclass {name.title()}:\n"
@@ -80,7 +80,7 @@ export const plugin = definePlugin({id: "route.schema", resources: [
                          f'run(inputs, params) {{{runs.get(name, "return {};")}}}}});')
     write(root / f"nodes/steps.{suffix}", "\n\n".join(lines) + "\n")
     ref = f"plugins/schema/plugin.{suffix}"
-    write(root / ref, plugin)
+    write(root / ref, plugin.replace("FLAG_TYPE", "boolean" if isinstance(flag, bool) else "string"))
     return workspace, {
         "plugins": [{"source": {"kind": "file", "ref": ref}}],
         "global_config": {"config": {"shared": {"visits": []}}},
@@ -97,7 +97,7 @@ export const plugin = definePlugin({id: "route.schema", resources: [
 def test_ambiguous_routes_are_rejected_before_build(tmp_path, toolchain, language, wire, code, location):
     root = tmp_path / "example"
     workspace, config = _project(root, language, toolchain)
-    _decision_graph(config, wire)
+    _conditional_graph(config, wire)
     path = write(root / "workflow.jsonc", config)
     args = ["--workspace", workspace, "--config", path]
     target = [] if language == "python" else ["--target", "node", "--profile", "single-esm"]
@@ -109,7 +109,7 @@ def test_ambiguous_routes_are_rejected_before_build(tmp_path, toolchain, languag
     assert not bundle.exists()
 
 
-def _decision_graph(config, wire):
+def _conditional_graph(config, wire):
     config.update(rulesets=[], pipeline={
         "nodes": [_call("start", "terminal"), _call("produce"), _call("choose"),
                   _call("consume"), _call("end", "terminal")],
@@ -155,9 +155,35 @@ def test_data_only_route_does_not_start_an_unselected_branch(tmp_path, toolchain
     python = host.startswith("python")
     workspace, config = _project(root, "python" if python else "javascript", toolchain)
     for schedules, expected in [(False, {}), (True, {"answer": 6})]:
-        _decision_graph(config, route("produce", "consume", schedule=schedules))
+        _conditional_graph(config, route("produce", "consume", schedule=schedules))
         path = write(root / f"schedule-{schedules}.jsonc", config)
         assert _run_project(tmp_path, host, workspace, path, "sync", browser_runtime) == expected
+
+
+@pytest.mark.parametrize("host", ["python-bundle", "node"])
+def test_quoted_comparison_tokens_do_not_change_edge_conditions(tmp_path, toolchain, host):
+    root = tmp_path / "example"
+    flag = "ready != waiting == review"
+    language = "python" if host == "python-bundle" else "javascript"
+    workspace, config = _project(root, language, toolchain, flag=flag)
+    _conditional_graph(config, route("produce", "consume", schedule=False))
+    guarded = config["pipeline"]["edges"][2:4]
+    cases = [
+        ("equal", "==", json.dumps(flag), {"answer": 6}),
+        ("different", "!=", repr("queued == done"), {"answer": 6}),
+        ("same", "!=", repr(flag), {}),
+    ]
+    for name, operator, literal, expected in cases:
+        complement = "!=" if operator == "==" else "=="
+        guarded[0]["when"] = f"flag {operator} {literal}"
+        guarded[1]["when"] = f"flag {complement} {literal}"
+        path = write(root / f"{name}.jsonc", config)
+        assert _run_project(tmp_path, host, workspace, path, "sync", None) == expected
+
+    guarded[0]["when"] = """flag == "ready" != "waiting" """
+    invalid = write(root / "chained.jsonc", config)
+    rejected = cli(tmp_path, "validate", "--workspace", workspace, "--config", invalid, "--json", success=False)
+    assert rejected.returncode == 1 and "CONFIG.SCHEMA.EDGE_WHEN" in rejected.stdout
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])

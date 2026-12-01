@@ -27,7 +27,11 @@ Core 接收可移植声明、源码定位与事实，将 Config 和资源契约�
 
 ## 唯一有效图
 
-Core 在拓扑分析前解析调用契约。NodeType 统一提供 Core 的 `FlowKind` 枚举、局部规则默认值和外观默认值。业务 Node 声明契约、实现、completion 和操作清单。资源准备按所选目录绑定类型，Core 和 Targets 共同读取有效角色。
+Core 在拓扑分析前解析调用契约。资源准备从所选 Plugin 的目录绑定 NodeType 引用的 FlowKind。Core 调用与 FlowKind 绑定的声明校验、图分析和执行规划。Python 和 JavaScript 从各自的 `flow_kinds/` 加载随包安装的插件。每个插件负责本 Target 的类型声明、编译回调和需要的执行实现。Core 与 Targets 共用编译契约和公共计划。跨 Target 的项目清点保存未绑定的类型声明，所选 Target 在 root 和 Workflow 资源准备时绑定类型。NodeType 继续提供局部规则和外观默认值。业务 Node 声明契约、实现、completion 和操作清单。Loop 的两端实现只使用业务 Node 返回的循环选项。
+
+Core 将 `link` 绑定到使用同一种公共执行计划的子图。计划依据子图契约提供输入键和多值输入项。链接单个 Node 时，声明为 `all` 的端口接收一组值。链接 Nodeset 时，公开端口的值保持原样。Target 负责将这些事实转为本语言的输入表示，并使用同一个链接执行入口落实映射、子图执行及外层输出校验。
+
+普通 `link` 调用 `link_inputs` 后执行子图一次。复合 FlowKind 可通过 `composite_runtime` 绑定生成器策略。Target 执行业务 Node 取得选项，再调用 `link_inputs`，把选项和映射后的输入交给插件。策略通过 Python 的 `yield from context.run_child(values, segment)` 或 JS 的 `yield* runChild(values, segment)` 请求执行已绑定的子图，取得其公开输出。同步和异步入口共用同一个策略导出。`segment` 可为重复调用补充追踪路径。策略返回供 `link_outputs` 处理的值，Target 按普通节点的输出契约校验映射结果，随后向下游分发。随包提供的 Loop 与项目文件中的插件遵循同一契约。
 
 - implemented Node 从唯一权威的 NodeDescriptor 继承，Registry 只绑定实现，不读取实现类内的元数据；
 - Nodeset 调用从 NodesetType 定义继承；
@@ -41,7 +45,9 @@ Core 在拓扑分析前解析调用契约。NodeType 统一提供 Core 的 `Flow
 
 ## 公共计划
 
-Workflow ABI 为 `vibeflow.workflow.v17`。公共计划保存稳定 ID、可移植值、端口、声明的边角色、Loop、SourceRef、effect scope 和 execution-lock。根 Block 是工作流端口、步数上限、锁和全局状态事实的来源。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。终止行为由 Call 的 `flow_kind` 决定。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
+Workflow ABI 为 `vibeflow.workflow.v21`。公共计划保存稳定 ID、可移植值、端口、声明的边角色、复合调用及插件参数、SourceRef、effect scope 和 execution-lock。Block 保存入口、出口、端口、步数上限、锁和所需 Target 能力。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。调用计划保存 `flow_kind` ID、所需 Target 能力及可选执行作用域的源码定位。Target 消费公共拓扑和这些执行事实。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
+
+公共 `compile_workflow(compilation)` 直接消费 Core 返回的 `CoreCompilation`。命名入口编译保留整图拓扑用于展示，并记录已检查的入口和调用范围。计划只收录对应入口中已经通过执行检查的调用，其他入口的执行事实在展示中为未知。
 
 Python AOT 用公共计划执行，通过原生配置快照支持调用参数覆盖、全局配置和 stub 定位。源码和 AOT 由同一运行入口绑定停止信号、创建运行插件、绑定 Node 实例和释放插件。由调用方注入的插件注册表仍由调用方管理。
 
@@ -75,21 +81,23 @@ PluginContributions 同时保存插件包声明来源。declaration_rulesets 审
 
 ## 架构事实
 
-Architecture 从真实 Config、NodesetType、业务资源及编译事实确定性生成。Architecture 与两端 Mermaid 都使用从有效图及已解析路由投影的边事实。载体保留条件、调度和传输角色及匹配的数据端口。结构变更写入真实 source，再重新生成。新鲜度检查比较 canonical bytes。
+两端在 Tooling 的语言适配器中把当次已准备的图、声明、来源和审查发现交给 `tooling/architecture`。Workflow Architecture 从两端有效图和已解析路由读取边事实，保留条件、调度、传输、分发分类以及匹配的数据端口。入口和出口使用 Core 的 FlowTopology。
 
-共享架构投影读取 Core 解析的锁作用域和全局状态路径。拓扑摘要直接由节点和已解析边计算，输出统计、起止节点及高连接度节点。
+根图按调用路径解析锁和 FlowKind 的执行计划。Block Compiler、Target 子图验证和架构导出复用对应路径的已检查结果，保留继承锁。架构中的 Nodeset 定义展示结构和定义内部的锁，`contains_global_state` 为 `null`。根图节点和子图的 `call_execution` 记录每个调用的生效锁与 Global State 使用情况，预览在展开对应调用时读取这些结果。JavaScript 产物根据已验证的计划引用加入实际使用的运行模块。
+
+| 产物 | 维护范围 |
+| --- | --- |
+| `PROJECT_ARCHITECTURE.jsonc` | 工作区索引，记录顶层目录、已注册的 root、各 workflow 的位置、入口、协作关系、架构文档登记和资源归属与采用关系。预览的项目总览使用同一投影。 |
+| 每个 workflow 的 `ARCHITECTURE.jsonc` | 记录入口、有效调用与边、契约、Nodeset、协作操作及源文件定位。`node_definitions` 和 `node_types` 保留图内引用的定义；`implementation_graph` 记录相关实现、归属、库及源码依赖。JS 审查发现可见于 `rule_checks.findings`。 |
+| `snapshot.js` | 离线预览记录，包含 workflow 架构正文、视图、关联及独立的 `node_rules`，供卡片显示规则覆盖及来源。 |
+
+调用参数的 Config 来源取自所在图的 `source`，根图在 `workflow.source`，子图在 `nodeset_types` 对应的 `body.source`。边的 `transfers` 引用已匹配端口，`provider` 对应源调用的 `provides[].key`，`requirement` 对应目标调用的 `requires[].type`。`workflow_operations` 和 `call_execution` 以 JSON 编码的调用路径为键，例如 `["child","notify"]`。
 
 NodeType、业务 Node、BaseLib 与 Plugin 共用展示解析，按系统样式、协作操作、类型和资源声明、状态、调用样式合成并记录逐字段来源。资源选择覆盖颜色，声明指定形状与图标；执行身份、效果约束和状态标记独立保存。
 
-两端在 Tooling 的语言适配器中把已准备的事实交给共享的 `tooling/architecture` 组装；共享 presentation 序列化 Architecture、保存 v5 快照及历史索引。review、build 与 Python 源码运行默认导出数据并安装浏览工具，不启动 Mermaid。AOT 执行不检查源码或生成报告。
+有文件来源的工作区导出在 workflow 正文中生成 `details_command`，按需查询有效 Rule/Ruleset、NodeType 的默认规则绑定及当前 Config 的可用声明目录。这些查询数据由 `workflow-details` 从同一套资源准备、规则规划和声明遍历接口取得。实际检查结果由 `review` 报告，JS 的逐项记录位于 `validation.rule_checks`。命令及输出见[维护架构产物与查询详情](../maintainers/development.md#维护架构产物与查询详情)。
 
-HTML 唯一源码位于 tools/workflow-viewer，通过配置的 dataRoot 按需加载本地注册脚本，自主绘制可变形状卡片及连线；流程、BaseLib、Plugin 和 workflow 关联分别投影已有事实。网页不解析业务配置，形状和颜色保留公共样式词汇；Mermaid 方言及格式化仅用于文本导出。详见[本地预览维护说明](../maintainers/local-preview.md)。
-
-用户项目图形从实际 Workflow 调用与配置资源选择生成。Plugin、BaseLib 使用各自资源分区展示本次使用的资源；Node 位于业务调用处。公开图形层不接收 Catalog 定义图、源码文件依赖图或规则实现图作为业务架构。
-
-Architecture JSONC 的 implementation_graph 保存当前项目的资源、源码角色、归属、真实导入、库依赖、插件贡献和有效规则。这些资料用于源码审核、来源查询与架构新鲜度校验，不直接投影为业务流程图。Core/Target 内部开发信息与用户项目展示边界独立；统一 SDK 注册不会改变图形读者或展示层级。
-
-`review-rules` 加载选中插件取得声明，展开规则计划；框架不调用 Rule、业务 Node 或生命周期工厂。插件直接导入可能已初始化业务模块，源码服务如实记录 loaded/not_loaded/unknown。尚未加载的延迟实现先执行所选 import 检查，再由 Target 绑定。
+结构变更写入 Config 与资源源码，再重新生成。`export-architecture --check` 核对结构、生成头和规范排版，比较结构时忽略合法 `load_state` 值之间的观察差异。
 
 公开状态范围模型位于 Core/Tooling 共享边界，使 Python 与 JavaScript presenter 使用相同 coverage ID，同时只报告本次命令实际完成的检查。
 
@@ -114,8 +122,10 @@ JavaScript 构建期绑定 Node import，并生成块定义、命名入口、路
 
 ## 展示产物边界
 
-`tooling/application/presentation_targets.py` 负责工作区定位及当次目标事实准备，跨 Target 通过命令边界加载；它不属于快照存储模块。各 Target 适配器提供架构事实，`tooling/presentation/preview/` 只负责格式、索引和快照写入。数据发布与网页安装分开，默认路径不调用 Mermaid。
+`tooling/application/presentation_targets.py` 负责工作区定位及当次目标事实准备，跨 Target 通过命令边界加载。`tooling/presentation/preview/` 负责从有效图提取节点规则详情、序列化快照及维护索引。数据发布与网页安装分开；`review`、`build` 和 Python 源码运行的生成离线 HTML 审查材料。AOT 产物运行沿用构建时的计划。
 
-独立 HTML 唯一维护源在 `tools/workflow-viewer/`，只消费公开 v5 数据及配置；本地根入口是安装产物。JavaScript 的通信客户端与宿主源码集中在 `targets/javascript/resources/coordination/`，发行时仍交付原公开模块路径。
+HTML 源码在 `tools/workflow-viewer/`，项目根入口由安装生成。当前输出 v9，查看器和索引重建可读取 v7、v8 历史。浏览器从本地快照绘制流程、所用资源与 workflow 关联，按编译端给出的边角色和端口展示。详见[本地预览维护说明](../maintainers/local-preview.md)。
+
+JavaScript 的通信客户端与宿主源码集中在 `targets/javascript/resources/coordination/`，发行时仍交付原公开模块路径。
 
 协作合同、原生异步执行和宿主边界见 [Workflow 协作设计](workflow-coordination.md)。

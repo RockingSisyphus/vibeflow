@@ -5,24 +5,8 @@ from vibeflow.core import CompiledGraph
 from vibeflow.core.flow import GraphConfig, STATUS_PLANNED
 from vibeflow.core.descriptors import DescriptorCatalogs
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
-from vibeflow.core.rules.selection import resolve_node_selection
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
-
-
-def _architecture_rule_checks(rule_report):
-    report = rule_report.to_dict()
-    # The architecture describes decisions and findings. Source measurements
-    # are available from quality-check and need not be repeated for every call.
-    for executions in report["subjects"].values():
-        for execution in executions:
-            for result in execution["results"].values():
-                records = result.get("records", {})
-                result["records"] = {
-                    key: record for key, record in records.items()
-                    if record.get("type_id") != "vibeflow.node_metrics.v1"
-                }
-    return report
 
 
 def build_architecture_facts(
@@ -32,10 +16,7 @@ def build_architecture_facts(
     compiled_nodeset_types: Mapping[str, CompiledGraph],
     catalogs: DescriptorCatalogs,
     used_node_ids: frozenset[str],
-    active_base_lib_ids: frozenset[str],
-    plugin_records: tuple[Mapping[str, object], ...],
-    root_id: str,
-    source_path: str,
+    workspace_path=None,
     findings: tuple = (),
     project_root=None,
     resource_use=None,
@@ -49,27 +30,12 @@ def build_architecture_facts(
     if rule_report is not None:
         findings = rule_report.findings
     health_classes = node_health_classes(graph, findings)
-    adapted = {
-        "node_definitions": {
-            descriptor.id: {**descriptor.to_dict(),
-                "flow_kind": descriptor.flow_kind.value,
-                "rule_selection": resolve_node_selection(descriptor).to_dict(),
-                "effective_presentation": resolve_presentation(descriptor).to_dict(),
-            }
-            for descriptor in catalogs.nodes
-        },
-        "node_types": catalogs.node_types.to_dict(),
-        "resources": {
-            "data_schemas": catalogs.schemas.to_dict(),
-            "base_lib": {
-                key: value
-                for key, value in catalogs.base_libs.to_dict().items()
-                if key in active_base_lib_ids
-            },
-
-            "plugins": list(plugin_records),
-        },
-    }
+    definitions = {}
+    for descriptor in catalogs.nodes:
+        definition = descriptor.to_dict()
+        definition.pop("rulesets", None)
+        definitions[descriptor.id] = {**definition, "flow_kind": descriptor.flow_kind.id,
+            "effective_presentation": resolve_presentation(descriptor).to_dict()}
 
     from vibeflow.tooling.architecture.workflow import ArchitectureInputs, build_workflow_architecture
     def compile_graph(body):
@@ -77,15 +43,12 @@ def build_architecture_facts(
         return body, compiled_nodeset_types[key]
     payload = build_workflow_architecture(ArchitectureInputs(graph=graph, compiled=compiled,
         target="javascript", descriptor=catalogs.nodes.get, compile_graph=compile_graph,
-        node_definitions=adapted["node_definitions"], node_types=adapted["node_types"],
-        resources=adapted["resources"], health_classes=health_classes,
+        node_definitions=definitions, node_types=catalogs.node_types.to_dict(),
+        workspace_path=workspace_path, health_classes=health_classes,
         global_config=global_config or {},
-        operations=operations or {},
-        extras={"resource_use": resource_use.to_dict() if resource_use else None}))
-    from vibeflow.core.rules.planning import selection_report
-    payload["rule_selections"] = selection_report(graph, catalogs)
+        operations=operations or {}))
     if rule_report is not None:
-        payload["rule_checks"] = _architecture_rule_checks(rule_report)
+        payload["rule_checks"] = {"findings": [finding.common_dict() for finding in findings]}
     if project_root is not None:
         from vibeflow.tooling.architecture.resources import resource_architecture
         from vibeflow.tooling.presentation.portable_paths import portable_paths
@@ -107,9 +70,7 @@ def build_prepared_architecture(prepared):
     inputs = prepared.presentation_inputs
     return build_architecture_facts(prepared.graph, compiled=prepared.compiled,
         compiled_nodeset_types=inputs["compiled_definitions"], catalogs=prepared.catalogs,
-        used_node_ids=frozenset(prepared.used_node_ids), active_base_lib_ids=frozenset(prepared.used_base_libs),
-        plugin_records=prepared.declared_plugins,
-        root_id=prepared.root.id, source_path=prepared.config_path.relative_to(prepared.root.path).as_posix(),
+        used_node_ids=frozenset(prepared.used_node_ids), workspace_path=prepared.workspace.path,
         project_root=prepared.root.path, resource_use=prepared.resource_use,
         roots={root.id:root.path for root in prepared.workspace.roots}, rule_report=prepared.rule_report,
         global_config=inputs["global_config"], operations=inputs["operations"])

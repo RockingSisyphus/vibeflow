@@ -1,5 +1,5 @@
 """Project and source checks shared by JavaScript audit and AOT build."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Mapping
 
@@ -98,6 +98,9 @@ def check_workflow_rules(project, graph, report, *, compiled_by_path, quality_po
         compiled_nodeset_types=compiled_nodeset_types, node_report=report, project_root=project.root.path,
         package_root=project.package_root, phase=phase, target=target, node_command=project.node_command,
         evaluate_sources=evaluate_sources, quality_policy=quality_policy)
+    root = compiled_by_path.get(())
+    if root is not None:
+        checked = replace(checked, findings=(*checked.findings, *root.execution_domains.findings))
     raise_on_errors(checked.findings)
     return checked
 

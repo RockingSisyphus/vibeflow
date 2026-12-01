@@ -1,6 +1,6 @@
 # Plugin 与宿主 API
 
-Plugin 是一个原子资源包，贡献 NodeType、Rule、Ruleset、DataSchema、私有 BaseLib 及可选 compiler/runtime 扩展。默认项目治理要求业务 Node 在所属 `nodes/` 中独立声明，Plugin 贡献 NodeType。自定义治理的例外见[项目治理](project-governance.md#plugin-的默认整包规则)。内置和插件 NodeType 共用同一个目录。NodeType 声明 Core 角色、默认局部规则和默认外观。业务 Node 声明契约、实现及涉及的 Workflow 操作。
+Plugin 是一个原子资源包，可以贡献 FlowKind、NodeType、Rule、Ruleset、DataSchema、私有 BaseLib 及可选 compiler/runtime 扩展。默认项目治理要求业务 Node 在所属 `nodes/` 中独立声明，Plugin 贡献 FlowKind 和 NodeType。自定义治理的例外见[项目治理](project-governance.md#plugin-的默认整包规则)。内置和插件资源共用目录。NodeType 引用一个 FlowKind ID，并声明默认局部规则和外观。业务 Node 声明契约、实现及涉及的 Workflow 操作。
 
 ## 声明与选择
 
@@ -46,6 +46,47 @@ JavaScript/TypeScript 使用相同的分层：包内通过 `defineNodeType`、`d
 
 Plugin 的安装只使规则可被选择。Ruleset 的 `workflow_default` 可加入图级默认；Plugin 自身 `rulesets` 检查生命周期实现，`declaration_rulesets` 检查包声明，不能把它们当成所有 Node 的局部规则。项目/root 治理中加载的包不自动加入 workflow。
 
+## 注册 FlowKind
+
+在 Plugin 中注册 FlowKind，再从 NodeType 的 `flow_kind` 引用它。选中的插件可以互相引用，ID 必须唯一。同一 ID 在每个 Target 各自解析为本 Target 注册的实现。已有的 `FlowKind.PROCESS` 等名字仍可用。
+
+```python
+from vibeflow.targets.python.sdk import FlowCompiler, FlowTopology, Plugin, flow_kind, node_type
+
+
+def boundaries(context):
+    calls = {node.id for node in context.nodes}
+    incoming = {edge.target for edge in context.schedule_edges}
+    outgoing = {edge.source for edge in context.schedule_edges}
+    return FlowTopology(entries=frozenset(calls - incoming), exits=frozenset(calls - outgoing))
+
+
+boundary = flow_kind(id="layout.boundary", compiler=FlowCompiler(analyze_graph=boundaries))
+boundary_type = node_type(id="layout.boundary_type", flow_kind="layout.boundary")
+plugin = Plugin(id="layout", resources=[boundary, boundary_type])
+```
+
+`FlowCompiler` 支持以下可选回调。
+
+| 回调 | 输入和结果 |
+| --- | --- |
+| `validate_node(declaration)` | 检查已绑定 NodeType 的业务 Node 声明或 planned 调用。声明不合要求时抛出 `ValueError`，planned 调用可用 `FlowNodeValidationError` 指定诊断码和字段 |
+| `analyze_graph(context)` | 每个有效图中对该类型调用一次。收到本类型的调用、图的所有边及调度边，返回 `FlowTopology` 标记自己的入口和出口。插件可直接检查调度边的 `when` |
+| `plan_execution(context)` | 收到实际调用路径、生效的锁和入口模式。带 `link` 的调用还可读取 `linked_topology`，其中包含子图实际可执行的入口和出口。返回 `FlowExecution`，可声明 Target 能力要求、检查结果和节点执行作用域的 `SourceLocator` |
+| `bind_composite(call, child, descriptor)` | 收到使用 `link` 的调用、已绑定子图和外层节点声明，返回 `CompositeBinding`。使用时须同时声明 `composite_runtime` |
+
+自定义图分析回调用 Python 插件定义。Python 和 JavaScript 项目可选择同一个外部插件，JS/TS NodeType 也可引用它的 FlowKind ID。只需要登记 ID 时，两端可分别用 `flow_kind(id=...)` 和 `defineFlowKind({id: ...})`。可用 `inspect-resources --kind flow_kind` 查看当前 Workflow 选择的声明及来源。
+
+Python 节点执行作用域的导出函数接收 `FlowRuntimeContext` 并返回同步 context manager，包住同步或异步的普通节点调用。在生效的执行锁内进入和退出作用域，可用 `context.emit(..., boundary=True)` 把事件写入边界级追踪，也可按键登记一次性的失败观察。项目文件可用绝对 `SourceLocator("file", ..., "scope")` 定位，构建会把该文件随 Python bundle 一起迁移。使用模块名时，先在源码根目录按模块名查找，再从当前 Python 环境解析模块。安装在工作区内虚拟环境里的模块仍按环境依赖加载，并随 bundle 打包。JavaScript 接受编译结果，要求 Python 节点执行作用域的 FlowKind 会在 JavaScript 的能力检查阶段被拒绝。JavaScript 内置的 Global State 插件使用自己的运行实现，并通过 `execution_lock` 协调同一运行环境中的共享状态。
+
+执行规划接收实际调用路径和生效的 `lock_key`，包括从上层调用继承的锁。两种 Target 从编译结果接收执行规划诊断，`rulesets: []` 只关闭所选规则。Python 的 `validate` 定位所用运行作用域的源码，定位失败报告 `FLOW.RUNTIME.BINDING`。项目内的模块名和文件引用会解析为可随 bundle 搬移的文件。模块导入和导出函数绑定在执行准备时发生。
+
+复合 FlowKind 通过 `composite_runtime=SourceLocator("file", 路径, 导出名)` 绑定 Target 的运行模块。同步和异步入口共用同一个生成器导出。Python 可从 SDK 导入 `CompositeContext`，用 `yield from context.run_child(values)` 请求运行已绑定的子图。JS 可参考 `@vibeflow/plugin` 的 `CompositeRuntime` 类型，用 `yield* runChild(values)` 发出同样的请求。构建会将所选执行模块纳入交付产物。
+
+策略接收业务 Node 返回的选项和 `link_inputs` 处理后的初始值。每次子图执行返回其公开输出。策略最终返回交给 `link_outputs` 的值，映射结果经外层节点的输出契约校验后分发。由 Target 调用两个映射，业务 Node 的 `definition_id` 与 Config 中写明的 `link` 继续用于绑定。
+
+Python 的失败观察由根运行在插件清理与执行锁释放后统一调用。清理阶段首次失败也会触发观察。回调收到登记处的节点上下文，追踪使用登记时的完整调用路径。Python bundle 内已打包的外部作用域模块按包内位置加载。
+
 ## 原生加载与生命周期
 
 准备层加载 SDK 声明、校验归属与配置，再执行所选检查和实现绑定。声明模块会按语言机制初始化，应在此阶段仅定义资源；运行实例交给生命周期工厂创建。延迟实现经所选 import 检查后绑定。
@@ -56,7 +97,7 @@ Plugin 可提供 compiler/runtime 工厂，每个适用操作创建独立实例�
 
 JS 生命周期插件在 Node.js 和浏览器上的实现使用同一个 `completion` 声明。运行插件的工厂直接返回实例。需要在钩子中等待时，插件声明 `completion: "suspend"`，调用它的 workflow 使用异步入口。校验和构建都会检查该契约。
 
-JavaScript 编译期和运行期的钩子作为插件实例的方法调用，可以用 `this` 保存本次实例的状态。编译钩子收到的 `compiled.flow_kinds` 是以调用 ID 为键、以行为名称为值的 JSON 对象。运行期的停止信号在完成钩子和 `dispose` 期间保持有效，停止结果在清理实际结束后返回。
+JavaScript 编译期和运行期的钩子作为插件实例的方法调用，可以用 `this` 保存本次实例的状态。编译钩子收到的 `compiled.flow_kinds` 以调用 ID 为键、以 FlowKind ID 为值，`compiled.flow_topology` 提供入口和出口，`compiled.flow_requirements` 提供调用路径上的 Target 能力要求。条件分流可读取 `compiled.edges` 中的 `schedule` 和 `when`。Python 编译对象的对应信息位于 `flow_kinds`、`flow_topology`、`edges` 和 `execution_domains`。运行期的停止信号在完成钩子和 `dispose` 期间保持有效，停止结果在清理实际结束后返回。
 
 声明 `immediate` 的钩子返回 Promise 会报告插件契约错误。异步运行在报告结果前等这次钩子实际退出，并保留它的拒绝原因。
 

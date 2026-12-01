@@ -43,7 +43,7 @@
   },
   {
     "kind": "run",
-    "config": "fail_decision_cycle_forbidden.jsonc",
+    "config": "fail_conditional_cycle_forbidden.jsonc",
     "expect": "GRAPH.CYCLE.FORBIDDEN",
     "expected_exit": 1
   },
@@ -116,9 +116,8 @@
   },
   {
     "kind": "run",
-    "config": "fail_mainline_decision_branch_dead_end.jsonc",
-    "expect": "GRAPH.MAINLINE.DECISION_BRANCH_DEAD_END",
-    "severity": "warning",
+    "config": "fail_conditional_branch_dead_end.jsonc",
+    "expect": "GRAPH.FLOW.CANNOT_REACH_END",
     "expected_exit": 1
   },
   {

@@ -241,7 +241,7 @@ def resource_usage(workspace, workflows, governance=(), *, inventories=()):
             own_rules = [rule for rule in prepared.catalogs.rules
                 if prepared.catalogs.origins[("rules",rule.id)].owner.plugin_id == record["id"]]
             business = any(prepared.catalogs.origins[(group,item.id)].owner.plugin_id == record["id"]
-                for group in ("node_types", "plugins") for item in getattr(prepared.catalogs, group))
+                for group in ("flow_kinds", "node_types", "plugins") for item in getattr(prepared.catalogs, group))
             if level in {"root", "project"} and not business:
                 from vibeflow.core.rules import compile_ruleset, RuleGraphError
                 levels = {rule.level for rule in own_rules}

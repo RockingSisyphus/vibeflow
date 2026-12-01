@@ -2,36 +2,18 @@ from __future__ import annotations
 from vibeflow.tooling.project.diagnostics import workspace_or_report
 
 from pathlib import Path
+import json
 
 
-def handle_export_graph(args, *, export_kind: str) -> int:
+def handle_export_architecture(args) -> int:
     from vibeflow.core.findings import HealthReport
-    from vibeflow.tooling.application.python.presentation.mermaid import export_mermaid
-    loaded = _workspace_graph_or_report(args, validate_health=export_kind == "architecture")
+    loaded = _workspace_graph_or_report(args)
     if isinstance(loaded, HealthReport):
         print(loaded.to_json())
         return 1
     graph, compiled, registry, resources, prepared = loaded
 
-    if export_kind == "architecture":
-        return _export_architecture(args, graph=graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared)
-    text = export_mermaid(
-        graph,
-        compiled=compiled,
-        registry=registry,
-        expand_nodesets=bool(args.expand_nodesets),
-        show_contract=not bool(args.hide_contract),
-        show_semantics=not bool(args.hide_semantics),
-        resources=resources,
-        mermaid_layout=str(args.mermaid_layout),
-        prepared=prepared,
-    )
-    if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
-    else:
-        print(text, end="")
-    return 0
-
+    return _export_architecture(args, graph=graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared)
 
 def _export_architecture(args, *, graph, compiled, registry, resources, prepared=None) -> int:
     from vibeflow.tooling.architecture.documents import architecture_finding_status, check_architecture_document
@@ -42,7 +24,8 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
     from vibeflow.tooling.application.python.presentation.architecture_document import build_architecture_document, render_architecture_payload
 
     try:
-        payload = build_architecture_document(graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared)
+        payload = (prepared.preview_data() if args.preview_data else
+                   build_architecture_document(graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared))
     except GraphCompileError as exc:
         report = fail_report(
             exc.rule_id,
@@ -54,7 +37,7 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
         )
         print(report.to_json())
         return 1
-    text = render_architecture_payload(payload)
+    text = json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n" if args.preview_data else render_architecture_payload(payload)
     output_value = str(getattr(args, "output", "") or "").strip()
     if bool(getattr(args, "check", False)):
         if not output_value:
@@ -91,7 +74,7 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
     return 0
 
 
-def _workspace_graph_or_report(args, *, validate_health: bool = False):
+def _workspace_graph_or_report(args):
     from vibeflow.core.findings import HealthReport
     from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
 
@@ -105,7 +88,7 @@ def _workspace_graph_or_report(args, *, validate_health: bool = False):
     graph, compiled, registry, resources, error, _, prepared = load_workspace_graph_for_export(
         Path(args.config),
         workspace=workspace,
-        validate_health=validate_health,
+        validate_health=True,
         _include_presentation=True,
     )
     if error is not None:

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import sys
 import zipfile
@@ -99,6 +100,13 @@ def test_extracted_profile_install_rename_run_and_deploy(distribution_archives,t
             cwd=tmp_path,env={"PYTHONPATH":None})
         command(sys.executable,"-B",work / "run.py","validate","--config",app / "configs/main.jsonc","--json",
             cwd=tmp_path,env={"PYTHONPATH":None})
+        document=(app / "ARCHITECTURE.jsonc").read_text(encoding="utf-8")
+        architecture=json.loads("\n".join(line for line in document.splitlines() if not line.startswith("//")))
+        query=shlex.split(architecture["details_command"])
+        details=json.loads(command(sys.executable,"-B",*query[1:],cwd=work,env={"PYTHONPATH":None}).stdout)
+        assert details["node_type_rulesets"]["vibeflow.type.process"] == ["vibeflow.process"]
+        assert any(row["definition_id"]=="minimal.process_payload" for row in details["rules"]["nodes"])
+        assert any(row["kind"]=="node" and row["id"]=="minimal.process_payload" for row in details["resources"])
     target=tmp_path / "deployed"
     initial=tmp_path / "initial.json";shutil.copy2(python_root / "probe_input.json",initial)
     command(sys.executable,"-B",work / "run.py","build","--config",python_root / "configs/main.jsonc","--out-dir",target,

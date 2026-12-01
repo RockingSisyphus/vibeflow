@@ -9,7 +9,6 @@ from vibeflow.targets.javascript.frontend.bindings import JavascriptBindingPlan,
 from vibeflow.targets.javascript.frontend.emission_protocol import (
     BoundImplementationView,
     BoundInputView,
-    BoundLoopView,
     BoundOutputView,
     BoundProviderView,
     BoundRequirementView,
@@ -148,11 +147,6 @@ class BoundNodeView:
         self._binding = binding
         self.subplan = subplan
 
-        self.loop = BoundLoopView.from_plan(
-            context.blocks[source.child_block].loop
-            if source.is_loop and source.child_block
-            else None
-        )
         self.requires = tuple(
             BoundRequirementView(item) for item in source.requires
         )
@@ -168,7 +162,7 @@ class BoundNodeView:
         )
         self.implementation = (
             None
-            if source.is_nodeset or source.is_loop
+            if source.is_nodeset and not source.link_kind
             else BoundImplementationView(binding)
         )
 
@@ -188,20 +182,32 @@ class BoundNodeView:
     def max_concurrency(self) -> int:
         return self._source.max_concurrency
     @property
-    def is_terminal(self) -> bool:
-        return self._source.is_terminal
-    @property
     def is_nodeset(self) -> bool:
         return self._source.is_nodeset
     @property
-    def is_loop(self) -> bool:
-        return self._source.is_loop
+    def link_kind(self):
+        return self._source.link_kind
+    @property
+    def composite_runtime(self):
+        return self._source.composite_runtime
+
+    @property
+    def composite_options(self):
+        return self._source.composite_options.to_value()
     @property
     def completion(self) -> str:
         return self._source.completion
     @property
     def executor(self) -> str:
         return self._binding.executor
+
+    @property
+    def execution_lock(self):
+        return self._source.execution_lock
+
+    @property
+    def flow_runtime(self):
+        return self._source.flow_runtime
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = dict(
@@ -212,14 +218,17 @@ class BoundNodeView:
             params=dict(self.params),
             join_policy=self.join_policy,
             max_concurrency=self.max_concurrency,
-            flow_kind=self._source.flow_kind.value if self._source.flow_kind is not None else None,
+            flow_kind=self._source.flow_kind,
             is_nodeset=self.is_nodeset,
-            is_loop=self.is_loop,
-            loop=self.loop.to_dict(),
+
             completion=self.completion,
             executor=self.executor,
             workflow_operations=self.workflow_operations,
         )
+        if self.execution_lock is not None:
+            payload["execution_lock"] = self.execution_lock.to_dict()
+        if self.flow_runtime is not None:
+            payload["flow_runtime"] = self.flow_runtime.to_dict()
         if self.implementation is not None:
             payload["implementation"] = self.implementation.to_dict()
         if self.subplan is not None:
@@ -242,12 +251,15 @@ class BoundWorkflowView:
             raise AotPlanError(
                 f"recursive block reference cannot target JS: {block.id}"
             )
+        self.single_call = block.single_call
+        self.link_inputs = block.link_inputs
         self.abi_version = context.plan.abi_version
         self.workflow_id = workflow_id
         self.entry_mode = context.plan.entry_mode
         self.named_entry_contracts = context.plan.named_entries if block.id == context.plan.entry_block else ()
         self.default_entry = context.plan.default_entry
         self.max_steps = block.max_steps
+        self.execution_lock = block.execution_lock
         self.schemas = context.schemas
         self.inputs = tuple(BoundInputView(item, self.schemas.get(item.type)) for item in block.inputs)
         self.outputs = tuple(BoundOutputView(item, self.schemas.get(item.type)) for item in block.outputs)
@@ -256,6 +268,7 @@ class BoundWorkflowView:
         self.kind = block.kind
         self.order = tuple(block.order)
         self.entries = tuple(block.entries)
+        self.exits = frozenset(block.exits)
         child_active = (*active, block.id)
         nodes: list[BoundNodeView] = []
         for node in block.nodes:
@@ -313,7 +326,9 @@ class BoundWorkflowView:
             "routes": [item.to_dict() for item in self.routes],
             "order": list(self.order),
             "entries": list(self.entries),
+            "exits": sorted(self.exits),
             "max_steps": self.max_steps,
+            **({"execution_lock": self.execution_lock.to_dict()} if self.execution_lock is not None else {}),
             "schemas": {
                 key: dict(value)
                 for key, value in sorted(self.schemas.items())
@@ -345,6 +360,7 @@ def bound_entry_view(workflow, entry):
     result.nodes = tuple(node for node in workflow.nodes if node.id in active)
     result.routes = tuple(BoundRouteView(route) for route in result._block.routes)
     result.order, result.entries = result._block.order, result._block.entries
+    result.exits = frozenset(result._block.exits)
     result.inputs = tuple(BoundInputView(item, workflow.schemas.get(item.type)) for item in result._block.inputs)
     result.outputs = tuple(BoundOutputView(item, workflow.schemas.get(item.type)) for item in result._block.outputs)
     return result

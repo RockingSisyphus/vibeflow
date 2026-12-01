@@ -23,43 +23,34 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.until_done",
         "display_name": "Bounded failing loop",
         "description": "Requires three increments but permits only two.",
-        "requires": [
-          {
-            "type": "sandbox.loop.value",
-            "cardinality": "exactly_one",
-            "display_name": "Loop value"
+        "link": {
+          "kind": "nodeset",
+          "ref": "sandbox.loop_until_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 2,
+            "stop_when": {
+              "from": "done",
+              "equals": true
+            },
+            "carry": [
+              {
+                "from": "sandbox.loop.value",
+                "as": "sandbox.loop.value",
+                "update": "next"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "sandbox.loop.value",
+                "as": "result"
+              }
+            ]
           }
-        ],
-        "provides": [
-          {
-            "key": "result",
-            "type": "sandbox.loop.result",
-            "display_name": "Loop result"
-          }
-        ],
-        "loop": {
-          "body": "sandbox.loop_until_body",
-          "max_iterations": 2,
-          "stop_when": {
-            "from": "done",
-            "equals": true
-          },
-          "carry": [
-            {
-              "from": "sandbox.loop.value",
-              "as": "sandbox.loop.value",
-              "update": "next"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "sandbox.loop.value",
-              "as": "result"
-            }
-          ]
         }
       },
       {

@@ -32,18 +32,19 @@ window.VFInspector=(()=>{
   function raw(parent,value){const d=element("details");d.append(element("summary","全部事实（含关联定义）"),element("pre",JSON.stringify(value,null,2)));parent.append(d);}
   function nodeDetails(parent,facts,architecture){
     const info=VFModel.nodeInfo(facts,architecture),nodeDefinition=info.nodeDefinition,definition=info.definition,t=info.definitionInfo;
-    table(parent,[["业务 Node",facts.definition_id||facts.kind],["NodeType",nodeDefinition?.node_type],["类型说明",info.nodeType?.description],["状态",info.status],
+    table(parent,[[(facts.link_target?"NodesetType":"业务 Node"),facts.definition_id||facts.kind],["节点类型",facts.node_type||nodeDefinition?.node_type],["类型说明",info.nodeType?.description],["状态",info.status],
       ["调用声明状态",facts.status!==info.status?facts.status:undefined],
-      ["目标定义状态",definition?.status??facts.invokes?.target_status],
-      ["内部结构",facts.invokes?(info.expandable?"可原地展开":"暂无内部定义"):undefined],["节点类型",facts.node_type||info.nodeType?.id],["Core 角色",facts.flow_kind||t.flow_kind],
+      ["目标定义状态",definition?.status],
+      ["内部结构",facts.invokes?(info.expandable?"可原地展开":facts.preview_expansion_reason):undefined],["FlowKind",facts.flow_kind||t.flow_kind],
       ["调用职责",facts.role?.description],["业务定义说明",t.description||facts.info?.description||facts.description],
       ["Nodeset 说明",definition?.description],["版本",t.version||facts.version],["作者",t.author||facts.author],
       ["标签",facts.tags?.length?facts.tags:t.tags?.length?t.tags:undefined],
       ["调用来源",source(facts.source)],["实现来源",source(nodeDefinition?.source)],["声明来源",source(nodeDefinition?.declaration)],
       ["实现入口",nodeDefinition?.implementations?.map(i=>[i.language,(i.targets||[]).join(" / "),source(i.source)].filter(Boolean).join(" · ")).join("\n")],
       ["定义来源",source(definition?.source)],["资源来源",facts.sources?.length?facts.sources.map(source).join("\n"):facts.path],
-      ["目标定义",facts.invokes?.target],["汇合策略",facts.join_policy],["副作用范围",facts.effect_scope||nodeDefinition?.info?.effect_scope],
+      ["链接目标",facts.link?.ref],["汇合策略",facts.join_policy],["副作用范围",facts.effect_scope||nodeDefinition?.info?.effect_scope],
       ["执行锁",facts.effective_execution_lock||facts.execution_lock],
+      ["执行检查",facts.execution_checked===false?"本次运行未检查":undefined],
       ["BaseLib 依赖",nodeDefinition?.base_libs?.length?nodeDefinition.base_libs:info.resource?.base_libs?.length?info.resource.base_libs:undefined],
       ["workflow 操作",nodeDefinition?.workflow_operations]]);
     if(facts.definition_id||facts.contract||facts.requires||facts.provides){
@@ -57,7 +58,6 @@ window.VFInspector=(()=>{
       for(const [title,value] of [["默认参数",defaults],["参数约束",schema],["调用参数",call],["内部节点覆盖",overrides]])
         if(nonempty(value)){part.append(element("h5",title));table(part,Object.entries(value));}
     }
-    if(facts.loop){const part=section(parent,"Loop 规则");table(part,Object.entries(facts.loop));}
     if(facts.preview_operations?.length){
       const part=section(parent,"接口操作与等待行为");
       for(const action of facts.preview_operations){const row=element("article");row.className="contract-detail";
@@ -77,7 +77,14 @@ window.VFInspector=(()=>{
     if(info.plannedBehavior){const part=section(parent,"计划节点行为");table(part,Object.entries(info.plannedBehavior));}
     const p=facts.preview_presentation||(facts.presentation?.values?facts.presentation:facts.effective_presentation);
     if(p){const part=section(parent,"展示样式");table(part,[["最终样式",p.values],["样式来源",p.sources]]);}
-    raw(parent,{call:facts,...(nodeDefinition?{node_definition:nodeDefinition}:{}),...(info.nodeType?{node_type:info.nodeType}:{}),...(definition?{nodeset:definition}:{}),...(info.resource?{resource:info.resource}:{})});
+    if(architecture.details_command){
+      const part=section(parent,"查询生效规则与可用资源");
+      part.append(element("p","在项目根目录运行"),element("pre",architecture.details_command));
+    }
+    const planRefs=facts.rule_plan_refs??info.resource?.rule_plan_refs??[];
+    const rulePlans=planRefs.map(index=>architecture.implementation_graph.rule_plans[index]);
+    raw(parent,{call:facts,...(nodeDefinition?{node_definition:nodeDefinition}:{}),...(info.nodeType?{node_type:info.nodeType}:{}),
+      ...(definition?{nodeset:definition}:{}),...(info.resource?{resource:info.resource}:{}),...(rulePlans.length?{rule_plans:rulePlans}:{})});
   }
   function edgeDetails(parent,info){
     const facts=info.facts;
@@ -86,6 +93,15 @@ window.VFInspector=(()=>{
       ["触发下游",info.hasRoles?(info.scheduled?"是":"否"):undefined],["传递数据",info.hasRoles?(info.transfer?"允许":"否"):undefined],
       ["关系",facts.relation]]);
     if(info.kind==="parallel")parent.append(element("p","此处标识可调度的分发 / 等待全部分支的汇合结构。实际执行仍受条件、并发限制和执行锁约束。"));
+    if(info.dispatchPeers?.length){
+      const branches=section(parent,"同源调度边关系");
+      const labels={exclusive:"互斥",parallel:"可同时触发",possible:"可能同时触发"};
+      for(const {edge,kind} of info.dispatchPeers){
+        const branch=element("article");branch.className="contract-detail";
+        table(branch,[["分支终点",edge.to],["触发条件",edge.when||"无条件"],["与本边的关系",labels[kind]]]);
+        branches.append(branch);
+      }
+    }
     const part=section(parent,"数据传递契约");
     if(!info.transfers.length)part.append(element("p",info.transfer?"未声明匹配的数据契约；不推断业务载荷。":"此边未声明数据传递。"));
     for(const {provider,requirement} of info.transfers){
@@ -99,6 +115,23 @@ window.VFInspector=(()=>{
     }
     raw(parent,{edge:facts,...(info.sourceInfo?{source:info.sourceInfo}:{}),...(info.targetInfo?{target:info.targetInfo}:{})});
   }
-  function render(facts,architecture={},edge=null){const fragment=document.createDocumentFragment();if(edge)edgeDetails(fragment,edge);else nodeDetails(fragment,facts,architecture);return fragment;}
+  function dispatchDetails(parent,info){
+    table(parent,[["起点",info.sourcePath],["触发条件",info.facts.when]]);
+    const part=section(parent,"同时触发的分支");
+    for(const branch of info.branches){
+      const row=element("article");row.className="contract-detail";
+      row.append(element("strong",branch.target?.role?.display_name||branch.targetPath));
+      table(row,[["终点",branch.targetPath],["传递数据",branch.transfer?"允许":"否"]]);
+      part.append(row);
+    }
+    raw(parent,{edges:info.branches.map(branch=>branch.facts)});
+  }
+  function render(facts,architecture={},edge=null){
+    const fragment=document.createDocumentFragment();
+    if(edge?.branches)dispatchDetails(fragment,edge);
+    else if(edge)edgeDetails(fragment,edge);
+    else nodeDetails(fragment,facts,architecture);
+    return fragment;
+  }
   return {render};
 })();

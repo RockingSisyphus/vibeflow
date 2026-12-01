@@ -48,7 +48,8 @@ def publish_project(root, workspace):
     atomic_write(Path(root) / "vibeflow-preview/project.js", script_call("project", payload))
 
 
-def publish_preview(*, root, workflow, category, status, architecture, links=(), check_status=None, target_graphs=None, workspace=None):
+def publish_preview(*, root, workflow, category, status, architecture, node_rules=None, links=(), check_status=None,
+                    target_graphs=None, workspace=None):
     root = Path(root).resolve()
     if workspace is not None:
         publish_project(root, workspace)
@@ -69,6 +70,8 @@ def publish_preview(*, root, workflow, category, status, architecture, links=(),
                 declared_links.extend(_operation_links(target["architecture"], target["workflow"]))
         payload = dict(version=PREVIEW_VERSION, id=record.metadata["id"], workflow=workflow,
                        architecture=architecture, links=declared_links, views=views, artifacts={})
+        if node_rules:
+            payload["node_rules"] = node_rules
         if target_graphs:
             payload["workflow_graphs"] = target_graphs
         atomic_write(record.directory / "snapshot.js", script_call("snapshot", payload))

@@ -33,37 +33,24 @@ def _node_result(outcome):
 
 class RuntimeNodeMixin:
     def _execute_frame(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
+        from .completion import drive_immediate
+
         self._signal.throw_if_aborted()
         with self._frame_execution_scope(frame):
-            if not frame.is_planned_stub and (frame.is_loop or frame.is_nodeset):
+            if not frame.is_planned_stub and frame.is_nodeset:
                 return self._run_composite(frame, inputs)
             steps = self._leaf_lifecycle(frame, inputs, self._call_runtime_plugins, self._execute_pure_outputs)
-            value = None
-            try:
-                while True:
-                    value = steps.send(value)
-            except StopIteration as done:
-                outcome = done.value
-            return _node_result(outcome)
+            return _node_result(drive_immediate(steps))
 
     async def _execute_frame_async(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
+        from .completion import drive_suspended
+
         self._signal.throw_if_aborted()
         async with self._frame_execution_scope_async(frame):
-            if not frame.is_planned_stub and (frame.is_loop or frame.is_nodeset):
+            if not frame.is_planned_stub and frame.is_nodeset:
                 return await self._run_composite_async(frame, inputs)
             steps = self._leaf_lifecycle(frame, inputs, self._call_runtime_plugins_async, self._execute_pure_outputs_async)
-            try:
-                operation = next(steps)
-                while True:
-                    try:
-                        value = await operation
-                    except BaseException as error:
-                        operation = steps.throw(error)
-                    else:
-                        operation = steps.send(value)
-            except StopIteration as done:
-                outcome = done.value
-            return _node_result(outcome)
+            return _node_result(await drive_suspended(steps))
 
     def _leaf_lifecycle(self, frame, inputs, hook, execute):
         """Run one observation sequence; yield at operations that can suspend."""
@@ -116,7 +103,7 @@ class RuntimeNodeMixin:
             return failure
         raise exit_signal from error
 
-    def _execute_pure_outputs(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
+    def _execute_pure_outputs(self, frame: NodeFrame, inputs: Mapping[str, object], *, validate=True) -> Mapping[str, object]:
         node = frame.node
         if node is None:
             raise PipelineRuntimeError(f"node '{frame.id}' has no bound callable")
@@ -142,9 +129,9 @@ class RuntimeNodeMixin:
                     primary.add_note(str(cleanup))
                     attach_error(primary, cleanup)
         self._signal.throw_if_aborted()
-        return self._validate_outputs(frame, outputs)
+        return self._validate_outputs(frame, outputs) if validate else outputs
 
-    async def _execute_pure_outputs_async(self, frame, inputs):
+    async def _execute_pure_outputs_async(self, frame, inputs, *, validate=True):
         from .lifecycle import NodeRunContext
         from .completion import immediate
         from .async_support import owned_thread, finish_cleanup
@@ -161,7 +148,7 @@ class RuntimeNodeMixin:
                 outputs = immediate(await owned_thread(invoke, context.signal if context else self._signal,
                                                       name=f"vibeflow-node:{frame.id}", on_error=self._signal.fail))
             self._signal.throw_if_aborted()
-            return self._validate_outputs(frame, outputs)
+            return self._validate_outputs(frame, outputs) if validate else outputs
         except BaseException as error:
             primary = error
             import asyncio

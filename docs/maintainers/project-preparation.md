@@ -37,6 +37,6 @@ JavaScript Target 的 `resources/identity.py` 复用现有资源清单与本次�
 
 ## 架构文档与启动声明
 
-`tooling/architecture` 消费本次清单、资源使用、规则与 Target 准备结果，统一组装两端的公共 Workflow 和 Nodeset 文档及项目索引。项目索引 v3 记录项目一级目录和 root 容器，按 root 列出 Workflow 文件名、路径、用途、入口、协作引用、参数诊断及 `architecture.documents` 映射。离线预览的项目总览读取这份索引。
+`tooling/architecture` 消费本次清单、资源使用、规则发现与 Target 准备结果，统一组装两端的 Workflow 和 Nodeset 架构文档及项目索引。项目索引 v3 记录项目一级目录和 root 容器，按 root 列出 Workflow 文件名、路径、用途、入口、协作引用、参数诊断及 `architecture.documents` 映射。离线预览的项目总览读取这份索引。准备时的完整规则计划和可用声明目录由[按需查询命令](development.md#维护架构产物与查询详情)取得。
 
 参数绑定阶段解析 Call 的目标、入口和 launch，以及 Kill 的目标和消息的预期交互。源码服务读取绑定结果，AOT 从计划里的操作事实生成描述和 `workflow-launches.json`。部署直接读取启动清单。

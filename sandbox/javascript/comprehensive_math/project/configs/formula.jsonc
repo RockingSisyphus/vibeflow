@@ -115,77 +115,53 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.formula",
         "display_name": "loop",
         "description": "loop",
-        "requires": [
-          {
-            "type": "math.value",
-            "cardinality": "exactly_one",
-            "display_name": "math.value"
-          },
-          {
-            "type": "math.counter",
-            "cardinality": "exactly_one",
-            "display_name": "math.counter"
+        "link": {
+          "kind": "nodeset",
+          "ref": "math.loop_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "stop_when": {
+              "from": "done",
+              "equals": true
+            },
+            "carry": [
+              {
+                "from": "math.value",
+                "as": "math.value",
+                "update": "next"
+              },
+              {
+                "from": "math.counter",
+                "as": "math.counter",
+                "update": "counter"
+              }
+            ],
+            "collect": [
+              {
+                "from": "next",
+                "as": "history"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "math.value",
+                "as": "loop_result"
+              },
+              {
+                "from": "history",
+                "as": "history"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "iterations"
+              }
+            ]
           }
-        ],
-        "provides": [
-          {
-            "key": "loop_result",
-            "type": "math.loop_result",
-            "display_name": "loop_result"
-          },
-          {
-            "key": "history",
-            "type": "math.history",
-            "display_name": "history"
-          },
-          {
-            "key": "iterations",
-            "type": "math.iterations",
-            "display_name": "iterations"
-          }
-        ],
-        "loop": {
-          "body": "math.loop_body",
-          "max_iterations": 5,
-          "stop_when": {
-            "from": "done",
-            "equals": true
-          },
-          "carry": [
-            {
-              "from": "math.value",
-              "as": "math.value",
-              "update": "next"
-            },
-            {
-              "from": "math.counter",
-              "as": "math.counter",
-              "update": "counter"
-            }
-          ],
-          "collect": [
-            {
-              "from": "next",
-              "as": "history"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "math.value",
-              "as": "loop_result"
-            },
-            {
-              "from": "history",
-              "as": "history"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "iterations"
-            }
-          ]
         }
       },
       {

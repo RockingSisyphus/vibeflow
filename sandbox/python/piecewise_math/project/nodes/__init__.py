@@ -52,7 +52,7 @@ class SumV:
         return {"v": add(inputs["c"]["value"], inputs["d"]["value"])}
 
 
-@node(**{'node_type': 'vibeflow.type.decision', 'id': 'piecewise.compare',
+@node(**{'node_type': 'vibeflow.type.process', 'id': 'piecewise.compare',
  'display_name': 'compare',
  'description': 'compare',
  'base_libs': [],

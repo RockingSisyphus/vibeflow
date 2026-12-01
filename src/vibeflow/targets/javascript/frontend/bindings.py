@@ -356,7 +356,7 @@ def build_javascript_binding_plan(plan: WorkflowPlan, *, global_scopes: Mapping[
                     definition_id=node.definition_id,
                     implementation=node.implementation,
                     params=node.params,
-                    global_config=None if node.is_nodeset or node.is_loop else (global_scopes or {}).get(block.path),
+                    global_config=None if node.is_nodeset and not node.link_kind else (global_scopes or {}).get(block.path),
                     base_libs=_base_lib_ids(node.definition_id, base_lib_facts),
                     completion=completion,
                     executor=executor,

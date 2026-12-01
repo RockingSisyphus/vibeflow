@@ -11,6 +11,7 @@ from vibeflow.tooling.application.python.reports import (
     config_load_error_report,
     dedupe_findings,
     fail_report,
+    graph_config_error_report,
 )
 from vibeflow.core.findings import HealthFinding, HealthReport
 from vibeflow.core.flow import GraphConfigError
@@ -102,7 +103,7 @@ def _load_workspace_graph_for_presentation(path, *, workspace, validate_health, 
             return None, None, None, PythonResources(), health, health, None
         presentation = None
         if health.status not in {"FAIL", "ERROR"}:
-            presentation = prepared.presentation_for(env.registry)
+            presentation = prepared.presentation_for(env.registry, workspace=workspace)
             graph, compiled = presentation.graph, presentation.compiled
         return graph, compiled, env.registry, resources, None, health, presentation
 
@@ -181,12 +182,13 @@ def _validate_prepared_workspace_graph(
         report,
         document_path=document.path,
         workspace=workspace,
-        prepare_presentation=lambda: prepared.presentation_for(env.registry),
+        prepare_presentation=lambda: prepared.presentation_for(env.registry, workspace=workspace),
     )
     return prepared.health
 
 
-def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: WorkspaceEnvironment):
+def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: WorkspaceEnvironment,
+                             for_execution=False, entry: str | None = None):
     config_path = path.resolve()
     root = workspace.root_for_path(config_path)
     if root is None:
@@ -253,10 +255,13 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
         warnings = tuple(finding for finding in dedupe_findings(preflight_findings) if finding.severity == "warning")
         try:
             graph = prepared_resources.graph
+            from vibeflow.core.workflows.entries import choose_entry
+            selection = choose_entry(graph.entries, graph.default_entry, entry) if for_execution else None
             compilation = GraphCompiler().compile_with_findings(
                 graph,
                 registry=env.registry,
                 plugin_registry=plugin_registry,
+                execution_entry=selection,
             )
             graph = compilation.workflow.graph
             compiled = compilation.compiled_graph
@@ -269,11 +274,12 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
                 from vibeflow.tooling.application.python.project.resource_bindings import bind_python_resources
                 resources = bind_python_resources(env.registry, env.preparation.resource_use(config_path))
         except GraphConfigError as exc:
-            return fail_report("CONFIG.SCHEMA.PARSE", str(exc), "config", str(config_path), "schema", effective_policy=effective_policy.to_dict())
+            return graph_config_error_report(exc, path=config_path, effective_policy=effective_policy.to_dict())
         except GraphCompileError as exc:
             return fail_report(exc.rule_id, str(exc), "pipeline", "pipeline", "topology",
                 effective_policy=effective_policy.to_dict(), details=exc.details)
-        return PreparedWorkspaceGraph(document, graph, compilation, resources, plugin_registry, effective_policy, warnings)
+        return PreparedWorkspaceGraph(document, graph, compilation, resources, plugin_registry, effective_policy, warnings,
+                                      execution_entry=selection)
 
 
 def _with_effective_resource_source(resources, *, root: WorkspaceRoot, source_path: Path) -> tuple[object, ...]:
@@ -303,7 +309,6 @@ def _environment_or_report(workspace: WorkspaceConfig, config_path=None, *, prep
     except ConfigSchemaError as exc:
         return HealthReport(status="FAIL", errors=annotate_findings(exc.findings, root=root, source_path=Path(config_path)) if root else exc.findings)
     except GraphConfigError as exc:
-        from vibeflow.tooling.application.python.reports import graph_config_error_report
         return graph_config_error_report(exc, path=Path(getattr(exc, "location", {}).get("path") or config_path), effective_policy=default_effective_policy().to_dict())
     except WorkspaceConfigError as exc:
         path = Path(str(exc.source_location.get("path", workspace.path)))

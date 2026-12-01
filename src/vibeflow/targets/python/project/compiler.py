@@ -16,13 +16,13 @@ from vibeflow.core.compiler import (
     explicit_flow_cycles,
 )
 from vibeflow.core.flow import (
-    LOOP_DEFINITION_IDS,
     STATUS_PLANNED,
     GraphConfig,
 )
 from vibeflow.core.constants import (
     TARGET_FEATURE_EXECUTION_LOCKS,
     TARGET_FEATURE_GLOBAL_STATE,
+    TARGET_FEATURE_NODE_FLOW_SCOPE,
 )
 from vibeflow.core.models import (
     CoreCompilation,
@@ -82,6 +82,8 @@ class GraphCompiler:
         implementation_facts: ImplementationFacts | None = None,
         compilations=None,
         declaration_only: bool = False,
+        checked_execution=None,
+        execution_entry: str | None = None,
     ) -> CoreCompilation:
         """Compile and retain advisory Core findings for health/report callers."""
 
@@ -105,12 +107,15 @@ class GraphCompiler:
                     {
                         TARGET_FEATURE_EXECUTION_LOCKS,
                         TARGET_FEATURE_GLOBAL_STATE,
+                        TARGET_FEATURE_NODE_FLOW_SCOPE,
                     }
                 ),
             ),
             known_nodeset_types=frozenset(nodeset_types),
             owner=owner,
             declaration_only=declaration_only,
+            checked_execution=checked_execution,
+            execution_entry=execution_entry,
         )
         from vibeflow.targets.python.project.check_session import current_python_check
         session = current_python_check(registry) if registry is not None else None
@@ -182,23 +187,18 @@ def _adapt_implementation_facts(
 
 
 def _implementation_ids(graph: GraphConfig, nodeset_types) -> set[str]:
-    nodeset_types = set(nodeset_types)
-    nodeset_types.update(graph.nodeset_types)
-    relevant: set[str] = set()
+    relevant = set(nodeset_types)
     visited: set[int] = set()
 
     def collect(current: GraphConfig) -> None:
         if id(current) in visited:
             return
         visited.add(id(current))
-        nodeset_types.update(current.nodeset_types)
+        relevant.update(current.nodeset_types)
         relevant.update(
             node.definition_id
             for node in current.nodes
             if node.status != STATUS_PLANNED
-            and node.definition_id not in LOOP_DEFINITION_IDS
-
-            and node.definition_id not in nodeset_types
         )
         for nodeset in current.nodeset_types.values():
             collect(nodeset.graph)

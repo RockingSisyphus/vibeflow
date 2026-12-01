@@ -144,7 +144,7 @@ def _validate_pipeline(value: Mapping[str, Any], prefix: str, findings: list[Hea
                 _validate_edge(edge, f"{prefix}.edges[{index}]", findings)
 
     if "loops" in value:
-        findings.append(_error("CONFIG.LOOPS.REMOVED", f"{prefix}.loops is removed; use vibeflow.loop.while nodes", f"{prefix}.loops"))
+        findings.append(_error("CONFIG.LOOPS.REMOVED", f"{prefix}.loops is removed; use linked calls", f"{prefix}.loops"))
     if "max_steps" in value:
         _validate_positive_int(value["max_steps"], f"{prefix}.max_steps", findings, "CONFIG.SCHEMA.MAX_STEPS")
 

@@ -32,7 +32,10 @@ try{
  console.log('RESULT '+JSON.stringify({output,asynchronous,audit,...(request.observe_business?{events}:{}),
   ...(request.initial_factory==='formula'?{application_ports:{received,sent}}:{})}));
 }catch(error){
- console.log('FAILURE '+JSON.stringify({code:error.code,message:error.message,
-  workflowId:error.workflowId,nodePath:error.nodePath,blockPath:error.blockPath}));
+ console.log('FAILURE '+JSON.stringify({code:error.code,message:error.message,cause:error.cause?.message,
+  workflowId:error.workflowId,nodePath:error.nodePath,blockPath:error.blockPath,
+  cleanup_errors:(error.cleanupErrors??[]).map(item=>item.cause?.message??item.message),
+  execution_errors:(error.executionErrors??[]).map(item=>item.cause?.message??item.message),
+  ...(request.observe_business?{events}:{})}));
  process.exitCode=1;
 }

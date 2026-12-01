@@ -5,7 +5,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from vibeflow.core.algorithms import strongly_connected_components
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE, STATUS_PLANNED
 
@@ -47,7 +46,7 @@ def call_readiness(nodes, schedule_incoming, starts):
 def initial_input_nodes(graph, compiled):
     nodes = {node.id: node for node in graph.nodes}
     incoming = incoming_routes(compiled.schedule_edges)
-    starts = _starts(compiled.flow_kinds, incoming)
+    starts = compiled.flow_topology.entries
     return input_seed_nodes(nodes, incoming, starts)
 
 
@@ -57,7 +56,7 @@ def mixed_dependency_cycles(graph, compiled):
         return ()
     nodes = {node.id: node for node in graph.nodes}
     scheduled = incoming_routes(edge for edge in compiled.schedule_edges if edge.source in nodes and edge.target in nodes)
-    starts = _starts(compiled.flow_kinds, scheduled)
+    starts = compiled.flow_topology.entries
     readiness = call_readiness(nodes, scheduled, starts)
     input_types = {item.type for item in graph.inputs}
     transfers = defaultdict(lambda: defaultdict(set))
@@ -101,10 +100,6 @@ def mixed_dependency_cycles(graph, compiled):
         if {item["role"] for item in dependencies} == {"schedule", "transfer"}:
             cycles.append({"members": sorted(members), "dependencies": dependencies})
     return tuple(cycles)
-
-
-def _starts(flow_kinds, incoming):
-    return {name for name, kind in flow_kinds.items() if kind is FlowKind.TERMINAL and not incoming.get(name)}
 
 
 def _unresolved_groups(groups: Mapping[str, Sequence[tuple[str, set[str]]]]):

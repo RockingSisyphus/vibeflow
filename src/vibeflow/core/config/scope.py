@@ -80,6 +80,8 @@ def node_invocation_scope(
 
 
 def child_invocation_scope(node, scope, override) -> ConfigScope:
+    if node.link is not None:
+        return scope
     return node_invocation_scope({**node.params, **scope.values, **override},
         allow_config_override=node.allow_config_override)
 

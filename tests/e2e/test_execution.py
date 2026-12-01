@@ -19,10 +19,6 @@ def projects(tmp_path_factory):
     for family, relative in (("math","python/workflow_math"),("execution","python/integration"),("piecewise","python/piecewise_math"),("objects","python/object_addition")):
         work = example(root / family, relative)
         values[family] = work
-    configs = values["execution"] / "project/configs"
-    async_lock = json.loads((configs / "pass_global_state_execution_lock.jsonc").read_text(encoding="utf-8"))
-    async_lock["pipeline"]["entry_mode"] = "async"
-    write(configs / "pass_global_state_execution_lock_async.jsonc", async_lock)
     return values
 
 
@@ -140,13 +136,9 @@ def test_reused_nodeset_inherits_the_lock_of_each_call(tmp_path):
             assert row["contains_global_state"]
             assert row["execution_lock"] == {"key": keys[row["id"]], "scope": "block"}
 
-    for layout in ("default", "review-columns"):
-        diagram = tmp_path / (layout + ".mmd")
-        cli(source, "export-mermaid", *options, "--expand-nodesets", "--mermaid-layout", layout, "--output", diagram)
-        text = diagram.read_text(encoding="utf-8")
-        for name, key in keys.items():
-            probe_line = next(line for line in text.splitlines() if f"{name}__state" in line and "id: state" in line)
-            assert f"execution_lock: {key} (block, inherited)" in probe_line
+    for name, key in keys.items():
+        checked = architecture["call_execution"][json.dumps([name, "state"], separators=(",", ":"))]
+        assert checked["effective_execution_lock"] == {"key": key, "scope": "block", "inherited": True}
 
     bundle = tmp_path / "bundle"
     cli(source, "build", *options, "--out-dir", bundle)
@@ -170,6 +162,31 @@ def test_reused_nodeset_inherits_the_lock_of_each_call(tmp_path):
     conflicts = [item for item in findings(invalid) if item["code"] == "GRAPH.EXECUTION_LOCK.NESTED_KEY_CONFLICT"]
     assert any(item["details"].get("parent_key") == keys["second"]
                and item["details"].get("child_key") == keys["first"] for item in conflicts), conflicts
+
+
+@pytest.mark.parametrize("deployment", ["source", "bundle"])
+def test_python_global_state_sandbox_reports_affected_nodes_on_failure(projects, bundles, tmp_path, deployment):
+    root = projects["execution"]
+    config = "fail_global_state_after_change.jsonc"
+    path = root / "project/configs" / config if deployment == "source" else bundles("execution", config)
+    request = write(tmp_path / "request.json", {
+        "workspace": str(root / "vibeflow_config.jsonc"), "runtime_options": {"trace": "boundary"},
+    })
+    runs = tmp_path / "runs"
+    run = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+                  deployment, path, request, runs, cwd=tmp_path, success=False,
+                  env={"PYTHONPATH": None} if deployment == "bundle" else None)
+    assert run.returncode != 0
+    assert "sandbox global-state failure" in run.stdout + run.stderr
+    trace, = runs.glob("*/runtime_trace.jsonl")
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    changes = [event for event in events if event["kind"].startswith("global_state_")]
+    assert [event["kind"] for event in changes] == [
+        "global_state_enter", "global_state_exit", "global_state_may_have_changed",
+    ]
+    assert changes[1]["details"]["failed"] is True
+    assert changes[2]["details"]["nodes"] == ["state"]
+    assert any(event["kind"] == "lock_released" and event["details"]["scope"] == "root" for event in events)
 
 
 @pytest.mark.parametrize("family,row,deployment", DEPLOYED_ROWS,

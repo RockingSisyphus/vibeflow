@@ -11,7 +11,67 @@ from vibeflow.targets.python.runtime.workflow_host import bind_workflow
 from vibeflow.tooling.application.python import load_bundle
 
 from .async_cases import async_case
-from .support import cli, command, workspace, write, route
+from .support import ROOT, cli, command, workspace, write, route
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("host", ["source", "bundle"])
+def test_cleanup_failure_settles_global_state_and_trace(tmp_path, mode, host):
+    app = workspace(tmp_path / "source", '''from vibeflow.targets.python.sdk import node
+
+@node(id="cleanup.terminal", node_type="vibeflow.type.terminal", rulesets=[], contract={})
+class Terminal:
+    def run_pure(self, inputs, params):
+        return {}
+
+@node(id="cleanup.ambient", node_type="vibeflow.type.global_state", rulesets=[], contract={})
+class Ambient:
+    def run_pure(self, inputs, params):
+        return {}
+''', plugin='''from vibeflow.targets.python.sdk import Plugin, lifecycle
+
+class Cleanup:
+    def dispose(self):
+        raise RuntimeError("cleanup refused")
+
+@lifecycle(id="cleanup.hook", type="runtime", rulesets=[])
+def create(context):
+    return Cleanup()
+
+plugin = Plugin(id="cleanup", resources=[create])
+''')
+    project = app.parent / "vibeflow_config.jsonc"
+    config = write(app / "workflow.jsonc", {
+        "rulesets": [],
+        "plugins": [{"source": {"kind": "file", "ref": "plugins/example/plugin.py"}}],
+        "pipeline": {
+            "entry_mode": mode,
+            "execution_lock": {"key": "cleanup.lock"},
+            "nodes": [{"id": name, "definition_id": "cleanup." + definition, "display_name": name,
+                       "description": f"Run {name}"} for name, definition in
+                      (("start", "terminal"), ("ambient", "ambient"), ("end", "terminal"))],
+            "edges": [route("start", "ambient"), route("ambient", "end")],
+        },
+    })
+    path = config
+    if host == "bundle":
+        path = tmp_path / "bundle"
+        cli(tmp_path, "build", "--workspace", project, "--config", config, "--out-dir", path)
+    request = write(tmp_path / "request.json", {
+        "workspace": str(project), "runtime_options": {"trace": "boundary"}, "mode": mode,
+    })
+    runs = tmp_path / "runs"
+    failed = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
+                     host, path, request, runs, cwd=tmp_path, success=False)
+    assert failed.returncode == 1 and "cleanup refused" in failed.stdout + failed.stderr
+    failure = json.loads(next(line[8:] for line in failed.stdout.splitlines() if line.startswith("FAILURE ")))
+    trace, = runs.glob("*/runtime_trace.jsonl")
+    events = [json.loads(line) for line in trace.read_text().splitlines()]
+    kinds = [item["kind"] for item in events]
+    assert "run_end" not in kinds and kinds.count("run_failed") == 1
+    observed, = [item for item in events if item["kind"] == "global_state_may_have_changed"]
+    assert observed["path"] == ["ambient"] and observed["failure"] == failure["message"]
+    assert kinds.index("lock_released") < kinds.index("global_state_may_have_changed") < kinds.index("run_failed")
 
 
 @pytest.fixture(scope="module")

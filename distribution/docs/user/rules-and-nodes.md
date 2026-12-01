@@ -1,6 +1,6 @@
 # Rule、Ruleset 与业务 Node
 
-NodeType 将 Core 角色、默认局部规则和流程图外观放在同一份声明里。业务 Node 选择 `node_type`，然后声明自己的契约和实现。业务 Node 与调用点都可以显式替换局部规则。Rule 定义检查逻辑，Ruleset 将检查组织成可复用的规则图。
+NodeType 引用一个注册的 FlowKind，并声明默认局部规则和流程图外观。业务 Node 选择 `node_type`，然后声明自己的契约和实现。业务 Node 与调用点都可以显式替换局部规则。Rule 定义检查逻辑，Ruleset 将检查组织成可复用的规则图。插件注册方式见[注册 FlowKind](plugins-and-integrations.md#注册-flowkind)。
 
 ## 内置 NodeType
 
@@ -12,7 +12,6 @@ NodeType 将 Core 角色、默认局部规则和流程图外观放在同一份�
 | `vibeflow.type.document` | Process | `vibeflow.document` |
 | `vibeflow.type.data_store` | Process | `vibeflow.data_store` |
 | `vibeflow.type.terminal` | Terminal | `vibeflow.process` |
-| `vibeflow.type.decision` | Decision | `vibeflow.process` |
 | `vibeflow.type.workflow` | Workflow | `vibeflow.process` |
 | `vibeflow.type.global_state` | Global State | `vibeflow.global_state` |
 
@@ -52,6 +51,12 @@ Workflow 顶层 `rulesets` 省略时使用内置及所选 Plugin 的图级默认
 Node 可显式选择 `rulesets=["vibeflow.global_state"]`。运行插件可保留 `vibeflow.plugin` 集合，并通过自定义 Ruleset 的 `overrides` 把 `base/effects` 调用的 `effect_scope` 设为 `global_state`，覆盖调用路径的写法见 [Ruleset 与局部覆盖](#ruleset-与局部覆盖)。
 
 原值由运行生命周期保存和恢复；排他访问通过同域 `execution_lock` 协调。替换 `os.environ` 对象、修改 `sys.path`、文件、网络、线程及子进程操作继续按各自效果政策检查。
+
+## JavaScript 共享状态
+
+JavaScript 的 `vibeflow.global_state` Ruleset 允许通过已有用途检查的模块状态和自定义全局状态槽。节点可以声明 `execution_lock: {"key": "example.state"}`，或继承 Workflow、Nodeset 或 Loop 调用持有的锁。未声明适用锁时，验证和构建会发出 `GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED`，节点仍可运行。
+
+同一页面或同一 Node.js 线程加载的构建产物使用同一套锁。异步调用排队等待，同步调用遇到占用时报告 `VF_EXECUTION_LOCK_BUSY`。每个 Worker 和进程拥有独立的锁。节点或子图在实际清理完成后释放锁。边界级追踪记录 Global State 的进入、退出，以及失败时可能已修改状态的节点。
 
 ## 四种检查对象
 
@@ -111,3 +116,5 @@ plugin = Plugin(id="conventions", resources=[workflow_checks])
 在 workflow 或 NodesetType 顶层选择 `"rulesets": ["example.workflow"]`。该集合已包含内置检查，不必再并列选择 `vibeflow.workflow`。覆盖只影响当前集合中的指定路径；其他调用保留自己的默认值。`review-rules` 可核对展开后的路径、有效参数和来源。
 
 ## 相关文档
+
+- [按需查询规则和资源](architecture.md#按需查询规则和资源)可查看指定 workflow 的生效选择及 NodeType 的默认绑定。

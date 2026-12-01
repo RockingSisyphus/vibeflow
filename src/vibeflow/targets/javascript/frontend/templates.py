@@ -4,15 +4,19 @@ from vibeflow.block_compiler.model import WORKFLOW_ABI_VERSION
 from vibeflow.targets.javascript.resources import read_text
 
 
-def _runtime_source() -> str:
+def _base_runtime_source() -> str:
     names = ("runtime_helpers.mjs", "workflow_session.mjs", "plugin_helpers.mjs",
-             "root_helpers.mjs", "status_helpers.mjs", "execution_helpers.mjs", "static_scheduler.mjs", "static_composites.mjs")
+             "root_helpers.mjs", "status_helpers.mjs", "execution_helpers.mjs", "execution_locks.mjs",
+             "static_scheduler.mjs", "static_composites.mjs")
     abi = f'export const VIBEFLOW_WORKFLOW_ABI = "{WORKFLOW_ABI_VERSION}";'
     return "\n".join((abi, *(read_text(name) for name in names)))
 
 
+_BASE_RUNTIME_SOURCE = _base_runtime_source()
 
-RUNTIME_SOURCE = _runtime_source()
+
+def runtime_source(sources):
+    return "\n".join((_BASE_RUNTIME_SOURCE, *sources.inline))
 
 
 ABORT_SIGNAL_DECLARATION = """\
@@ -66,7 +70,7 @@ export class VibeFlowWorkflowError extends Error {
 __all__ = [
     "ABORT_SIGNAL_DECLARATION",
     "DECLARATION_PREAMBLE",
-    "RUNTIME_SOURCE",
+    "runtime_source",
 ]
 
 WORKFLOW_CONTEXT_DECLARATION = read_text("workflow_contracts.d.ts")

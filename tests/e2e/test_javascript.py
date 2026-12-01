@@ -437,7 +437,7 @@ def test_inspect_keeps_roles_per_route_for_the_same_node_pair(tmp_path, toolchai
 
 
 @pytest.mark.parametrize("mode",["sync","async"])
-@pytest.mark.parametrize("variant",["forward","reverse","exact_duplicate","overlap"])
+@pytest.mark.parametrize("variant",["forward","reverse","exact_duplicate","overlap","unconditional"])
 def test_conditional_routes_and_unknown_status_control(tmp_path,toolchain,mode,variant):
     source=example(tmp_path / "source","javascript/workflow_math",toolchain)
     path=source / "project/configs/conditional_routes.jsonc"
@@ -445,20 +445,25 @@ def test_conditional_routes_and_unknown_status_control(tmp_path,toolchain,mode,v
     routes=config["pipeline"]["edges"][1:3]
     config["pipeline"]["entry_mode"]=mode
     config["pipeline"]["edges"][1:3]={"forward":routes,"reverse":routes[::-1],"exact_duplicate":[*routes,routes[0]],
-        "overlap":[*routes,{**routes[0],"when":"route != 'failed'"}]}[variant]
+        "overlap":[*routes,{**routes[0],"when":"route != 'failed'"}],
+        "unconditional":[*routes,{**routes[0],"when":""}]}[variant]
     write(path,config)
     target=tmp_path / "bundle"
     cli(source,"build","--workspace",source / "vibeflow_config.jsonc","--config",path,
         "--target","node","--profile","single-esm","--out-dir",target)
     for event in ("done","failed","unknown"):
-        request=write(tmp_path / "request.json",{"mode":mode,"initial":{"event":event}})
-        expected_error=event=="unknown" and variant!="overlap"
+        request=write(tmp_path / "request.json",{"mode":mode,"initial":{"event":event},
+            "options":{"trace":"full"},"observe_business":True})
+        expected_error=event=="unknown" and variant not in {"overlap","unconditional"}
         result=command("node",ROOT / "tests/e2e/applications/javascript_run.mjs",target / "index.js",request,
             cwd=tmp_path,success=not expected_error)
         prefix="FAILURE " if expected_error else "RESULT "
         payload=json.loads(next(line[len(prefix):] for line in result.stdout.splitlines() if line.startswith(prefix)))
-        if expected_error:assert payload["code"]=="VF_OUTPUT_CARDINALITY",payload
-        else:assert payload["output"]=={"result":43},payload
+        completed=[row for row in payload["events"] if row["kind"]=="node_end" and row["nodeId"]=="finish_call"]
+        if expected_error:
+            assert payload["code"]=="VF_OUTPUT_CARDINALITY" and not completed,payload
+        else:
+            assert payload["output"]=={"result":43} and len(completed)==1,payload
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])

@@ -23,6 +23,7 @@ class PreparedPythonPresentation:
     source_context: object | None = field(default=None, repr=False)
     implementation_sources: tuple = field(default=(), repr=False)
     source_config_available: bool = field(default=False, repr=False)
+    workspace: object | None = field(default=None, repr=False)
     _keys: dict[int, object] = field(default_factory=dict, repr=False, compare=False)
     _graphs: dict[object, tuple[GraphConfig, CompiledGraph]] = field(default_factory=dict, repr=False, compare=False)
     _edges: dict[int, tuple] = field(default_factory=dict, repr=False, compare=False)
@@ -31,7 +32,6 @@ class PreparedPythonPresentation:
     _inputs: list[GraphConfig] = field(default_factory=list, repr=False, compare=False)
     operations: Mapping = field(default_factory=dict, repr=False)
     _definition_inputs: dict[str, GraphConfig] = field(default_factory=dict, repr=False, compare=False)
-    _executed_definitions: frozenset[str] = field(default_factory=frozenset, repr=False)
     _compilations: CoreCompilations = field(default_factory=CoreCompilations, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -58,7 +58,7 @@ class PreparedPythonPresentation:
                 original, implementation_facts=self.implementation_facts,
                 owner=f"nodeset:{key}" if isinstance(key, str) else "pipeline",
                 compilations=self._compilations,
-                declaration_only=isinstance(key, str) and key not in self._executed_definitions,
+                declaration_only=True,
             )
             effective = compilation.workflow.graph
             if effective is definition:
@@ -88,11 +88,17 @@ class PreparedPythonPresentation:
         # document cannot alter the facts used by another renderer.
         return plain(self._architecture[0])
 
+    def preview_data(self) -> dict[str, object]:
+        from vibeflow.tooling.presentation.node_presentation import registry_descriptor
+        from vibeflow.tooling.presentation.preview.node_rules import preview_data
+
+        return preview_data(self.architecture(), self.graph, lambda key: registry_descriptor(self.registry, key))
+
 
 def prepare_python_presentation(
     graph: GraphConfig, *, compiled: CompiledGraph | None = None,
     registry: object | None = None, resources: object | None = None,
-    compilation: CoreCompilation | None = None,
+    compilation: CoreCompilation | None = None, workspace=None,
 ) -> PreparedPythonPresentation:
     """Use a final checked compilation, or prepare current standalone facts.
 
@@ -140,10 +146,9 @@ def prepare_python_presentation(
     prepared = PreparedPythonPresentation(readonly(graph), readonly(compiled), facts, snapshot,
                                           readonly(resources), source_context, readonly(implementation_sources),
                                           source_config_available=source_config_available,
+                                          workspace=workspace,
                                           operations=readonly(bound.operations),
                                           _definition_inputs={key: definition.graph for key, definition in graph.nodeset_types.items()},
-                                          _executed_definitions=frozenset(subject.definition.type_key
-                                              for subject in bound.subjects if subject.definition is not None and not subject.planned),
                                           _compilations=compilations)
     prepared._keys[id(input_graph)] = None
     prepared._inputs.append(input_graph)

@@ -29,6 +29,7 @@ from vibeflow.targets.javascript.frontend.bindings import JavascriptBindingPlan
 from vibeflow.targets.javascript.frontend.emission_view import bound_workflow_view
 from vibeflow.targets.javascript.frontend.errors import AotBuildError
 from vibeflow.targets.javascript.frontend.errors import AotPlanError
+from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources, resolve_flow_runtimes
 
 from vibeflow.targets.javascript.build.toolchain import (
     AotToolchainError,
@@ -56,6 +57,7 @@ class BuildRequest:
     resource_use: Mapping[str, Any] | None = None
     audit_sources: tuple[str, ...] = ()
     workflow_reference: Mapping | None = None
+    flow_runtime_sources: FlowRuntimeSources | None = None
 
 
 from vibeflow.targets.shared.aot import BuildResult, staged_build, write_manifest
@@ -92,10 +94,14 @@ def build_aot(request: BuildRequest) -> BuildResult:
             "VF_BUILD_PATH",
             "out_dir must name a dedicated build directory",
         )
-    emitted = emit_workflow_module(
-        request.plan, javascript_bindings=request.javascript_bindings,
-        workflow_reference=request.workflow_reference,
-    )
+    try:
+        sources = request.flow_runtime_sources or resolve_flow_runtimes(request.plan, project_root=project_root)
+        emitted = emit_workflow_module(
+            request.plan, javascript_bindings=request.javascript_bindings,
+            workflow_reference=request.workflow_reference, flow_runtime_sources=sources,
+        )
+    except AotPlanError as exc:
+        raise AotBuildError(exc.code, str(exc)) from exc
     entry_name = _entry_name(profile, request.entry_name)
     html_template, app_entry = _web_inputs(
         request,
@@ -149,7 +155,7 @@ def build_aot(request: BuildRequest) -> BuildResult:
                         if plugin_contract_check is not None
                         else []
                     ),
-                    *(str(item) for item in request.audit_sources),
+                    *dict.fromkeys((*request.audit_sources, *(path for path, _ in sources.modules.values()))),
                 ],
                 "contractCheckFiles": [
                     str(contract_check),

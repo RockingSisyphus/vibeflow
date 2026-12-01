@@ -4,16 +4,16 @@
 
 | 接口／产物 | 当前版本 |
 | --- | --- |
-| Workflow ABI | `vibeflow.workflow.v17` |
+| Workflow ABI | `vibeflow.workflow.v21` |
 | Plugin ABI | `vibeflow.plugin.v6` |
 | Rule ABI | `vibeflow.rule.v5` |
 | AOT manifest | JavaScript `vibeflow.aot-build.v6`，Python `vibeflow.aot-build.v13` |
 | Workflow 启动清单 | `vibeflow.workflow-launches.v2` |
-| 预览快照 | v7 |
+| 预览快照 | v9，查看器可读取 v7 和 v8 历史 |
 
-旧计划、manifest、启动清单、项目索引和预览格式通过重新生成升级。运行 `vibeflow preview --workspace vibeflow_config.jsonc` 更新 `PROJECT_ARCHITECTURE.jsonc` 至 v3。业务输出、日志、trace 和发布归档按原用途保留。
+旧计划、manifest、启动清单与项目索引通过重新生成升级。在项目根目录运行 `python run.py preview --workspace vibeflow_config.jsonc` 更新查看器和 `PROJECT_ARCHITECTURE.jsonc`，再用 `review` 刷新已登记的 workflow 架构文档并生成新快照。
 
-Workflow ABI v17 将显式的边角色写入公共计划。根端口及执行属性保存在 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。通过 Python API 读取的 `WorkflowPlan.inputs`、`outputs` 等属性由根 Block 派生。加载旧计划或用新工具加载旧包前，请从项目重新构建。
+Workflow ABI v19 在 Block 计划中保存入口和出口，在调用计划中保存 FlowKind ID、所需能力及可选执行作用域的源码定位。现有内置 ID、NodeType ID 和 Config 写法继续可用。用新工具加载前须重新构建旧计划和 AOT 产物。自定义 FlowKind 的 `semantics` 布尔声明迁到 [FlowCompiler 回调](plugins-and-integrations.md#注册-flowkind)。根端口及执行属性保存在 `entry_block` 指向的 Block。命名入口省略端口列表时继承根契约，显式空列表表示该入口的端口为空。
 
 JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript 升至 7，并更新对应锁文件。
 
@@ -28,7 +28,7 @@ JS/TS 项目升级时，按现有包管理流程把项目解析到的 TypeScript
 | 便携路线的 `explicit`、`mainline`、`data_bypass` | 便携路线用 `schedule` 和 `transfer` 表达角色 |
 | 主线诊断的 `details.mainline_variant` | 从 `details.mainline_path` 读取原有的节点路径 |
 | Node 实现的固定 `schedule: "inline"` | 删除该字段。边仍可用布尔字段指定调度角色 |
-| 普通调用的架构 `rulesets` 和 `selected_rulesets` | 读取 `rule_selection.references` 及规则来源。Workflow 和 Nodeset 的图级规则声明继续用 `rulesets` |
+| 架构正文中的逐调用规则、NodeType 绑定与可用资源目录 | 刷新架构后运行 `details_command`。本次快照的局部规则覆盖可在 HTML 节点详情中查看。Config 中的规则选择仍用 `rulesets` |
 
 JavaScript 编译插件的 `afterCompile` 和图规则的编译事实使用相同的边 JSON，`entry_providers` 由 Core 已校验的命名入口结果生成。Python AOT 旧包可用自带的运行器运行，使用新工具加载旧格式时应重新构建。重新构建 JavaScript AOT 后，同步和异步产物都会在通知失败钩子前登记首个错误。重新发布预览即可生成新版快照，现存历史记录可由其配套查看器读取。
 
@@ -61,7 +61,9 @@ Python AOT 的 `create_runtime(global_config=...)` 和 JavaScript 构建 SDK 的
 
 ## 并发与异步
 
-旧 `task_manager`、`vibeflow.task_manager`、`task_targets`、TaskRef/TaskController/TaskOutcome、`context.tasks` 和 `async_max_workers` 改为普通图并发：将工作节点放入 `pipeline.nodes`，补齐“分发 → 工作 → all 汇合 → 结束”的调度边，以分发调用的 `config.max_concurrency` 配置额度。节点内部保留本节点业务任务的清理，其他节点的启动与等待由图表达。运行配置见[普通图并发](graph-concurrency.md)。
+旧 `task_manager`、`vibeflow.task_manager`、`task_targets`、TaskRef/TaskController/TaskOutcome、`context.tasks` 和 `async_max_workers` 已退役。普通并发把工作节点放入 `pipeline.nodes`，补齐“分发 → 工作 → all 汇合 → 结束”的调度边，以分发调用的 `config.max_concurrency` 配置额度。需要由业务决定等待或取消哪些分支时，使用 Concurrent 的外层 `manage_tasks` 回调。配置见[并发与汇合](graph-concurrency.md)。
+
+原 `vibeflow.type.decision` 节点改用 `vibeflow.type.process`，保留业务定义的 ID、输入输出和边上的 `when`。自定义插件如需增加条件规则，可直接检查调度边。编译拓扑只记录入口和出口，Architecture 通过边上的 `when` 和 `dispatch` 表达条件和分流关系。
 
 等待消息、等待独立实例的 Python workflow 声明 `entry_mode: "async"`；等待 Node 改为 `async def run_pure` 并 await，SDK 使用 `run_async()`。普通值立即返回的计算流程保持 sync，跨 workflow 同步调用使用 InvokeSync。
 

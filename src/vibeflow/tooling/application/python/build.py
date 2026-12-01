@@ -70,7 +70,8 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
         from vibeflow.targets.python.runtime.helpers import planned_run_blockers
         if planned_run_blockers(health.info["planned"], allow_stub=options.allow_planned_stub):
             raise ValueError('GRAPH.PLANNED.NODE_IN_RUN: planned nodes cannot run; implement them or enable allow_planned_stub for python_stub')
-        native_plan = bind_python_workflow(prepared)
+        native_plan = bind_python_workflow(prepared, source_roots=environment.registry.source_roots,
+                                           namespaces=environment.registry.source_namespaces)
         framework = Path(__file__).resolve().parents[3]
         owner = workspace.root_for_path(config)
         # Preserve the project tree: root-local and project-qualified imports
@@ -78,11 +79,12 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
         destinations = {owner.path.resolve(): str(Path('shared') / owner.path.resolve().relative_to(workspace.root.resolve())),
                         workspace.root.resolve(): 'shared'}
         used = {call.definition_id for block in prepared.workflow.blocks for call in block.nodes
-            if not(call.is_nodeset or call.is_loop or call.status == 'planned')}
+            if call.status != 'planned' and (not call.is_nodeset or call.link_kind)}
         from vibeflow.tooling.application.python.build_inputs import python_build_inputs
-        inputs = python_build_inputs(environment.registry, used, checked.resources.resource_use, native_plan)
+        inputs = python_build_inputs(environment.registry, used, checked.resources.resource_use, native_plan,
+                                     flow_module_origins=prepared.flow_module_origins)
         from vibeflow.tooling.application.python.build_dependencies import implementation_packages, copy_implementation_packages
-        dependency_roots, dependency_resources = implementation_packages(inputs,
+        dependency_roots, dependency_resources, bundled_modules = implementation_packages(inputs,
             roots=tuple(destinations), framework=framework)
         mappings = sorted(list(destinations.items())
             + list(dependency_roots) + [(framework,'_framework/vibeflow')],key=lambda item:len(str(item[0])),reverse=True)
@@ -106,8 +108,14 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             return value
 
         from vibeflow.block_compiler import map_plan_sources
-        prepared = replace(prepared,workflow=map_plan_sources(prepared.workflow,
-            lambda source:replace(source,ref=relocate(source.ref)) if source.kind not in {'native','catalog'} and Path(source.ref).is_absolute() else source))
+        def bundle_source(source):
+            if source.kind in {'module', 'package'} and source.ref in bundled_modules:
+                return replace(source, kind='file', ref='@bundle/' + bundled_modules[source.ref].as_posix())
+            if source.kind not in {'native', 'catalog'} and Path(source.ref).is_absolute():
+                return replace(source, ref=relocate(source.ref))
+            return source
+
+        prepared = replace(prepared, workflow=map_plan_sources(prepared.workflow, bundle_source))
 
         records = {record['id']:record for record in environment.registry.prepared_resources.records}
         def plugin_reference(plugin_id):
@@ -124,6 +132,7 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
         for key in sorted(used):
             descriptor = registry.descriptor(key)
             node_types[descriptor.node_type] = descriptor.type_descriptor.to_dict()
+            info = registry.source_info(key)
             path, symbol, _, load_root = registry.source_locations[key]
             implementation = registry.direct_bindings.get(("node", key))
             # Plugin exports retain the namespace that loaded the class, which
@@ -131,7 +140,6 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             load_root = next((root for root, namespace in registry.source_namespaces.items()
                 if getattr(implementation, '__module__', '').startswith(namespace.name + '.')), load_root)
             binding = {'path':relative(path),'export':symbol,'load_root':relative(load_root)}
-            info = registry.source_info(key)
             nodes.append({'descriptor':descriptor_value(descriptor),'binding':binding,
                 'source':relocate(info.path),'source_line':info.line})
         plugins = []
@@ -161,6 +169,8 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             for name in compilation.workflow.graph.entries}
         native_config, planned_types = encode_native_graph(prepared.graph, relocate=relocate)
         node_types.update(planned_types)
+        flow_kinds = registry.prepared_resources.catalogs.flow_kinds
+        kind_ids = sorted({definition["flow_kind"] for definition in node_types.values()})
         data = dict(workflow_reference={"root":workspace.root_for_path(config).id, "path":config.relative_to(workspace.root_for_path(config).path).as_posix()}, resource_use=checked.resources.resource_use.to_dict(),
             delegate_findings=[finding.to_dict() for finding in delegate_findings], delegate_findings_by_entry=delegate_entries,
             workflow=prepared.workflow.to_dict(),
@@ -168,7 +178,8 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
             source_roots=list(dict.fromkeys([*destinations.values(),*(destination for _,destination in dependency_roots)])),
             source_import_roots={relative(root):[relative(path) for path in namespace.roots]
                                  for root,namespace in registry.source_namespaces.items()},
-            nodes=nodes,node_types=node_types,plugins=plugins,
+            nodes=nodes,node_types=node_types,
+            flow_kinds={kind: flow_kinds.require(kind).to_dict() for kind in kind_ids}, plugins=plugins,
             config_path=relative(config),runtime_options=asdict(options),health=health.to_dict())
         from vibeflow.tooling.application.python.build_files import python_bundle_files, copy_python_framework
         files = python_bundle_files(workspace, environment.registry, config, inputs,
@@ -179,7 +190,7 @@ def build_python_aot(request: PythonBuildRequest) -> PythonBuildResult:
         from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview, preview_operation
         from vibeflow.tooling.application.python.presentation.preview import python_preview
         def publish_build_preview():
-            presentation = checked.presentation_for(environment.registry)
+            presentation = checked.presentation_for(environment.registry, workspace=workspace)
             return python_preview(presentation, config=config, workspace=workspace,
                 preview_root=request.preview_root, category="build", status="building", check_status=health.status)
         preview_record = incidental_preview(publish_build_preview)

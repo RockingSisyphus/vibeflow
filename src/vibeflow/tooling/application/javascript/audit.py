@@ -17,6 +17,7 @@ from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.descriptors import (
     DescriptorCatalogs, PluginSelectionError, resolve_plugin_selections, review_plugin_selections,
 )
+from vibeflow.core.flow_kinds import flow_kind_id
 from vibeflow.core.flow import GraphConfig
 from vibeflow.tooling.architecture.graph_facts import execution_lock_label
 from vibeflow.targets.shared.quality_support import QualityPolicy
@@ -103,7 +104,6 @@ def audit_javascript_project(
     used_node_ids = frozenset(calls.used_nodes)
     if catalogs is prepared.catalogs:
         project.preparation.remember_call_config(document.path, calls.configs)
-    plan = calls.to_plan()
     import_policy, source_files = project.imports(node_ids=used_node_ids, plugin_ids=plugin_ids,
         allowed_external=set(project.options["external_packages"]))
     toolchain: AuditToolchainInfo | None = None
@@ -127,21 +127,14 @@ def audit_javascript_project(
     rule_report = check_workflow_rules(project, graph, rule_report,
         compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions,
         quality_policy=quality_policy, evaluate_sources=request.audit_sources)
+    plan, _ = calls.prepare_plan(package_root=project.package_root, node_command=project.node_command)
     architecture = build_architecture_facts(
         graph,
         compiled=compiled,
         compiled_nodeset_types=calls.compiled_definitions,
         catalogs=catalogs,
         used_node_ids=used_node_ids,
-        active_base_lib_ids=frozenset(
-            str(owner.get("id", ""))
-            for owner in import_policy.get("owners", ())
-            if owner.get("kind") == "base_lib"
-        ),
-        plugin_records=plugin_records,
-
-        root_id=root.id,
-        source_path=project.config_path.relative_to(root.path).as_posix(),
+        workspace_path=workspace.path,
         project_root=root.path, resource_use=prepared.resource_use, roots={item.id:item.path for item in workspace.roots},
         rule_report=rule_report,
         global_config=raw_global,
@@ -186,7 +179,7 @@ def inspect_payload(result: JavascriptAuditResult) -> dict[str, object]:
                     "id": node.id,
                     "definition_id": node.definition_id,
                     "status": node.status,
-                    "flow_kind": kind.value if (kind := compiled.flow_kinds.get(node.id)) is not None else None,
+                    "flow_kind": flow_kind_id(compiled.flow_kinds.get(node.id)),
                     "effect_scope": facts[node.id]["effect_scope"],
 
                     "effective_execution_lock": (

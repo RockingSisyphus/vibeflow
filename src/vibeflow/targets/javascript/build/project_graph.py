@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
-from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
+from vibeflow.targets.javascript.frontend.errors import AotPlanError, ProjectBuildError
+from vibeflow.targets.javascript.frontend.flow_runtime import resolve_flow_runtimes
+from vibeflow.targets.javascript.frontend.plan_validation import JAVASCRIPT_FEATURES
 from vibeflow.targets.javascript.build.project_paths import safe_project_path
 from vibeflow.core.compiler import CompiledGraph, CoreCompilations
 from vibeflow.core.config.binding import GraphConfigBindings
@@ -16,7 +18,6 @@ from vibeflow.core.descriptors import (
 )
 from vibeflow.core.flow import (
     GraphConfig,
-    LOOP_DEFINITION_IDS,
     STATUS_PLANNED,
 )
 from vibeflow.core.planned import effective_planned_behavior
@@ -41,7 +42,7 @@ class PreparedCallGraph:
     def used_nodes(self):
         return {descriptor.id: descriptor for descriptor in self.node_calls.values()}
 
-    def to_plan(self, *, workflow_id=None, source_by_definition=None):
+    def prepare_plan(self, *, package_root, node_command, workflow_id=None, source_by_definition=None):
         plan = compile_graph_plan(
             self.graph, self.compiled, workflow_id=workflow_id, source_by_definition=source_by_definition,
             compiled_by_path=self.compiled_by_path, call_configs=self.configs.calls,
@@ -56,7 +57,24 @@ class PreparedCallGraph:
                     if problem:
                         raise ProjectBuildError("VF_ENTRY_MODE_SUSPEND_IN_SYNC",
                             f"sync workflow contains {problem} at '{'.'.join(path)}'", path)
-        return plan
+        try:
+            runtime_sources = resolve_flow_runtimes(plan, project_root=self.graph.project_root)
+        except AotPlanError as error:
+            raise ProjectBuildError(error.code, str(error)) from error
+        if runtime_sources.modules:
+            from vibeflow.targets.javascript.build.toolchain import AotToolchainError, run_audit_driver
+
+            try:
+                run_audit_driver({
+                    "typecheckFiles": list(dict.fromkeys(path for path, _ in runtime_sources.modules.values())),
+                    "flowRuntimeExports": [
+                        {"module": module, "export": exported}
+                        for module, exported in runtime_sources.modules.values()
+                    ],
+                }, package_root=package_root, node_command=node_command)
+            except AotToolchainError as error:
+                raise ProjectBuildError(error.code, str(error), diagnostics=error.diagnostics) from error
+        return plan, runtime_sources
 
 
 def prepare_call_graph(
@@ -77,14 +95,15 @@ def prepare_call_graph(
         facts = implementation_facts_from_catalog(catalogs.nodes, target=target, effect_policies=effect_policies)
     except JavascriptImplementationFactsError as error:
         raise ProjectBuildError(error.code, error.message) from error
-    features = TargetFeatureSet(target=target or "javascript")
+    features = TargetFeatureSet(target=target or "javascript", features=JAVASCRIPT_FEATURES)
     compilations = CoreCompilations()
 
-    def compile_graph(current, owner, *, declaration_only=False):
+    def compile_graph(current, owner, *, declaration_only=False, checked_execution=None):
         return compilations.compile(CoreCompileRequest(
             graph=current, owner=owner, implementation_facts=facts, target_features=features,
             known_nodeset_types=frozenset(current.nodeset_types),
             declaration_only=declaration_only,
+            checked_execution=checked_execution,
         ))
 
     def compile_root():
@@ -97,20 +116,18 @@ def prepare_call_graph(
         graph, catalogs.nodes, global_config=global_config, overrides=node_config_overrides,
     )
     subjects = {subject.call_path: subject for subject in configs.subjects if not subject.planned}
-    by_path, definitions = {}, {}
+    by_path = {}
     node_calls = {}
     types = set()
     for path, subject in subjects.items():
         if path:
-            definition = compile_graph(subject.graph, subject.owner)
-            definitions[subject.definition.type_key] = definition.compiled_graph
-            by_path[path] = apply_call_effect_scopes(
-                definition.compiled_graph, definition.workflow.graph, call_effect_scopes, path,
-            )
+            execution = compiled.execution_domains.for_block(path)
+            definition = compile_graph(subject.graph, subject.owner, checked_execution=execution)
+            current = definition.compiled_graph
+            by_path[path] = apply_call_effect_scopes(current, definition.workflow.graph, call_effect_scopes, path)
         _collect_calls(subject, subjects=subjects, catalogs=catalogs, target=target, calls=node_calls, types=types)
-    for key, item in sorted(graph.nodeset_types.items()):
-        if key not in definitions:
-            definitions[key] = compile_graph(item.graph, f"nodeset:{key}", declaration_only=True).compiled_graph
+    definitions = {key: compile_graph(item.graph, f"nodeset:{key}", declaration_only=True).compiled_graph
+                   for key, item in sorted(graph.nodeset_types.items())}
     return PreparedCallGraph(graph, compiled, by_path, definitions, configs, facts,
                              node_calls, schemas_for_types(types, catalogs=catalogs))
 
@@ -122,16 +139,15 @@ def _collect_calls(subject, *, subjects, catalogs, target, calls, types):
         types.update(item.type for item in (*(entry.inputs or ()), *(entry.outputs or ())))
     for node in graph.nodes:
         path = (*subject.call_path, node.id)
+        descriptor = catalogs.nodes.get(node.definition_id)
         types.update(item.type for item in (*node.requires, *node.provides))
         if node.status == STATUS_PLANNED:
             if target is not None:
                 raise ProjectBuildError("VF_AOT_PLANNED_NODE", "planned nodes cannot target JavaScript", path)
             continue
-        is_loop = node.definition_id in LOOP_DEFINITION_IDS
-        key = node.loop.body if is_loop else node.definition_id
+        from vibeflow.core.nodeset_dependencies import nodeset_call_target
+        key = nodeset_call_target(node)
         nodeset = subject.available_nodeset_types.get(key)
-        if is_loop and nodeset is None:
-            raise ProjectBuildError("VF_AOT_NODESET", f"unknown nodeset '{key}'", path)
         if nodeset is not None:
             behavior = effective_planned_behavior(node, nodeset)
             if nodeset.status == STATUS_PLANNED or behavior.kind != "blocking":
@@ -142,8 +158,8 @@ def _collect_calls(subject, *, subjects, catalogs, target, calls, types):
                 chain = [subjects[path[:depth]].definition.type_key for depth in range(1, len(path))]
                 raise ProjectBuildError("VF_AOT_NODESET_RECURSION",
                     "recursive nodeset calls cannot target AOT: " + " -> ".join((*chain, key)), path)
-            continue
-        descriptor = catalogs.nodes.get(node.definition_id)
+            if descriptor is None or descriptor.flow_kind.compiler.bind_composite is None:
+                continue
         if descriptor is None:
             raise ProjectBuildError("VF_AOT_NODE_UNKNOWN", f"node type '{node.definition_id}' has no descriptor", path)
         for base_lib_id in descriptor.base_libs:

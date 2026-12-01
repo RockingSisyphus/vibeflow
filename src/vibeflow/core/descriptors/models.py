@@ -328,8 +328,11 @@ class NodeDescriptor:
     rulesets: tuple | None = None
     presentation: Mapping[str, Any] = field(default_factory=dict)
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    link_adapter: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.link_adapter, bool):
+            raise DescriptorModelError("node.link_adapter must be a boolean")
         _required_text(self.node_type, field_name="node.node_type")
         object.__setattr__(
             self,
@@ -422,6 +425,8 @@ class NodeDescriptor:
             payload["rulesets"] = selection_data(self.rulesets)
         payload["presentation"] = thaw_json(self.presentation)
         payload["metadata"] = thaw_json(self.metadata)
+        if self.link_adapter:
+            payload["link_adapter"] = True
         return payload
 
 def _validate_implementation_coverage(

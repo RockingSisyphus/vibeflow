@@ -47,7 +47,7 @@
       },
       {
         "id": "route",
-        "definition_id": "sandbox.route_decision",
+        "definition_id": "sandbox.route_by_threshold",
         "display_name": "Route",
         "description": "Runs route.",
         "config": {

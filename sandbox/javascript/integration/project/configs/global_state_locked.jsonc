@@ -1,0 +1,58 @@
+{
+  "pipeline": {
+    "nodes": [
+      {
+        "id": "start",
+        "definition_id": "sandbox.terminal",
+        "display_name": "Start",
+        "description": "Starts the shared-state workflow."
+      },
+      {
+        "id": "state",
+        "definition_id": "sandbox.global_state_counter",
+        "display_name": "Update state",
+        "description": "Updates the application counter."
+      },
+      {
+        "id": "end",
+        "definition_id": "sandbox.terminal",
+        "display_name": "End",
+        "description": "Ends the shared-state workflow."
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "state",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "state",
+        "to": "end",
+        "schedule": true,
+        "transfer": true
+      }
+    ],
+    "outputs": [
+      {
+        "type": "sandbox.math.result",
+        "cardinality": "exactly_one",
+        "display_name": "Change count",
+        "as": "count"
+      }
+    ],
+    "execution_lock": {
+      "key": "sandbox.global-state.serial"
+    }
+  },
+  "plugins": [
+    {
+      "source": {
+        "kind": "file",
+        "ref": "plugins/code_plugin/plugin.ts",
+        "export": "plugin"
+      }
+    }
+  ]
+}

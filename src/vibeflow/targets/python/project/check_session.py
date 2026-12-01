@@ -3,13 +3,20 @@
 A session belongs to one explicit check/run boundary. Its caches are discarded
 at that boundary; a bare registry lookup never creates persistent eligibility.
 """
+from __future__ import annotations
+
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Mapping
 
 from vibeflow.core.config.binding import GraphConfigBindings
+from vibeflow.core.descriptors.models import SourceLocator
 from vibeflow.core.models import CoreCompilation
 from vibeflow.targets.shared.facts import fact_key
 from vibeflow.targets.python.project.fact_views import PythonFacts
+
+if TYPE_CHECKING:
+    from vibeflow.targets.python.runtime.flow_plugins import CheckedFlowSource
 
 
 @dataclass(frozen=True)
@@ -17,6 +24,7 @@ class CheckedPythonScope:
     compilation: CoreCompilation
     config: GraphConfigBindings
     planned: tuple[dict[str, object], ...]
+    flow_sources: Mapping[SourceLocator, CheckedFlowSource]
 
 
 class PythonCheckSession:

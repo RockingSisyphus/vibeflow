@@ -7,7 +7,7 @@ from vibeflow.targets.python.sdk.source_namespace import source_namespace
 from vibeflow.targets.python.sdk.resources import ResourceDefinition
 
 
-_RESOURCE_CONSTRUCTORS = frozenset({"node", "node_type", "rule", "ruleset", "base_lib",
+_RESOURCE_CONSTRUCTORS = frozenset({"node", "node_type", "flow_kind", "rule", "ruleset", "base_lib",
                                    "data_schema", "ResourceDefinition"})
 
 

@@ -5,7 +5,7 @@ Unknown expressions, cycles and oversized path sets never prove exclusivity.
 """
 from collections import deque
 
-
+from vibeflow.core.conditions import EXCLUSIVE, condition_overlap
 
 class BranchPaths:
     _MAX_PATHS = 128
@@ -28,7 +28,7 @@ class BranchPaths:
                 if not pending[target]:
                     ready.append(target)
         # Cycles and descendants of cycles stay unknown. Never combine facts
-        # from different executions of a decision into an exclusivity proof.
+        # from different executions of a node into an exclusivity proof.
 
     def _paths(self, name):
         incoming = self.incoming.get(name, ())
@@ -53,20 +53,13 @@ class BranchPaths:
         condition = edge.condition
         if condition is None:
             return paths
-        atom = (edge.source, condition.key, condition.operator, condition.literal)
+        atom = (edge.source, condition)
         return tuple((*path, atom) for path in paths)
 
     @staticmethod
     def _conflict(left, right):
-        for source, key, operator, value in left:
-            for other_source, other_key, other_operator, other_value in right:
-                if (source, key) != (other_source, other_key):
-                    continue
-                if operator == other_operator == "==" and value != other_value:
-                    return True
-                if {operator, other_operator} == {"==", "!="} and value == other_value:
-                    return True
-        return False
+        return any(source == other_source and condition_overlap(condition, other_condition) == EXCLUSIVE
+                   for source, condition in left for other_source, other_condition in right)
 
     def exclusive(self, left_edge, right_edge):
         left, right = self.deliveries(left_edge), self.deliveries(right_edge)

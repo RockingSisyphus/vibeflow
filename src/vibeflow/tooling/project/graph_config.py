@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 from typing import Any, Mapping
 
-from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, NodeCallSpec
+from vibeflow.core.flow import GraphConfig, NodeCallSpec
 from vibeflow.core.config.graph import parse_graph_config_data
 from vibeflow.tooling.project.diagnostic_sink import emit_core_diagnostic
 
@@ -74,9 +74,9 @@ def _nodeset_reference_targets(nodes: tuple[NodeCallSpec, ...]) -> tuple[str, ..
     return tuple(
         sorted(
             {
-                node.loop.body
+                node.link.ref
                 for node in nodes
-                if node.definition_id in LOOP_DEFINITION_IDS and node.loop.body
+                if node.link is not None and node.link.kind == "nodeset"
             }
         )
     )

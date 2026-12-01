@@ -6,7 +6,7 @@ import inspect
 from pathlib import Path
 from typing import Any, Mapping
 
-from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow_kinds import DEFAULT_FLOW_KIND, FlowCompiler
 from vibeflow.core.descriptors.decode import decode_resource
 from vibeflow.core.descriptors.models import SourceLocator, DescriptorModelError
 from vibeflow.core.rules.models import RuleCall, RuleRelation, RulesetDescriptor
@@ -131,11 +131,18 @@ def data_schema(*, type_key: str, schema, **options):
 
 
 
-def node_type(*, id: str, flow_kind: FlowKind = FlowKind.PROCESS, **options):
+def flow_kind(*, id: str, compiler: FlowCompiler | None = None):
+    """Contribute a flow kind and its shared compile-time implementation."""
+    if compiler is not None and not isinstance(compiler, FlowCompiler):
+        raise TypeError("flow_kind.compiler must be a FlowCompiler")
+    resource = _declare("flow_kind", {"id": id})
+    from dataclasses import replace
+    return replace(resource, implementation=compiler)
+
+
+def node_type(*, id: str, flow_kind: str = DEFAULT_FLOW_KIND, **options):
     """Declare an implementation-free NodeType shell owned by a Plugin."""
-    if not isinstance(flow_kind, FlowKind):
-        raise TypeError("node_type.flow_kind must be a FlowKind")
-    return _declare("node_type", {"id": id, "flow_kind": flow_kind.value, **options})
+    return _declare("node_type", {"id": id, "flow_kind": flow_kind, **options})
 
 
 def base_lib(*, id: str, source=None, **options):
@@ -150,5 +157,5 @@ def lifecycle(*, id: str, type: str, source=None, **options):
 
 
 
-__all__ = ["ResourceDefinition", "rule", "ruleset", "data_schema", "node_type",
+__all__ = ["ResourceDefinition", "rule", "ruleset", "data_schema", "node_type", "flow_kind",
            "base_lib", "lifecycle",  "RuleCall", "RuleRelation", "SourceLocator", "RulesetDescriptor"]

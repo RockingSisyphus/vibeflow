@@ -23,67 +23,48 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.until_done_history",
         "display_name": "Increment until four",
         "description": "Carries and collects values until the body reports done.",
-        "requires": [
-          {
-            "type": "sandbox.loop.value",
-            "cardinality": "exactly_one",
-            "display_name": "Loop value"
-          }
-        ],
-        "provides": [
-          {
-            "key": "result",
-            "type": "sandbox.loop.result",
-            "display_name": "Loop result"
-          },
-          {
-            "key": "history",
-            "type": "sandbox.loop.history",
-            "display_name": "Loop history"
-          },
-          {
-            "key": "iterations",
-            "type": "sandbox.loop.iterations",
-            "display_name": "Iterations"
-          }
-        ],
-        "loop": {
-          "body": "sandbox.loop_until_body",
-          "max_iterations": 5,
-          "stop_when": {
-            "from": "done",
-            "equals": true
-          },
-          "carry": [
-            {
-              "from": "sandbox.loop.value",
-              "as": "sandbox.loop.value",
-              "update": "next"
-            }
-          ],
-          "collect": [
-            {
-              "from": "next",
-              "as": "history"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "sandbox.loop.value",
-              "as": "result"
+        "link": {
+          "kind": "nodeset",
+          "ref": "sandbox.loop_until_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "stop_when": {
+              "from": "done",
+              "equals": true
             },
-            {
-              "from": "history",
-              "as": "history"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "iterations"
-            }
-          ]
+            "carry": [
+              {
+                "from": "sandbox.loop.value",
+                "as": "sandbox.loop.value",
+                "update": "next"
+              }
+            ],
+            "collect": [
+              {
+                "from": "next",
+                "as": "history"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "sandbox.loop.value",
+                "as": "result"
+              },
+              {
+                "from": "history",
+                "as": "history"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "iterations"
+              }
+            ]
+          }
         }
       },
       {

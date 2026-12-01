@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -26,6 +27,8 @@ from .run_execution import RunExecution
 from vibeflow.targets.python.runtime.observation import observe_run
 from vibeflow.targets.python.runtime.run_resources import RuntimeResources
 from vibeflow.targets.python.sdk.loading import source_paths
+
+_call_signal = ContextVar("vibeflow_call_signal", default=None)
 
 
 class PipelineRuntime(
@@ -77,6 +80,7 @@ class PipelineRuntime(
         from .lifecycle import CancellationSignal
         self._signal = CancellationSignal()
         self._owns_run = True
+        self._flow_scopes = None
         self._has_run = False
         self._reset_execution_lock_state()
 
@@ -104,12 +108,30 @@ class PipelineRuntime(
         runtime.workflow = parent.workflow
         runtime._signal = parent._signal
         runtime._owns_run = False
+        runtime._flow_scopes = None
         runtime._reset_execution_lock_state()
         return runtime
 
     def request_stop(self, reason=None):
         """Request cooperative cancellation; run() returns only after actual cleanup."""
         self._signal.request_stop(reason)
+
+    @property
+    def _signal(self):
+        scope = _call_signal.get()
+        return scope[1] if scope is not None and scope[0] is self else self._base_signal
+
+    @_signal.setter
+    def _signal(self, signal):
+        self._base_signal = signal
+
+    @contextmanager
+    def _with_call_signal(self, signal):
+        token = _call_signal.set((self, signal))
+        try:
+            yield
+        finally:
+            _call_signal.reset(token)
 
     @property
     def entry_mode(self):
@@ -124,14 +146,19 @@ class PipelineRuntime(
         if not self._owns_run:
             return self._run_observed(initial)
         with self._observe_invocation(signal):
-            resources = self._resources
-            if resources is None:
-                return self._run_observed(initial)
-            with source_paths(resources.source_roots):
-                plugins = resources.create_plugins(None)
-                with plugin_lifetime(plugins, signal=self._signal), self._active_plugins(plugins):
-                    self._assert_entry_mode("sync")
-                    return self._run_observed(initial)
+            return self._run_observed(initial)
+
+    @contextmanager
+    def _runtime_plugin_scope(self):
+        resources = self._resources if self._owns_run else None
+        if resources is None:
+            yield
+            return
+        with source_paths(resources.source_roots):
+            plugins = resources.create_plugins(None)
+            with plugin_lifetime(plugins, signal=self._signal), self._active_plugins(plugins):
+                self._assert_entry_mode("sync")
+                yield
 
     def _set_plugins(self, plugins):
         self._plugin_registry = plugins
@@ -183,26 +210,27 @@ class PipelineRuntime(
 
     def _run_observed(self, initial: Mapping[str, Any] | None = None) -> RunResult:
         with RunExecution(self, initial) as run:
-            try:
-                self._begin_execution_lease()
-                run.start()
-                if self._owns_run:
-                    self._call_runtime_plugins("before_run", dict(run.inputs))
-                    self._signal.throw_if_aborted()
-                execute_graph(self, run.state)
-                run.publish_outputs()
-                if self._owns_run:
-                    self._call_runtime_plugins("after_run", *run.after_run_args())
-                run.finish()
-            except BaseException as error:
-                failure = run.record_error(error)
-                if failure is not None:
-                    with preserve_failure(failure):
-                        if args := run.failure_hook_args():
-                            self._call_runtime_plugins("run_failed", *args, primary=failure)
-                    if failure is error:
-                        raise
-                    raise failure
+            self._begin_execution_lease()
+            run.lease_started = True
+            with self._runtime_plugin_scope():
+                try:
+                    run.start()
+                    if self._owns_run:
+                        self._call_runtime_plugins("before_run", dict(run.inputs))
+                        self._signal.throw_if_aborted()
+                    execute_graph(self, run.state)
+                    run.publish_outputs()
+                    if self._owns_run:
+                        self._call_runtime_plugins("after_run", *run.after_run_args())
+                except BaseException as error:
+                    failure = run.record_error(error)
+                    if failure is not None:
+                        with preserve_failure(failure):
+                            if args := run.failure_hook_args():
+                                self._call_runtime_plugins("run_failed", *args, primary=failure)
+                        if failure is error:
+                            raise
+                        raise failure
         return run.result
 
     def _assert_entry_mode(self, mode):
@@ -224,38 +252,9 @@ class PipelineRuntime(
                 if any(inspect.iscoroutinefunction(getattr(plugin, name, None)) for name in (*self._hook_plan.__dataclass_fields__, "dispose")):
                     raise NodeContractError("VF_ENTRY_MODE_PLUGIN_SUSPEND_IN_SYNC", "sync workflow has asynchronous runtime lifecycle")
 
-    def _record_global_state_change_warning(self, failure: str) -> None:
-        lease = self._lease
-        changed_nodes = (
-            list(lease.global_state_nodes)
-            if lease is not None
-            else list(self._global_state_nodes)
-        )
-        if changed_nodes and (
-            lease is None or not lease.state_change_reported
-        ):
-            self._record_runtime_event(
-                "global_state_may_have_changed",
-                (
-                    self._global_state_nodes[-1]
-                    if self._global_state_nodes
-                    else changed_nodes[-1]
-                ),
-                "global_state",
-                failure=failure,
-                details={
-                    **self._lease_details(),
-                    "nodes": changed_nodes,
-                },
-            )
-            if lease is not None:
-                lease.state_change_reported = True
-
     def _reset_run_state(self) -> None:
         self.trace = RuntimeTrace(trace_path=str(self._trace_file_path()), retain_details=self.runtime_options.trace != "off")
         self._node_runs = {name: 0 for name in self._plan.order}
-        self._global_state_started = False
-        self._global_state_nodes = []
 
     def _trace_file_path(self) -> Path:
         if self._trace_sink is not None:

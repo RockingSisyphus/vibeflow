@@ -1,8 +1,9 @@
 """Prepare a portable workflow, then bind it to Python runtime objects."""
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from inspect import signature
+from pathlib import Path
 from typing import Mapping
 
 from vibeflow.block_compiler import WorkflowPlan, compile_graph_plan
@@ -11,9 +12,10 @@ from vibeflow.core.compiler import CoreCompilations
 from vibeflow.core.config.binding import bind_graph_config
 from vibeflow.core.config.scope import normalize_node_config_overrides
 from vibeflow.core.descriptors.json_values import thaw_json
-from vibeflow.core.flow import GraphConfig, LOOP_DEFINITION_IDS, LoopSpec, LoopStopWhenSpec
+from vibeflow.core.flow import GraphConfig
 from vibeflow.core.models import CoreCompilation, ImplementationFact
 from vibeflow.core.planned import effective_planned_behavior
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
 from vibeflow.targets.python.project.check_session import current_python_check
 from vibeflow.targets.python.project.compiler import GraphCompiler
 
@@ -24,12 +26,14 @@ class PreparedPythonWorkflow:
     workflow: WorkflowPlan
     graph: GraphConfig
     globals: Mapping[str, Mapping[str, object]]
+    flow_module_origins: Mapping[str, Path] = field(default_factory=dict)
 
 
 def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_config=None, node_config_overrides=None,
                             entry=None, for_execution=False, allow_planned_stub=False,
                             core_compilations: CoreCompilations | None = None):
     from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
+    from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources
 
     try:
         overrides = normalize_node_config_overrides(node_config_overrides or {})
@@ -47,6 +51,23 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
     elif selection is not None:
         compilation = project_execution_entry(compilation, selection)
     graph, compiled = compilation.workflow.graph, compilation.compiled_graph
+    if checked is not None:
+        flow_sources, source_findings = checked.flow_sources, ()
+    else:
+        flow_sources, source_findings = check_flow_sources(compiled.execution_domains,
+            source_roots=getattr(registry, "source_roots", ()) or (graph.project_root,))
+    errors = tuple(item for item in (*compilation.findings, *source_findings) if item.severity == "error")
+    if errors:
+        from vibeflow.targets.python.project.registry import NodeRegistryError
+        raise NodeRegistryError(errors[0].message, findings=errors)
+    domains = compiled.execution_domains
+    def resolved(source):
+        return flow_sources[source].locator if source is not None else None
+
+    compiled = replace(compiled, execution_domains=replace(domains, flow_executions={
+        path: replace(plan, runtime=resolved(plan.runtime), composite_runtime=resolved(plan.composite_runtime))
+        for path, plan in domains.flow_executions.items()
+    }))
     if checked is None or overrides:
         available = set(registry.available())
         config = bind_graph_config(graph, lambda key: registry.descriptor(key) if key in available else None,
@@ -65,17 +86,21 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
         path = subject.call_path
         artifact = None if not path else GraphCompiler().compile_with_findings(
             subject.graph, registry=registry, owner=subject.owner, call_path=path,
-            implementation_facts=facts, compilations=core_compilations)
+            implementation_facts=facts, compilations=core_compilations,
+            checked_execution=compiled.execution_domains.for_block(path))
         current = artifact.workflow.graph if artifact is not None else graph
         current_compiled = artifact.compiled_graph if artifact is not None else compiled
         key = _block_id(path)
         compilations[path] = current_compiled
         globals_by_block[key] = config.scopes[path]
         for spec in current.nodes:
-            nodeset = current.nodeset_types.get(spec.loop.body if spec.definition_id in LOOP_DEFINITION_IDS else spec.definition_id)
-            if (spec.definition_id in LOOP_DEFINITION_IDS or nodeset is not None
-                    ) and effective_planned_behavior(spec, nodeset).kind != 'python_stub':
-                call_facts[(*path,spec.id)] = ImplementationFact(spec.definition_id,
+            call_path = (*path, spec.id)
+            execution = compiled.execution_domains.flow_executions.get(call_path)
+            if execution is not None and execution.composite_runtime is not None:
+                continue
+            nodeset = current.nodeset_types.get(nodeset_call_target(spec))
+            if nodeset is not None and effective_planned_behavior(spec, nodeset).kind != 'python_stub':
+                call_facts[call_path] = ImplementationFact(spec.definition_id,
                     completion='suspend' if graph.entry_mode == 'async' else 'immediate',
                     executor='event_loop' if graph.entry_mode == 'async' else 'current')
     try:
@@ -87,7 +112,9 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
         from vibeflow.targets.python.runtime.helpers import assert_planned_runtime_allowed, planned_items
         planned = checked.planned if checked is not None else planned_items(graph)
         assert_planned_runtime_allowed(planned, allow_stub=allow_planned_stub)
-    return PreparedPythonWorkflow(workflow, graph, globals_by_block)
+    module_origins = {source.locator.ref: source.environment_path for source in flow_sources.values()
+                      if source.environment_path is not None}
+    return PreparedPythonWorkflow(workflow, graph, globals_by_block, module_origins)
 
 
 def select_python_entry(prepared, entry=None):
@@ -102,7 +129,8 @@ def select_python_entry(prepared, entry=None):
     return replace(prepared, workflow=workflow, graph=graph)
 
 
-def bind_python_workflow(prepared, *, source_hash_for_path=None, root_block_trace_available=True):
+def bind_python_workflow(prepared, *, source_roots=(), namespaces=None, source_hash_for_path=None,
+                         root_block_trace_available=True):
     """Bind executable facts and the native inputs specific to Python."""
     from vibeflow.core.readiness import incoming_routes
     from vibeflow.targets.python.runtime.block_observation import graph_trace_failures
@@ -111,6 +139,15 @@ def bind_python_workflow(prepared, *, source_hash_for_path=None, root_block_trac
 
     workflow = prepared.workflow
     trace_failures = graph_trace_failures(workflow)
+    from vibeflow.targets.python.runtime.flow_plugins import bind_flow_runtime
+    roots = tuple(dict.fromkeys(Path(root).resolve() for root in source_roots))
+    namespaces = {} if namespaces is None else namespaces
+    references = dict.fromkeys(
+        reference for block in workflow.blocks for call in block.nodes
+        for reference in (call.flow_runtime, call.composite_runtime) if reference is not None
+    )
+    runtimes = {reference: bind_flow_runtime(reference, roots=roots, namespaces=namespaces)
+                for reference in references}
 
     def bind(block_id, body):
         block = workflow.block(block_id)
@@ -140,13 +177,14 @@ def bind_python_workflow(prepared, *, source_hash_for_path=None, root_block_trac
             frames[call.id] = NodeFrame(
                 id=call.id, definition_id=call.definition_id, node=None,
                 requires=call.requires, provides=call.provides, params=call.params.to_value(),
-                global_config=global_template if is_stub or not (call.is_nodeset or call.is_loop) else None,
+                global_config=global_template if is_stub or not call.is_nodeset or call.link_kind else None,
                 max_concurrency=call.max_concurrency,
                 incoming=tuple(incoming.get(call.id, ())), outgoing=tuple(outgoing.get(call.id, ())),
-                flow_kind=call.flow_kind, is_nodeset=call.is_nodeset, is_loop=call.is_loop,
+                flow_scope=runtimes.get(call.flow_runtime), is_nodeset=call.is_nodeset, link_kind=call.link_kind,
                 status=call.status, effect_scope="unconstrained" if is_stub else call.effect_scope,
-                nodeset_type_id=call.nodeset_type_id, exports=call.exports,
-                loop_spec=_runtime_loop(subplan.block.loop if subplan is not None else None),
+                nodeset_type_id=call.nodeset_type_id,
+                composite_strategy=runtimes.get(call.composite_runtime),
+                composite_options=call.composite_options.to_value(),
                 execution_lock=call.execution_lock, subplan=subplan,
                 workflow_operations=call.workflow_operations.to_value(), completion=call.completion,
                 planned_stub_module=stub_module, planned_stub_path=stub_path, planned_stub_hash=stub_hash,
@@ -171,19 +209,12 @@ def bind_node_instances(plan, registry):
     for frame in plan.frames.values():
         if frame.subplan is not None:
             frame = replace(frame, subplan=bind_node_instances(frame.subplan, registry))
-        elif not (frame.is_nodeset or frame.is_loop or frame.is_planned_stub):
+        if frame.link_kind or not (frame.is_nodeset or frame.is_planned_stub):
             node = registry.get(frame.definition_id)()
+            if frame.link_kind:
+                for name in ("link_inputs", "link_outputs"):
+                    if not callable(getattr(node, name, None)):
+                        raise PipelineRuntimeError(f"node '{frame.id}' must implement {name}")
             frame = replace(frame, node=node, accepts_context=len(signature(node.run_pure).parameters) == 3)
         frames[frame.id] = frame
     return replace(plan, frames=frames)
-
-
-def _runtime_loop(loop):
-    if loop is None:
-        return LoopSpec()
-    stop = loop.stop_when
-    return LoopSpec(
-        body=loop.body_type_key, max_iterations=loop.max_iterations, stop_after=loop.stop_after or 0,
-        stop_when=LoopStopWhenSpec(stop.key, stop.literal) if stop is not None else LoopStopWhenSpec(),
-        carry=loop.carry, collect=loop.collect, outputs=loop.outputs,
-    )

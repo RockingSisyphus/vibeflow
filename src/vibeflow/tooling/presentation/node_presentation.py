@@ -38,7 +38,7 @@ def resolve_presentation(
     """Apply the declared type, graph and operation facts, and explicit styles."""
     native_class = native_class or ("externalDependency" if _get(descriptor, "external", False) else "defaultNode")
     native = SYSTEM_STYLE_COLORS[native_class]
-    native_shape = {"loopNode": "trap-b", "nodesetNode": "fr-rect"}.get(native_class, "rect")
+    native_shape = {"nodesetNode": "fr-rect"}.get(native_class, "rect")
     values = {"fill": native.fill, "stroke": native.stroke, "text": native.text, "shape": native_shape}
     sources = dict.fromkeys(values, "native")
     operations = {item["operation"] for item in node_operations(node, descriptor)}
@@ -60,7 +60,7 @@ def resolve_presentation(
 
     if resource_kind != "node":
         values["shape"] = "fr-rect" if resource_kind == "base_lib" else "hex"
-    if resource_kind == "node" and native_class not in {"loopNode", "nodesetNode"}:
+    if resource_kind == "node" and native_class not in {"nodesetNode"}:
         node_type = getattr(node, "resolved_type", None) or getattr(descriptor, "type_descriptor", None)
         if node_type is not None:
             type_style = dict(node_type.presentation)
@@ -82,9 +82,9 @@ def _parallel_call(node: object | None, compiled: object | None) -> bool:
         return False
     name = _get(node, "id", "")
     edges = compiled.schedule_edges
-    outgoing = {edge.target for edge in edges if edge.source == name}
+    dispatch = compiled.dispatches.get(name)
     incoming = {edge.source for edge in edges if edge.target == name}
-    return len(outgoing) > 1 or (_get(node, "join_policy", "") == "all" and len(incoming) > 1)
+    return (dispatch is not None and not dispatch.exclusive) or (_get(node, "join_policy", "") == "all" and len(incoming) > 1)
 
 
 def registry_descriptor(registry: object | None, definition_id: str) -> object | None:

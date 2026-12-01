@@ -5,7 +5,7 @@ import hashlib
 import json
 from typing import Any, Mapping
 
-from vibeflow.block_compiler.model import WorkflowPlan
+from vibeflow.block_compiler.model import SourceRef, WorkflowPlan
 from vibeflow.core.workflows.coordination import workflow_descriptor
 from vibeflow.targets.javascript.frontend.bindings import JavascriptBindingPlan
 from vibeflow.targets.javascript.frontend.declarations import (
@@ -23,13 +23,14 @@ from vibeflow.targets.javascript.frontend.emission_view import (
     module_specifier,
 )
 from vibeflow.targets.javascript.frontend.errors import AotPlanError
+from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources, resolve_flow_runtimes
 
 from vibeflow.targets.javascript.frontend.schema import (
     JavascriptJsonValueError,
     validate_javascript_json_value,
 )
 from vibeflow.targets.javascript.frontend.codegen_generator import StaticWorkflowEmitter
-from vibeflow.targets.javascript.frontend.templates import RUNTIME_SOURCE
+from vibeflow.targets.javascript.frontend.templates import runtime_source
 
 
 @dataclass(frozen=True)
@@ -48,9 +49,11 @@ def emit_workflow_module(
     *,
     javascript_bindings: JavascriptBindingPlan,
     workflow_reference=None,
+    flow_runtime_sources: FlowRuntimeSources | None = None,
 ) -> EmittedWorkflow:
     """Emit a side-effect-free ESM module from a canonical plan and bindings."""
     workflow = bound_workflow_view(plan, javascript_bindings)
+    sources = flow_runtime_sources or resolve_flow_runtimes(plan)
 
     runtime_plugins = tuple(
         _plugin_binding_value(item) for item in javascript_bindings.runtime_plugins
@@ -65,6 +68,7 @@ def emit_workflow_module(
         serializable,
         bindings=bindings,
         modules=modules,
+        runtime_modules=sources.modules,
     )
     try:
         validate_javascript_json_value(serializable)
@@ -130,7 +134,7 @@ def emit_workflow_module(
         )
     source_parts = [
         "\n".join(import_lines),
-        RUNTIME_SOURCE,
+        runtime_source(sources),
         plugin_source,
         static_source,
         public_entry,
@@ -161,7 +165,16 @@ def _bind_implementations(
     *,
     bindings: dict[tuple[str, str], str],
     modules: list[str],
+    runtime_modules: Mapping[SourceRef, tuple[str, str]],
 ) -> None:
+    def register(module, exported):
+        key = (module_specifier(module), exported)
+        if key not in bindings:
+            bindings[key] = f"impl:{len(bindings)}"
+            if key[0] not in modules:
+                modules.append(key[0])
+        return bindings[key]
+
     def bind(
         node: EmissionNode,
         node_payload: dict[str, Any],
@@ -169,16 +182,11 @@ def _bind_implementations(
     ) -> None:
         if node.implementation is not None:
             implementation = node.implementation
-            module = module_specifier(implementation.module)
-            binding_key = (module, implementation.export)
-            binding = bindings.get(binding_key)
-            if binding is None:
-                binding = f"impl:{len(bindings)}"
-                bindings[binding_key] = binding
-                if module not in modules:
-                    modules.append(module)
-            node_payload["implementation_id"] = binding
+            node_payload["implementation_id"] = register(implementation.module, implementation.export)
             node_payload["implementation"] = implementation.to_dict()
+        if node.composite_runtime is not None:
+            node_payload["composite_runtime_id"] = register(
+                *runtime_modules[node.composite_runtime])
         if node.subplan is None:
             return
         child_payload = node_payload.get("subplan")

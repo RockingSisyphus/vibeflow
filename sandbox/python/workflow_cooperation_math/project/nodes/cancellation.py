@@ -4,7 +4,7 @@ from vibeflow.targets.python.sdk import node
 
 
 
-@node(id="math.choose",node_type="vibeflow.type.decision",contract={
+@node(id="math.choose",node_type="vibeflow.type.process",contract={
     "requires":[{"type":"math.seed","cardinality":"exactly_one","display_name":"Seed"}],
     "provides":[{"key":"stop_route","type":"math.stop","display_name":"Stop"}],
     "input_semantics":{"math.seed":["Requested execution path"]},"output_semantics":{"stop_route":["Choose explicit Kill or normal continuation"]}})

@@ -10,7 +10,7 @@ export interface NodeRunContext {
 export type WorkflowOperation =
   | {readonly operation: "call"; readonly wait?: boolean}
   | {readonly operation: "invoke_sync" | "wait" | "send" | "receive" | "kill"};
-export interface NodeOptions<Context = NodeRunContext> extends Options {id: string; node_type: string; flow_kind?: never; contract: Readonly<Record<string, unknown>>; workflow_operations?: readonly WorkflowOperation[]; run?: (inputs: any, params: any, context: Context) => any}
+export interface NodeOptions<Context = NodeRunContext> extends Options {id: string; node_type: string; flow_kind?: never; contract: Readonly<Record<string, unknown>>; workflow_operations?: readonly WorkflowOperation[]; link_adapter?: boolean; link_inputs?: (inputs: any, params: any) => Readonly<Record<string, unknown>>; link_outputs?: (outputs: any, params: any) => Readonly<Record<string, unknown>>; run?: (inputs: any, params: any, context: Context) => any}
 
 export function defineNode<T extends NodeOptions>(options: T): Resource & Readonly<Pick<T, "run">>;
 // Named implementations keep their specialized context for the AOT contract check.

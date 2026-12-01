@@ -1,5 +1,5 @@
 import {defineNode} from "@vibeflow/plugin";
-export const route_node = defineNode({"node_type":"vibeflow.type.decision",
+export const route_node = defineNode({"node_type":"vibeflow.type.process",
   "id": "math.route",
   "display_name": "Route",
   "description": "Route in the composite formula.",

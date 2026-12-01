@@ -43,7 +43,7 @@ Config 描述工作流中的调用实例、公共输入输出、资源选择和�
 
 每个调用实例必须有非空 `display_name` 和 `description`。`id` 在当前作用域唯一，`definition_id` 指向 业务 Node 的 `id`、NodesetType 的 `type_key` 或系统类型。
 
-已实现普通 Node 和 Nodeset 调用不在 Config 重复写 `requires` / `provides`。planned Node、`vibeflow.loop.while` 以及 pipeline 公共输入输出继续显式声明其结构。计划叶节点在调用配置中直接填写 `node_type` 和契约。计划 Nodeset 和 Loop 通过 `definition_id` 标识复合块。
+已实现的 Node 和 Nodeset 从定义读取 `requires` / `provides`。planned Node 以及 pipeline 公共输入输出在 Config 中显式声明其结构。计划叶节点在调用配置中直接填写 `node_type` 和契约。直接 Nodeset 调用用 `definition_id` 指向 NodesetType。Loop 等复合调用用 `definition_id` 选择外层 Node，另用 `link` 绑定内部 Node 或 Nodeset。
 
 Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。每个 `pipeline.inputs` 项都必须显式写布尔值 `required`：`true` 要求调用时提供该 key，`false` 允许省略；两者都拒绝未声明的输入 key。省略 `inputs` 或声明空列表时，调用输入只能是 `{}`。`required` 不能省略或写成 `null`。
 
@@ -67,7 +67,7 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 {"from": "trigger", "to": "save", "schedule": true, "transfer": false}
 ```
 
-`schedule: true` 激活下游调用，`transfer: true` 把源节点的匹配类型数据投递给该目标。至少一个字段为 `true`。调度和传递只沿配置声明的边发生。跨 Decision 给下游分支送辅助数据时，使用 `schedule: false, transfer: true`。选中分支的调度边仍负责触发目标。
+`schedule: true` 激活下游调用，`transfer: true` 把源节点的匹配类型数据投递给该目标。至少一个字段为 `true`。跨分支给下游送辅助数据时，使用 `schedule: false, transfer: true`。选中分支的调度边负责触发目标。
 
 已触发的调用等必需数据到齐才执行。默认合流规则与 `join_policy: "any_active"` 相同，由任一已激活的入调度边触发。并行分支需要等全部调度前驱时，在汇合调用写 `join_policy: "all"`。工作流公共输入另由 `pipeline.inputs` 声明。
 
@@ -75,15 +75,15 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 只有起点、终点、`when`、`schedule`、`transfer` 全部相同的重复声明会合并。同一对节点可以声明多条路线，每条路线分别按自己的条件和角色生效。同一次输出即使匹配多条路线，也只会向同一目标触发一次、投递同一份 envelope 一次。
 
-## Decision
+## 条件边
 
-Decision Node 选择 `node_type="vibeflow.type.decision"`，提供 route-like 输出，例如 `flow.route`。每条出边都必须写明 `when`。
+节点可以在任意出边上填写 `when`。条件读取源节点本次调用的输入或输出。条件命中后，边按声明执行调度、数据传递或两者。省略 `when` 时，该边在源节点完成后直接生效。
 
 ```jsonc
 {"from": "route", "to": "accept", "when": "flow.route == 'accept'", "schedule": true, "transfer": true}
 ```
 
-分支值由业务实现与项目测试负责；VibeFlow 检查条件语法、分支拓扑和可达性。
+`when` 使用一次 `==` 或 `!=` 比较，右侧为布尔值或引号包围的字符串。字符串内的比较符按原文匹配，例如 `status == 'pending != ready'`。分支值由业务实现与项目测试负责。VibeFlow 检查条件语法及调度路径的可达性。同一节点的多条调度边可以同时命中，按各条边的条件决定实际执行哪些分支。
 
 ## 可执行结构示例
 

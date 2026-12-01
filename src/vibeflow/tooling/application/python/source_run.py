@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from vibeflow.core.findings import HealthReport
-from vibeflow.core.workflows.entries import choose_entry
 from vibeflow.targets.python.project.check_session import python_check_scope
 from vibeflow.targets.python.project.plugins import instantiate_lifecycle
 from vibeflow.targets.python.project.registry import NodeRegistry
@@ -46,7 +45,7 @@ class _SourceRun:
         return _checked_runtime_binding(action, health=self.health, run_dir=self.run_dir)
 
     @contextmanager
-    def runtime(self, *, entry, delegate_cli, workflow_session, workflow_instance_id):
+    def runtime(self, *, delegate_cli, workflow_session, workflow_instance_id):
         from vibeflow.targets.python.runtime.engine import PipelineRuntime
         from vibeflow.targets.python.sdk.loading import source_paths
 
@@ -67,7 +66,7 @@ class _SourceRun:
                     self.prepared.graph, registry=self.registry, run_dir=self.run_dir,
                     global_config=self.prepared.resources.global_config, runtime_options=self.options,
                     workflow_session=workflow_session, workflow_instance_id=workflow_instance_id,
-                    delegate_cli=delegate_cli, entry=entry, _resources=resources,
+                    delegate_cli=delegate_cli, entry=self.prepared.execution_entry, _resources=resources,
                 ))
             yield runtime
         finally:
@@ -95,19 +94,21 @@ def _prepare_run(config_path, *, workspace, initial, run_root, run_id,
         raise CheckedRunError("run refused: workspace load failed", CheckedRunResult(run_id, run_dir, env))
 
     with python_check_scope(env.registry):
-        prepared = _prepare_workspace_graph(Path(config_path), workspace=workspace, env=env)
+        prepared = _prepare_workspace_graph(Path(config_path), workspace=workspace, env=env,
+                                            for_execution=True, entry=entry)
         if isinstance(prepared, HealthReport):
             _write_refused_artifacts(run_dir, prepared, include_effective_policy=True)
             raise CheckedRunError(f"run refused: health status {prepared.status}", CheckedRunResult(run_id, run_dir, prepared))
         options = _workspace_runtime_options(config_path, workspace=workspace, overrides=runtime_options)
         _write_json(run_dir / "effective_policy.json", prepared.effective_policy.to_dict())
-        selected = choose_entry(prepared.graph.entries, prepared.graph.default_entry, entry)
+        selected = prepared.execution_entry
         health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace,
-            runtime_options=options, rule_phase="run", entry=selected, delegate_cli=delegate_cli)
+            runtime_options=options, rule_phase="run", entry=selected, delegate_cli=delegate_cli,
+            check_architecture_document=selected is None)
         if health.status in {"FAIL", "ERROR"}:
             _write_refused_artifacts(run_dir, health)
             raise CheckedRunError(f"run refused: health status {health.status}", CheckedRunResult(run_id, run_dir, health))
-        presentation = prepared.presentation_for(env.registry)
+        presentation = prepared.presentation_for(env.registry, workspace=workspace)
         refuse_planned_run(run_dir, presentation, health, runtime_options=options)
         write_preflight_artifacts(run_dir, presentation, health)
         yield _SourceRun(config_path, prepared, env.registry, run_dir, options, health)
@@ -124,7 +125,7 @@ def run_workspace_checked(
     with _prepare_run(config_path, workspace=workspace, initial=initial, run_root=run_root, run_id=run_id,
                       runtime_options=runtime_options, delegate_cli=delegate_cli, prepared_run_dir=_prepared_run_dir,
                       entry=entry) as run:
-        with run.runtime(entry=entry, delegate_cli=delegate_cli, workflow_session=workflow_session,
+        with run.runtime(delegate_cli=delegate_cli, workflow_session=workflow_session,
                          workflow_instance_id=workflow_instance_id) as runtime:
             context = runtime.run(initial, signal=signal)
         return run.finish(context, runtime)
@@ -141,7 +142,7 @@ async def run_workspace_checked_async(
     with _prepare_run(config_path, workspace=workspace, initial=initial, run_root=run_root, run_id=run_id,
                       runtime_options=runtime_options, delegate_cli=delegate_cli, prepared_run_dir=_prepared_run_dir,
                       entry=entry) as run:
-        with run.runtime(entry=entry, delegate_cli=delegate_cli, workflow_session=workflow_session,
+        with run.runtime(delegate_cli=delegate_cli, workflow_session=workflow_session,
                          workflow_instance_id=workflow_instance_id) as runtime:
             context = await runtime.run_async(initial, signal=signal)
         return run.finish(context, runtime)

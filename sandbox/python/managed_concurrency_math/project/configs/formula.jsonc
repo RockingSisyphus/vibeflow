@@ -1,0 +1,155 @@
+{
+  "rulesets": [
+    "vibeflow.workflow"
+  ],
+  "plugins": [
+    {
+      "source": {
+        "kind": "file",
+        "ref": "plugins/formula/plugin.py"
+      }
+    }
+  ],
+  "nodeset_imports": [
+    {
+      "path": "alternatives.jsonc"
+    },
+    {
+      "path": "terms.jsonc"
+    },
+    {
+      "path": "expanded_branch.jsonc"
+    }
+  ],
+  "pipeline": {
+    "entry_mode": "async",
+    "inputs": [
+      {
+        "key": "problem",
+        "type": "problem",
+        "required": true,
+        "display_name": "Problem"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "start",
+        "definition_id": "managed_math.terminal",
+        "display_name": "开始",
+        "description": "接收 x、y 和本次计算场景"
+      },
+      {
+        "id": "prepare",
+        "definition_id": "managed_math.prepare",
+        "display_name": "准备操作数",
+        "description": "向计算和补算路线提供原始操作数"
+      },
+      {
+        "id": "formula",
+        "definition_id": "managed_math.outer",
+        "display_name": "并发计算平方",
+        "description": "并行试算直接式和展开式，管理等待、取消及错误",
+        "link": {
+          "kind": "nodeset",
+          "ref": "managed_math.alternatives"
+        }
+      },
+      {
+        "id": "check",
+        "definition_id": "managed_math.check_result",
+        "display_name": "确认所用算法",
+        "description": "读取并发结果，输出实际所用算法和计算报告"
+      },
+      {
+        "id": "recover",
+        "definition_id": "managed_math.recover",
+        "display_name": "补算平方",
+        "description": "用 x² − 2xy + y² 补算"
+      },
+      {
+        "id": "double",
+        "definition_id": "managed_math.double",
+        "display_name": "乘以 2",
+        "description": "将选中路线得到的平方乘以 2"
+      },
+      {
+        "id": "offset",
+        "definition_id": "managed_math.offset",
+        "display_name": "加 3",
+        "description": "加 3 并输出最终结果"
+      },
+      {
+        "id": "end",
+        "definition_id": "managed_math.terminal",
+        "display_name": "结束",
+        "description": "交付 2(x − y)² + 3"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start",
+        "to": "prepare",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "prepare",
+        "to": "formula",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "prepare",
+        "to": "recover",
+        "schedule": false,
+        "transfer": true
+      },
+      {
+        "from": "formula",
+        "to": "check",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "check",
+        "to": "recover",
+        "schedule": true,
+        "transfer": true,
+        "when": "method == 'recovery'"
+      },
+      {
+        "from": "check",
+        "to": "double",
+        "schedule": true,
+        "transfer": true,
+        "when": "method != 'recovery'"
+      },
+      {
+        "from": "recover",
+        "to": "double",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "double",
+        "to": "offset",
+        "schedule": true,
+        "transfer": true
+      },
+      {
+        "from": "offset",
+        "to": "end",
+        "schedule": true,
+        "transfer": false
+      }
+    ],
+    "outputs": [
+      {
+        "type": "result",
+        "as": "result",
+        "display_name": "Result",
+        "cardinality": "exactly_one"
+      }
+    ]
+  }
+}

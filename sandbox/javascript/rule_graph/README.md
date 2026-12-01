@@ -14,7 +14,7 @@ those phases, along with nested includes and local overrides.
 From the repository root, inspect the graph and validate its static checks:
 
 ```sh
-python -m vibeflow review-rules --workspace sandbox/javascript/rule_graph/vibeflow_config.jsonc --config sandbox/javascript/rule_graph/project/configs/calculate.jsonc --node calculate --json
+python -m vibeflow review-rules --workspace sandbox/javascript/rule_graph/vibeflow_config.jsonc --config sandbox/javascript/rule_graph/project/configs/calculate.jsonc --node calculate
 python -m vibeflow validate --workspace sandbox/javascript/rule_graph/vibeflow_config.jsonc --config sandbox/javascript/rule_graph/project/configs/calculate.jsonc --json
 ```
 

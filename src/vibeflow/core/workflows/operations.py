@@ -2,7 +2,6 @@
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from vibeflow.core.constants import FlowKind
 from vibeflow.core.flow import STATUS_PLANNED
 
 OPERATIONS = frozenset({"invoke_sync", "call", "wait", "send", "receive", "kill"})
@@ -29,11 +28,6 @@ def normalize_operations(value):
         if action not in result:
             result.append(action)
     return tuple(MappingProxyType(item) for item in result)
-
-
-def require_workflow_operations(flow_kind, operations):
-    if flow_kind is FlowKind.WORKFLOW and not operations:
-        raise ValueError("Workflow NodeType requires at least one entry in workflow_operations")
 
 
 def node_operations(node, descriptor):

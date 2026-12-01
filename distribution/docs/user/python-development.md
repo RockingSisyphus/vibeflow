@@ -56,7 +56,7 @@ workflow 保留 JSONC 和原生连边，下面是插件选择与 Node 调用片�
 
 默认值支持 JSON 数组、对象及其嵌套组合。SDK 保存只读声明；`run_pure` 每次调用收到原生 `list/dict` 参数副本。默认值和调用点覆盖分别复制，修改本次参数不会影响保存的默认值、调用者的容器或后续运行。
 
-`run_pure` 可以由源码范围内的父类提供。默认规则按 Python 的方法解析顺序检查实际生效的方法，包括其签名和副作用；诊断指向方法所在文件。跨文件父类需按资源归属要求显式登记。Decision 的路由输出可使用 `flow.*` 字段，例如 `flow.backend`，并在原生连边的 `when` 中引用。
+`run_pure` 可以由源码范围内的父类提供。默认规则按 Python 的方法解析顺序检查实际生效的方法，包括其签名和副作用；诊断指向方法所在文件。跨文件父类需按资源归属要求显式登记。节点的出边可用 `when` 引用该调用产生的输出键，例如 `flow.backend`。
 
 纯路径运算可以使用 `from pathlib import PurePath`、`PurePosixPath` 或 `PureWindowsPath`，支持导入别名。默认副作用规则继续检查 Path 的实际 IO 和网络调用；已取得源码的项目 helper 根据函数体检查，reset/close 等名称本身不授予或取消权限。
 
@@ -82,7 +82,7 @@ late_node = node(
 ```bash
 python run.py validate --config python_project/configs/main.jsonc
 python run.py quality --path python_project
-python run.py review-rules --config python_project/configs/main.jsonc --json
+python run.py review-rules --config python_project/configs/main.jsonc
 python run.py inspect-resources --config python_project/configs/main.jsonc --json
 ```
 

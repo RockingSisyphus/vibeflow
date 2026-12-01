@@ -22,7 +22,7 @@ def edge_shape_issues(value, prefix):
         "target": ("CONFIG.SCHEMA.EDGE_ENDPOINT_REMOVED", "use to"),
         "max": ("CONFIG.LOOP_LIMITS.REMOVED", "use pipeline.max_steps"),
         "max_executions": ("CONFIG.LOOP_LIMITS.REMOVED", "use pipeline.max_steps"),
-        "loop": ("CONFIG.LOOPS.REMOVED", "use vibeflow.loop.while nodes"),
+        "loop": ("CONFIG.LOOPS.REMOVED", "use linked calls"),
     }
     for field in sorted(set(value).intersection(deprecated)):
         code, replacement = deprecated[field]

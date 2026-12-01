@@ -22,15 +22,15 @@ compiler 阶段保存一次编译产物：创建、before、after、dispose 各�
 
 ## 最终展示快照
 
-`PreparedPythonPresentation` 保存所选规则完成后的有效 Graph、编译结果、源码资料和只读注册器查询。Architecture、Mermaid 和 HTML 预览共用这一快照。同步与异步源码入口共用运行准备和展示快照，各自使用原生生命周期执行。检查会话在有效图、定义事实、Target 能力和所有者相同的情况下复用子图拓扑。源码运行沿用所选入口的参数和操作事实。
+`PreparedPythonPresentation` 保存所选规则完成后的有效 Graph、编译结果、源码资料和只读注册器查询。Architecture 和 HTML 预览共用这一快照。同步与异步源码入口共用运行准备和展示快照，各自使用原生生命周期执行。检查会话在有效图、定义事实、Target 能力和所有者相同的情况下复用子图拓扑。源码运行沿用所选入口的参数和操作事实。
 
-Mermaid 的 `resources` 参数决定本次调用绘制哪些资源：省略、`None` 或空 mapping 只绘制流程，显式传入时绘制所选资源。共享快照提供编译事实，不替调用者选择展示范围。源码归属及导入关系保留在 Architecture JSONC。
+源码归属及导入关系记录在 Architecture JSONC，HTML 读取这些事实展示实现关系。
 
 展示只查询声明、静态符号位置和已有绑定。延迟实现可以保留 `not_loaded`；其声明定位仍可进入 Architecture。独立展示 API 在传入 Registry 时准备当前事实，因此旧 `compiled` 不能覆盖 Registry 的最新审查结果。正式入口直接传入最终快照。
 
-Architecture 中的 `load_state` 记录生成快照时的观察：`loaded`、`not_loaded` 或 `unknown`。同一架构可能在审查进程尚未绑定实现，而在运行进程已经加载实现。文件与资源源码记录中这些合法状态的变化不触发文档过期；字段缺失、非法状态及源码、归属、规则、样式或来源变化仍参与完整比较。生成头、JSONC 与规范排版继续校验。
+Architecture 中的 `load_state` 记录生成快照时的观察，取值为 `loaded`、`not_loaded` 或 `unknown`。同一架构可能在审查进程尚未绑定实现，而在运行进程已经加载实现。文件与资源源码记录中这些合法状态的变化不触发文档过期。缺少字段、非法状态、记录的源码、归属、样式及来源都参与结构比较，生成头、JSONC 与规范排版也单独校验。
 
-`review` 保留 preflight 的健康报告，写入 Architecture 后检查该文件的内容与规范性，再发布结构化快照并安装独立 HTML 浏览工具，默认不加载 Mermaid。JSON 审查结果写到标准输出；数据发布复用已经完成的检查、编译和展示事实。
+`review` 保留 preflight 的健康报告，写入 Architecture 后检查该文件的内容与规范性，再发布结构化快照并安装独立 HTML 浏览工具。JSON 审查结果写到标准输出；数据发布复用已经完成的检查、编译和展示事实。
 
 ## AST 的内部与公开使用
 

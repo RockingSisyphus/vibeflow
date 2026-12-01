@@ -148,21 +148,30 @@ def architecture_regenerate_command(
     *,
     workspace_path: Path | None = None,
 ) -> str:
+    args, base = _workflow_command(workflow_path, workspace_path, "export-architecture", "architecture")
+    args.extend(("--output", _portable_cli_path(document_path.resolve(), base=base)))
+    return shlex.join(args)
+
+
+def workflow_details_command(workflow_path: Path, workspace_path: Path) -> str:
+    args, _ = _workflow_command(workflow_path, workspace_path, "workflow-details", "workflow-details")
+    return shlex.join(args)
+
+
+def _workflow_command(workflow_path, workspace_path, command, wrapper_command):
     workflow_path = workflow_path.resolve()
-    document_path = document_path.resolve()
     workspace = workspace_path.resolve() if workspace_path is not None else None
     base = workspace.parent if workspace is not None else Path.cwd().resolve()
     workflow_arg = _portable_cli_path(workflow_path, base=base)
-    document_arg = _portable_cli_path(document_path, base=base)
     run_wrapper = base / "run.py"
     if workspace is not None and run_wrapper.is_file():
-        args = ("python", "run.py", "architecture", "--config", workflow_arg, "--output", document_arg)
+        args = ["python", "run.py", wrapper_command]
     else:
-        args = ["python", "-m", "vibeflow", "export-architecture"]
+        args = ["python", "-m", "vibeflow", command]
         if workspace is not None:
             args.extend(("--workspace", _portable_cli_path(workspace, base=base)))
-        args.extend(("--config", workflow_arg, "--output", document_arg))
-    return " ".join(shlex.quote(str(value)) for value in args)
+    args.extend(("--config", workflow_arg))
+    return args, base
 
 
 def architecture_finding_status(finding: HealthFinding) -> str:

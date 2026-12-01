@@ -1,7 +1,6 @@
 """Target-owned Runtime adapters for HTTP and in-process coordination."""
 from vibeflow.coordination.host import run_host
 from .lifecycle import CancellationSignal
-from .values import _public_result_value
 
 
 def bind_workflow(coordinator, descriptor, runtime_factory):
@@ -11,9 +10,9 @@ def bind_workflow(coordinator, descriptor, runtime_factory):
         if descriptor['entry_mode']=='sync':
             from .observation import independent_observation
             with independent_observation():
-                return _public_outputs(runtime, runtime.run(inputs))
+                return runtime.run(inputs).public_outputs()
         async def run():
-            return _public_outputs(runtime, await runtime.run_async(inputs))
+            return (await runtime.run_async(inputs)).public_outputs()
         return run()
     return coordinator.bind(descriptor,execute)
 
@@ -26,12 +25,7 @@ async def run_connected(runtime_factory, *, workflow=None, initial=None, entry=N
         inputs = {**(initial or {}), **client.inputs}
         result = (await runtime.run_async(inputs, signal=signal) if runtime.entry_mode == "async"
                   else runtime.run(inputs, signal=signal))
-        return _public_outputs(runtime, result)
+        return result.public_outputs()
 
     return await run_host(execute, workflow=workflow, stop=signal.request_stop, url=url,
                           identifier=identifier, entry=entry)
-
-
-def _public_outputs(runtime, result):
-    return {spec.as_key: _public_result_value(result.get(spec.as_key))
-            for spec in runtime.output_specs if result.exists(spec.as_key)}

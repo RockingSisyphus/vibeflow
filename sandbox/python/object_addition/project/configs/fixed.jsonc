@@ -28,133 +28,79 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.object_accumulation",
         "display_name": "loop",
         "description": "loop",
-        "loop": {
-          "body": "addition.step",
-          "max_iterations": 5,
-          "carry": [
-            {
-              "from": "object.box",
-              "as": "object.box",
-              "update": "object.box_after"
-            },
-            {
-              "from": "object.counter",
-              "as": "object.counter",
-              "update": "object.counter_after"
-            }
-          ],
-          "collect": [
-            {
-              "from": "object.value",
-              "as": "object.history"
-            },
-            {
-              "from": "object.metadata",
-              "as": "object.metadata_history"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "object.box_after",
-              "as": "object.box_after"
-            },
-            {
-              "from": "object.counter_after",
-              "as": "object.counter_after"
-            },
-            {
-              "from": "object.snapshot",
-              "as": "object.snapshot"
-            },
-            {
-              "from": "object.metadata",
-              "as": "object.metadata"
-            },
-            {
-              "from": "object.value",
-              "as": "object.value"
-            },
-            {
-              "from": "object.done",
-              "as": "object.done"
-            },
-            {
-              "from": "object.history",
-              "as": "object.history"
-            },
-            {
-              "from": "object.metadata_history",
-              "as": "object.metadata_history"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "loop.iterations"
-            }
-          ],
-          "stop_after": 4
+        "link": {
+          "kind": "nodeset",
+          "ref": "addition.step"
         },
-        "requires": [
-          {
-            "type": "object.box",
-            "cardinality": "exactly_one",
-            "display_name": "object.box"
-          },
-          {
-            "type": "object.counter",
-            "cardinality": "exactly_one",
-            "display_name": "object.counter"
+        "config": {
+          "settings": {
+            "max_iterations": 5,
+            "carry": [
+              {
+                "from": "object.box",
+                "as": "object.box",
+                "update": "object.box_after"
+              },
+              {
+                "from": "object.counter",
+                "as": "object.counter",
+                "update": "object.counter_after"
+              }
+            ],
+            "collect": [
+              {
+                "from": "object.value",
+                "as": "object.history"
+              },
+              {
+                "from": "object.metadata",
+                "as": "object.metadata_history"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "object.box_after",
+                "as": "object.box_after"
+              },
+              {
+                "from": "object.counter_after",
+                "as": "object.counter_after"
+              },
+              {
+                "from": "object.snapshot",
+                "as": "object.snapshot"
+              },
+              {
+                "from": "object.metadata",
+                "as": "object.metadata"
+              },
+              {
+                "from": "object.value",
+                "as": "object.value"
+              },
+              {
+                "from": "object.done",
+                "as": "object.done"
+              },
+              {
+                "from": "object.history",
+                "as": "object.history"
+              },
+              {
+                "from": "object.metadata_history",
+                "as": "object.metadata_history"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "loop.iterations"
+              }
+            ],
+            "stop_after": 4
           }
-        ],
-        "provides": [
-          {
-            "key": "object.box_after",
-            "type": "object.box_after",
-            "display_name": "object.box_after"
-          },
-          {
-            "key": "object.counter_after",
-            "type": "object.counter_after",
-            "display_name": "object.counter_after"
-          },
-          {
-            "key": "object.snapshot",
-            "type": "object.snapshot",
-            "display_name": "object.snapshot"
-          },
-          {
-            "key": "object.metadata",
-            "type": "object.metadata",
-            "display_name": "object.metadata"
-          },
-          {
-            "key": "object.value",
-            "type": "object.value",
-            "display_name": "object.value"
-          },
-          {
-            "key": "object.done",
-            "type": "object.done",
-            "display_name": "object.done"
-          },
-          {
-            "key": "object.history",
-            "type": "object.history",
-            "display_name": "object.history"
-          },
-          {
-            "key": "object.metadata_history",
-            "type": "object.metadata_history",
-            "display_name": "object.metadata_history"
-          },
-          {
-            "key": "loop.iterations",
-            "type": "loop.iterations",
-            "display_name": "loop.iterations"
-          }
-        ]
+        }
       },
       {
         "id": "end",

@@ -1,19 +1,20 @@
-"""Shared execution semantics for Nodeset and Loop calls."""
+"""Run native Nodesets and linked calls under Target-owned lifecycles."""
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from contextlib import contextmanager
+from copy import deepcopy
 import time
+from types import GeneratorType
 from typing import TYPE_CHECKING
 
 from vibeflow.core.contracts import RunResult
+from vibeflow.targets.python.runtime.completion import drive_immediate, drive_suspended, immediate
 from vibeflow.targets.python.runtime.errors import DelegateCliExit, PipelineRuntimeError, preserve_failure
 from vibeflow.targets.python.runtime.helpers import elapsed_ms
 from vibeflow.targets.python.runtime.summaries import summarize_mapping
-from vibeflow.targets.python.runtime.values import (
-    _initial_loop_values, _loop_body_initial, _loop_outputs, _loop_should_stop,
-    _nodeset_inputs_to_initial, _public_result_value, _update_loop_values,
-)
+from vibeflow.targets.python.runtime.values import _InitialValues, _nodeset_inputs_to_initial
+from vibeflow.targets.python.sdk.composites import CompositeContext, _ChildRequest
 
 if TYPE_CHECKING:
     from vibeflow.targets.python.runtime.engine import PipelineRuntime
@@ -22,34 +23,17 @@ if TYPE_CHECKING:
 
 class RuntimeCompositeMixin:
     def _run_composite(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
-        call = _CompositeCall(self, frame, inputs)
-        self._call_runtime_plugins(*call.enter())
-        try:
-            for path, initial in call.iterations():
-                with call.child_trace(path, initial) as child:
-                    result = child.run(initial)
-                call.accept(path, result)
-            outputs, hook = call.finish()
-            self._call_runtime_plugins(*hook)
-            return outputs
-        except Exception as error:
-            self._call_runtime_plugins(*call.fail(error), primary=error)
-            raise
+        call = _CompositeInvocation(self, frame, inputs)
+        return drive_immediate(call.lifecycle(
+            self._call_runtime_plugins, self._execute_pure_outputs, _execute_child_sync,
+        ))
 
     async def _run_composite_async(self, frame: NodeFrame, inputs: Mapping[str, object]) -> Mapping[str, object]:
-        call = _CompositeCall(self, frame, inputs)
-        await self._call_runtime_plugins_async(*call.enter())
-        try:
-            for path, initial in call.iterations():
-                with call.child_trace(path, initial) as child:
-                    result = await child.run_async(initial)
-                call.accept(path, result)
-            outputs, hook = call.finish()
-            await self._call_runtime_plugins_async(*hook)
-            return outputs
-        except Exception as error:
-            await self._call_runtime_plugins_async(*call.fail(error), primary=error)
-            raise
+        call = _CompositeInvocation(self, frame, inputs)
+        return await drive_suspended(call.lifecycle(
+            self._call_runtime_plugins_async, self._execute_pure_outputs_async,
+            _execute_child_async,
+        ))
 
     def _composite_runtime(self, frame: NodeFrame) -> PipelineRuntime:
         runtime = self._composite_runtimes.get(frame.id)
@@ -63,111 +47,166 @@ class RuntimeCompositeMixin:
         return runtime
 
 
-class _CompositeCall:
-    def __init__(self, runtime: PipelineRuntime, frame: NodeFrame, inputs: Mapping[str, object]):
+def _execute_child_sync(child, values, supervisor):
+    if supervisor is not None:
+        raise PipelineRuntimeError("supervised linked calls require async execution")
+    return child.run(values)
+
+
+async def _execute_child_async(child, values, supervisor):
+    if supervisor is None:
+        return await child.run_async(values)
+    child._assert_entry_mode("async")
+    return await supervisor.run_child(
+        lambda: child._run_observed_async(values, supervisor=supervisor), child._signal)
+
+
+class _CompositeInvocation:
+    def __init__(self, runtime, frame, inputs):
         self.runtime = runtime
         self.frame = frame
         self.inputs = inputs
         self.started = time.perf_counter()
-        self.loop = frame.loop_spec if frame.is_loop else None
-        self.kind = "loop" if frame.is_loop else "nodeset"
         self.subject = (frame.id, frame.definition_id)
-        self.block_name = f"loop:{frame.id}" if self.loop and frame.subplan and not frame.subplan.block_trace_failure else ""
-        self.iteration = 0
-        self.outputs = {}
-
-    def enter(self):
-        if self.loop is None:
-            self.runtime._record_runtime_event("nodeset_enter", *self.subject)
-            return ("before_nodeset", *self.subject)
-        summary = summarize_mapping(self.inputs)
-        self.runtime._record_runtime_event("loop_enter", *self.subject, input_summary=summary, details=self.loop.to_dict())
-        if self.block_name:
-            self.runtime._record_runtime_event("loop_block_enter", *self.subject,
-                details={"block": self.block_name, "body": self.loop.body})
-        return ("before_node", *self.subject, summary)
-
-    def iterations(self) -> Iterator[tuple[tuple[str, ...], Mapping[str, object]]]:
-        frame, spec = self.frame, self.loop
+        self.path = (frame.id,)
         if frame.subplan is None:
-            plan = "body execution plan" if spec is not None else "execution plan"
-            raise PipelineRuntimeError(f"{self.kind} node '{frame.id}' has no {plan}")
-        if spec is not None:
-            self.values = _initial_loop_values(self.inputs, spec.carry)
-        self.child = self.runtime._composite_runtime(frame)
-        if spec is None:
-            yield (frame.id,), _nodeset_inputs_to_initial(self.inputs, frame.subplan.block.inputs)
-            return
-        while spec.max_iterations is None or self.iteration < spec.max_iterations:
-            yield (frame.id, f"iter_{self.iteration}"), _loop_body_initial(self.values, spec.carry)
-            if _loop_should_stop(frame, self.values, self.iteration):
-                return
-        if spec.stop_after or spec.stop_when.source:
-            raise PipelineRuntimeError(f"loop node '{frame.id}' exceeded max_iterations={spec.max_iterations}")
+            raise PipelineRuntimeError(f"node '{frame.id}' has no child execution plan")
+
+    def lifecycle(self, hook, execute, execute_child):
+        frame = self.frame
+        linked = bool(frame.link_kind)
+        kind = "link" if linked else "nodeset"
+        hook_kind = "node" if linked else "nodeset"
+        try:
+            self.runtime._record_runtime_event(kind + "_enter", *self.subject, boundary=True)
+            before = (summarize_mapping(self.inputs),) if linked else ()
+            yield hook("before_" + hook_kind, *self.subject, *before)
+            if linked:
+                outputs = yield from self._linked(execute, execute_child)
+            else:
+                initial = _nodeset_inputs_to_initial(self.inputs, frame.subplan.block.inputs)
+                result = yield from self._run_child(execute_child, initial, self.path)
+                outputs = _nodeset_outputs(frame, result)
+            self.runtime._mark_node_run(frame.id)
+            summary = summarize_mapping(outputs)
+            self.runtime._record_runtime_event(
+                kind + "_exit", *self.subject, output_summary=summary, elapsed_ms=elapsed_ms(self.started), boundary=True,
+            )
+            after = (summary,) if linked else ()
+            yield hook("after_" + hook_kind, *self.subject, *after)
+            return outputs
+        except Exception as error:
+            self.runtime._record_failure_event(
+                kind + "_failed", *self.subject, failure=str(error),
+                elapsed_ms=elapsed_ms(self.started), error=error, boundary=True,
+            )
+            yield hook(hook_kind + "_failed", *self.subject, str(error), primary=error)
+            raise
+
+    def _linked(self, execute, execute_child):
+        frame = self.frame
+        strategy = frame.composite_strategy
+        options = None
+        if strategy is not None:
+            options = yield execute(frame, self.inputs, validate=False)
+            if not isinstance(options, Mapping):
+                raise PipelineRuntimeError(f"node '{frame.id}' must return an object containing composite options")
+        mapped = immediate(frame.node.link_inputs(self.inputs, frame.invocation_params()))
+        if not isinstance(mapped, Mapping):
+            raise PipelineRuntimeError(f"node '{frame.id}'.link_inputs must return an object")
+        mapped = dict(mapped)
+        if strategy is None:
+            values = yield from self._run_linked_child(execute_child, mapped)
+        else:
+            context = CompositeContext(
+                binding=deepcopy(frame.composite_options), options=options, inputs=mapped,
+                child_input_keys=frame.subplan.block.link_inputs.keys, trace=self._trace,
+            )
+            values = yield from self._run_strategy(strategy(context), execute_child)
+            if not isinstance(values, Mapping):
+                raise PipelineRuntimeError("linked FlowKind runtime must return an object for link_outputs")
+        outputs = immediate(frame.node.link_outputs(values, frame.invocation_params()))
+        return self.runtime._validate_outputs(frame, outputs)
+
+    def _run_strategy(self, steps, execute_child):
+        if not isinstance(steps, GeneratorType):
+            immediate(steps)
+            raise PipelineRuntimeError("linked FlowKind runtime must return a synchronous generator")
+        try:
+            request = next(steps)
+            while True:
+                if not isinstance(request, _ChildRequest):
+                    immediate(request)
+                    raise PipelineRuntimeError("linked FlowKind runtime must yield child requests using run_child")
+                outputs = yield from self._run_linked_child(
+                    execute_child, request.inputs, request.segment, supervisor=request.supervisor)
+                request = steps.send(outputs)
+        except StopIteration as done:
+            return done.value
+        except BaseException as error:
+            with preserve_failure(error):
+                steps.close()
+            raise
+
+    def _run_linked_child(self, execute_child, values, segment=None, *, supervisor=None):
+        if not isinstance(values, Mapping):
+            raise PipelineRuntimeError("linked child inputs must be an object")
+        initial = values
+        multiple = self.frame.subplan.block.link_inputs.multiple
+        if multiple:
+            initial = _InitialValues()
+            initial.update(values)
+            for key in multiple:
+                if key not in values:
+                    continue
+                items = values[key]
+                if not isinstance(items, list):
+                    raise PipelineRuntimeError(f"linked Node input '{key}' must be an array")
+                initial.multiple[key] = items
+        path = self.path if segment is None else (*self.path, segment)
+        result = yield from self._run_child(execute_child, initial, path, supervisor=supervisor)
+        return result.public_outputs()
+
+    def _run_child(self, execute_child, initial, path, *, supervisor=None):
+        self.runtime._signal.throw_if_aborted()
+        with self._child_trace(path) as child:
+            return (yield execute_child(child, initial, supervisor))
+
+    def _trace(self, kind, details=None, *, boundary=False, segment=None):
+        path = self.path if segment is None else (*self.path, segment)
+        self.runtime._record_runtime_event(
+            kind, *self.subject, details=details, boundary=boundary, path=self.runtime._trace_event_path(path),
+        )
 
     @contextmanager
-    def child_trace(self, path, initial):
-        runtime, child = self.runtime, self.child
+    def _child_trace(self, path):
+        runtime = self.runtime
+        child = runtime._composite_runtime(self.frame)
         qualified = runtime._trace_event_path(path)
-        if self.loop is not None and runtime.runtime_options.trace == "full":
-            runtime.trace.add_event({"kind": "loop_iteration", "node": self.frame.id,
-                "type": self.frame.definition_id, "details": {
-                    "iteration": self.iteration, "initial_keys": sorted(str(key) for key in initial),
-                }}, qualified, runtime._trace_sink)
-        previous_sink, previous_prefix = child._trace_sink, child._trace_path_prefix
-        child._trace_sink, child._trace_path_prefix = runtime._trace_sink, qualified
+        previous = child._trace_sink, child._trace_path_prefix, child._flow_scopes
+        child._trace_sink, child._trace_path_prefix, child._flow_scopes = runtime._trace_sink, qualified, runtime._flow_scopes
         try:
             yield child
         except (Exception, DelegateCliExit) as error:
             with preserve_failure(error):
                 runtime.trace.merge_child(path, child.trace)
             raise
+        else:
+            runtime.trace.merge_child(path, child.trace)
         finally:
-            child._trace_sink, child._trace_path_prefix = previous_sink, previous_prefix
-
-    def accept(self, path: tuple[str, ...], result: RunResult) -> None:
-        if self.loop is None:
-            self.outputs = _nodeset_outputs(self.frame, result)
-        self.runtime.trace.merge_child(path, self.child.trace)
-        if self.loop is not None:
-            _update_loop_values(self.values, result, self.loop.carry, self.loop.collect, self.frame.subplan.block.outputs)
-            self.iteration += 1
-            self.values["loop.iterations"] = self.iteration
-
-    def finish(self):
-        runtime = self.runtime
-        outputs = self.outputs
-        if self.loop is not None:
-            outputs = runtime._validate_outputs(self.frame, _loop_outputs(self.frame, self.values), subject="loop node")
-        runtime._mark_node_run(self.frame.id)
-        summary = summarize_mapping(outputs)
-        if self.block_name:
-            runtime._record_runtime_event("loop_block_exit", *self.subject,
-                output_summary=summary, details={"block": self.block_name})
-        runtime._record_runtime_event(self.kind + "_exit", *self.subject, output_summary=summary,
-                                      elapsed_ms=elapsed_ms(self.started))
-        hook = ("after_node", *self.subject, summary) if self.loop is not None else ("after_nodeset", *self.subject)
-        return outputs, hook
-
-    def fail(self, error):
-        event = self.kind + "_failed"
-        input_details = {"input_summary": summarize_mapping(self.inputs)} if self.loop is not None else {}
-        self.runtime._record_failure_event(event, *self.subject, **input_details,
-            failure=str(error), elapsed_ms=elapsed_ms(self.started), error=error)
-        hook = "node_failed" if self.loop is not None else "nodeset_failed"
-        return (hook, *self.subject, str(error))
+            child._trace_sink, child._trace_path_prefix, child._flow_scopes = previous
 
 
 def _nodeset_outputs(frame: NodeFrame, result: RunResult) -> dict[str, object]:
     aliases = {output.type: output.as_key for output in frame.subplan.block.outputs}
+    values = result.public_outputs()
     outputs = {}
     for provider in frame.provides:
         try:
-            value = result.get(aliases.get(provider.type, provider.type))
+            outputs[provider.key] = values[aliases.get(provider.type, provider.type)]
         except KeyError as error:
             raise PipelineRuntimeError(
                 f"nodeset instance '{frame.id}' provides type '{provider.type}' "
                 f"for key '{provider.key}', but the nodeset body did not produce it"
             ) from error
-        outputs[provider.key] = _public_result_value(value)
     return outputs

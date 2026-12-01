@@ -93,7 +93,6 @@ class BuiltinPlugin:
 def make_builtin_plugin(rules, rulesets, handlers, *, declaration_origins):
     """Pair fixed portable declarations with Target-owned native bindings."""
     from vibeflow.targets.shared.rule_support.governance import governance_resources, governance_handlers
-    node_types = builtin_node_types() if rulesets else ()
     governance_rules, governance_sets = governance_resources(rules)
     rules, rulesets = (*rules, *governance_rules), (*rulesets, *governance_sets)
     handlers = {**handlers, **governance_handlers()}
@@ -103,8 +102,6 @@ def make_builtin_plugin(rules, rulesets, handlers, *, declaration_origins):
         declaration_origins.update({(kind, item.id): origin for item in group})
     source = str(inspect.getsourcefile(make_builtin_plugin))
     builder = ContributionBuilder(_BUILTIN_PLUGIN_ID, source=source)
-    for node_type in node_types:
-        builder.add(node_type)
     bindings = {}
     for descriptor in rules:
         check = handlers[descriptor.id]
@@ -117,27 +114,6 @@ def make_builtin_plugin(rules, rulesets, handlers, *, declaration_origins):
     for descriptor in rulesets:
         builder.add(descriptor, origin=declaration_origins[("ruleset", descriptor.id)])
     return BuiltinPlugin(builder.id, builder.finish(), MappingProxyType(bindings), source)
-
-
-def builtin_node_types():
-    from vibeflow.core.constants import FlowKind
-    from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
-
-    return tuple(NodeTypeDescriptor(f"vibeflow.type.{name}", display_name=label,
-        flow_kind=kind, rulesets=(f"vibeflow.{ruleset}",), presentation=presentation)
-        for name, label, kind, ruleset, presentation in (
-            ("process", "Process", FlowKind.PROCESS, "process", {"shape": "rect", "parallel_shape": "dbl-circ"}),
-            ("io", "IO", FlowKind.PROCESS, "io", {"shape": "lean-r"}),
-            ("host_io", "Host IO", FlowKind.PROCESS, "python_io", {"shape": "lean-r"}),
-            ("document", "Document", FlowKind.PROCESS, "document",
-             {"shape": "doc", "fill": "#f0fdf4", "stroke": "#16a34a", "text": "#14532d"}),
-            ("data_store", "Data Store", FlowKind.PROCESS, "data_store", {"shape": "cyl"}),
-            ("preparation", "Preparation", FlowKind.PROCESS, "process", {"shape": "hex"}),
-            ("terminal", "Terminal", FlowKind.TERMINAL, "process", {"shape": "stadium"}),
-            ("decision", "Decision", FlowKind.DECISION, "process", {"shape": "diamond"}),
-            ("workflow", "Workflow", FlowKind.WORKFLOW, "process", {"shape": "notch-rect"}),
-            ("global_state", "Global State", FlowKind.GLOBAL_STATE, "global_state", {"shape": "cloud"}),
-        ))
 
 
 def project_plugin():

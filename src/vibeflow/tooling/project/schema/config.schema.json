@@ -427,7 +427,10 @@
             ]
           },
           "flow_kind": false,
-          "node_type": {"type": "string", "minLength": 1},
+          "node_type": {
+            "type": "string",
+            "minLength": 1
+          },
           "workflow_operations": {
             "$ref": "#/$defs/workflowOperations"
           },
@@ -457,9 +460,6 @@
               "all"
             ]
           },
-          "loop": {
-            "$ref": "#/$defs/loopSpec"
-          },
           "requires": {
             "type": "array",
             "items": {
@@ -477,8 +477,12 @@
           },
           "node_configs": {
             "type": "object",
-            "propertyNames": {"pattern": ".*\\S.*"},
-            "additionalProperties": {"$ref": "#/$defs/nodeConfig"}
+            "propertyNames": {
+              "pattern": ".*\\S.*"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/nodeConfig"
+            }
           },
           "allow_config_override": {
             "type": "boolean"
@@ -513,6 +517,26 @@
               ]
             },
             "uniqueItems": true
+          },
+          "link": {
+            "type": "object",
+            "required": [
+              "kind",
+              "ref"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "node",
+                  "nodeset"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false,
@@ -565,51 +589,31 @@
           },
           {
             "if": {
-              "properties": {
-                "definition_id": {
-                  "enum": [
-                    "vibeflow.loop.while"
-                  ]
-                }
-              },
-              "required": [
-                "definition_id"
-              ]
+              "not": {
+                "properties": {
+                  "status": {
+                    "const": "planned"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
             },
             "then": {
-              "required": [
-                "requires",
-                "provides"
-              ]
-            },
-            "else": {
-              "if": {
-                "not": {
-                  "properties": {
-                    "status": {
-                      "const": "planned"
-                    }
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "requires"
+                    ]
                   },
-                  "required": [
-                    "status"
-                  ]
-                }
-              },
-              "then": {
-                "not": {
-                  "anyOf": [
-                    {
-                      "required": [
-                        "requires"
-                      ]
-                    },
-                    {
-                      "required": [
-                        "provides"
-                      ]
-                    }
-                  ]
-                }
+                  {
+                    "required": [
+                      "provides"
+                    ]
+                  }
+                ]
               }
             }
           }
@@ -620,23 +624,47 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["operation"],
+        "required": [
+          "operation"
+        ],
         "properties": {
           "operation": {
-            "enum": ["invoke_sync", "call", "wait", "send", "receive", "kill"]
+            "enum": [
+              "invoke_sync",
+              "call",
+              "wait",
+              "send",
+              "receive",
+              "kill"
+            ]
           },
-          "wait": {"type": "boolean"}
+          "wait": {
+            "type": "boolean"
+          }
         },
         "additionalProperties": false
       }
     },
     "workflowOperationRequirement": {
       "dependentSchemas": {
-        "node_type": {"required": ["status"], "properties": {"status": {"const": "planned"}}},
-        "workflow_operations": {
-          "required": ["status"],
+        "node_type": {
+          "required": [
+            "status"
+          ],
           "properties": {
-            "status": {"const": "planned"}
+            "status": {
+              "const": "planned"
+            }
+          }
+        },
+        "workflow_operations": {
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "const": "planned"
+            }
           }
         }
       }
@@ -686,7 +714,8 @@
             "cloud",
             "circle",
             "dbl-circ",
-            "notch-rect"
+            "notch-rect",
+            "chamfer-rect"
           ]
         },
         "icon": {
@@ -717,122 +746,6 @@
         "reason": {
           "type": "string",
           "minLength": 1
-        }
-      },
-      "additionalProperties": false
-    },
-    "loopSpec": {
-      "type": "object",
-      "required": [
-        "body"
-      ],
-      "properties": {
-        "body": {
-          "type": "string",
-          "minLength": 1
-        },
-        "max_iterations": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 1
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": 1000
-        },
-        "stop_after": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "stop_when": {
-          "type": "object",
-          "required": [
-            "from"
-          ],
-          "properties": {
-            "from": {
-              "type": "string",
-              "minLength": 1
-            },
-            "equals": {
-              "type": "boolean"
-            }
-          },
-          "additionalProperties": false
-        },
-        "carry": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "from",
-              "as",
-              "update"
-            ],
-            "properties": {
-              "from": {
-                "type": "string",
-                "minLength": 1
-              },
-              "as": {
-                "type": "string",
-                "minLength": 1
-              },
-              "update": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "collect": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "from",
-              "as"
-            ],
-            "properties": {
-              "from": {
-                "type": "string",
-                "minLength": 1
-              },
-              "as": {
-                "type": "string",
-                "minLength": 1
-              },
-              "mode": {
-                "const": "all"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "outputs": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "from",
-              "as"
-            ],
-            "properties": {
-              "from": {
-                "type": "string",
-                "minLength": 1
-              },
-              "as": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "additionalProperties": false
-          }
         }
       },
       "additionalProperties": false

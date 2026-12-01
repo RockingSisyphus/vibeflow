@@ -2,8 +2,14 @@
 from __future__ import annotations
 
 from vibeflow.core.compiler import CompiledGraph, ExecutionLockBinding
-from vibeflow.core.constants import FlowKind
+from vibeflow.core.constants import TARGET_FEATURE_GLOBAL_STATE
 from vibeflow.core.flow import GraphConfig
+
+
+def contains_global_state(compiled, path=()):
+    if compiled.declaration_only:
+        return None
+    return compiled.execution_domains.feature_state(TARGET_FEATURE_GLOBAL_STATE, path)
 
 
 def graph_summary(graph: GraphConfig, compiled: CompiledGraph) -> dict[str, object]:
@@ -19,30 +25,42 @@ def graph_summary(graph: GraphConfig, compiled: CompiledGraph) -> dict[str, obje
     return {
         "summary": {
             "nodes": len(nodes),
-            "nodeset_types": len(graph.nodeset_types),
+            "nodeset_types": sum(not item.graph.single_call for item in graph.nodeset_types.values()),
             "explicit_edges": len(graph.edges),
             "schedule_edges": len(compiled.schedule_edges),
             "transfer_edges": len(compiled.transfer_edges),
             "reported_edges": len(compiled.edges),
-            "contains_global_state": compiled.contains_global_state,
+            "contains_global_state": contains_global_state(compiled),
         },
-        "entry_nodes": [node for node in nodes if not incoming[node]],
-        "terminal_nodes": [node for node in nodes if not outgoing[node]],
+        "entry_nodes": [node for node in nodes if node in compiled.flow_topology.entries],
+        "terminal_nodes": [node for node in nodes if node in compiled.flow_topology.exits],
         "god_nodes": [{"node": node, "degree": degree} for node, degree in hubs],
     }
 
 
 def graph_edge_facts(graph, compiled):
     nodes = {node.id: node for node in graph.nodes}
-    requirements = {name: {item.type: item for item in node.requires} for name, node in nodes.items()}
+    requirements = {name: {item.type for item in node.requires} for name, node in nodes.items()}
     return tuple({
         **edge.to_dict(),
-        "decision_branch": compiled.flow_kinds.get(edge.source) is FlowKind.DECISION,
+        "dispatch": dispatch.edge_kinds.get(edge) if (dispatch := compiled.dispatches.get(edge.source)) else None,
         "transfers": [
-            {"provider": item.to_dict(), "requirement": requirements[edge.target][item.type].to_dict()}
+            {"provider": item.key, "requirement": item.type}
             for item in nodes[edge.source].provides if item.type in requirements[edge.target]
         ] if edge.transfer else [],
     } for edge in compiled.edges)
+
+
+def graph_dispatch_pairs(compiled):
+    """Use the graph's edge order to identify routes without repeating them."""
+    if not compiled.dispatches:
+        return []
+    indices = {edge: index for index, edge in enumerate(compiled.edges)}
+    return [
+        [indices[left], indices[right], relation]
+        for dispatch in compiled.dispatches.values()
+        for left, right, relation in dispatch.pairs
+    ]
 
 
 def execution_lock_data(lock: ExecutionLockBinding | None, *, root_scope: str = "root",

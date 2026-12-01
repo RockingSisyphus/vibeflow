@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from .graph_cases import SUCCESS_CASES, TOPOLOGY_CASES, assert_worker_trace, write_cases
+from .graph_cases import SUCCESS_CASES, assert_worker_trace, write_cases
 from .support import ROOT, cli, command, example, findings, serve, write, route
 
 
@@ -77,18 +77,49 @@ document.querySelector('#run').addEventListener('click',async()=>{
 
 
 @pytest.mark.parametrize("language",["python","javascript"])
-def test_invalid_collector_and_disconnected_worker_are_rejected_before_build(tmp_path,language,toolchain):
-    work=example(tmp_path / "source",language+"/graph_concurrency",toolchain if language=="javascript" else None)
+def test_disconnected_worker_is_rejected_before_build(tmp_path, language, toolchain):
+    work = example(tmp_path / "source", language + "/graph_concurrency", toolchain if language == "javascript" else None)
     write_cases(work)
-    for name,(code,severity) in TOPOLOGY_CASES.items():
-        common=["--workspace",work / "vibeflow_config.jsonc","--config",work / f"project/configs/{name}.jsonc"]
-        result=cli(work,"validate",*common,"--json",success=False)
-        assert result.returncode==1 and any(item["code"]==code and item["severity"]==severity for item in findings(result)),result.stdout
-        target=tmp_path / name
-        args=["build",*common,"--out-dir",target]
-        if language=="javascript":args += ["--target","node","--profile","single-esm"]
-        rejected=cli(work,*args,success=False)
-        assert rejected.returncode==1 and code in rejected.stdout and not target.exists(),rejected.stdout
+    common = ("--workspace", work / "vibeflow_config.jsonc", "--config", work / "project/configs/disconnected-worker.jsonc")
+    code = "GRAPH.FLOW.CANNOT_REACH_END"
+    result = cli(work, "validate", *common, "--json", success=False)
+    assert result.returncode == 1 and any(item["code"] == code and item["severity"] == "error"
+                                         for item in findings(result)), result.stdout
+    target = tmp_path / "bundle"
+    options = ("--target", "node", "--profile", "single-esm") if language == "javascript" else ()
+    rejected = cli(work, "build", *common, "--out-dir", target, *options, success=False)
+    assert rejected.returncode == 1 and code in rejected.stdout and not target.exists(), rejected.stdout
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_all_join_can_dispatch_next_round(tmp_path, language, toolchain):
+    work = example(tmp_path / "source", language + "/graph_concurrency", toolchain if language == "javascript" else None)
+    write_cases(work)
+    common = ("--workspace", work / "vibeflow_config.jsonc", "--config", work / "project/configs/collector-dispatch.jsonc")
+    result = cli(work, "validate", *common, "--json")
+    assert any(item["code"] == "GRAPH.JOIN.FORK_CONFLICT" and item["severity"] == "warning"
+               for item in findings(result)), result.stdout
+    target = tmp_path / "bundle"
+    options = ("--target", "node", "--profile", "single-esm") if language == "javascript" else ()
+    built = cli(work, "build", *common, "--out-dir", target, *options)
+    request = write(tmp_path / "request.json", {"mode": "async", "initial": {"scenario": "success"},
+        "observe_business": True, "options": {"trace": "full"}, "runtime_options": {"trace": "full"}})
+    if language == "python":
+        ran = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py", "bundle",
+                      target, request, tmp_path / "runs", cwd=tmp_path, env={"PYTHONPATH": None})
+        result = json.loads(next(line[7:] for line in ran.stdout.splitlines() if line.startswith("RESULT ")))
+        trace = Path(result["run_dir"]) / "runtime_trace.jsonl"
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+        completed = [event["path"][-1] for event in events if event["kind"] == "node"]
+    else:
+        entry = json.loads(built.stdout)["entry"]
+        ran = command("node", ROOT / "tests/e2e/applications/javascript_run.mjs", entry, request, cwd=tmp_path)
+        result = json.loads(next(line[7:] for line in ran.stdout.splitlines() if line.startswith("RESULT ")))
+        completed = [event["nodeId"] for event in result["events"] if event["kind"] == "node_end"]
+    assert set(completed[:3]) == {"start", "w1", "w2"}
+    assert completed[3] == "w0"
+    assert set(completed[4:6]) == {"w3", "w4"}
+    assert completed[6:] == ["collect", "end"]
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])

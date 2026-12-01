@@ -5,7 +5,6 @@ import json
 from dataclasses import replace
 from typing import Mapping
 
-from vibeflow.core.constants import FlowKind
 from vibeflow.block_compiler import model as m
 
 
@@ -29,21 +28,14 @@ def _output(value):
     return m.PipelineOutputSpec(**data)
 
 
-def _loop(value):
-    if value is None:
-        return None
-    return m.LoopPlan(
-        body_type_key=value["body"], max_iterations=value["max_iterations"],
-        stop_after=value.get("stop_after"), stop_when=_condition(value.get("stop_when")),
-        carry=tuple(m.LoopCarryPlan(v["from"], v["as"], v["update"]) for v in value["carry"]),
-        collect=tuple(m.LoopCollectPlan(v["from"], v["as"], v["mode"]) for v in value["collect"]),
-        outputs=tuple(m.LoopOutputPlan(v["from"], v["as"]) for v in value["outputs"]),
-    )
-
-
 def _node(value):
+    source = value["flow_runtime"]
+    composite = value["composite_runtime"]
     return _record(value, m.NodeCallPlan,
-        flow_kind=FlowKind(value["flow_kind"]) if value["flow_kind"] is not None else None,
+        flow_runtime=_record(source, m.SourceRef) if source is not None else None,
+        composite_runtime=_record(composite, m.SourceRef) if composite is not None else None,
+        composite_options=m.freeze_json_object(value["composite_options"]),
+        required_features=tuple(value["required_features"]),
         implementation=_record(value["implementation"], m.SourceRef),
         requires=tuple(_record(v, m.DataRequirementPlan) for v in value["requires"]),
         provides=tuple(_record(v, m.DataProviderPlan) for v in value["provides"]),
@@ -63,7 +55,8 @@ def _block(value):
         nodes=tuple(_node(v) for v in value["nodes"]),
         routes=tuple(_record(v, m.RoutePlan, condition=_condition(v["condition"])) for v in value["routes"]),
         order=tuple(value["order"]), entries=tuple(value["entries"]), exits=tuple(value["exits"]),
-        loop=_loop(value["loop"]), execution_lock=_lock(value["execution_lock"]))
+        required_features=tuple(value["required_features"]),
+        execution_lock=_lock(value["execution_lock"]))
 
 
 def _entry(value):
@@ -131,7 +124,7 @@ def workflow_subplan(plan: m.WorkflowPlan, entry_block: str) -> m.WorkflowPlan:
         lock = replace(block.execution_lock,scope='root') if block.id == entry_block and block.execution_lock else block.execution_lock
         blocks.append(replace(block,id=ids[block.id],path=block.path[len(prefix):],nodes=calls,
             kind='workflow' if block.id == entry_block else block.kind,
-            loop=None if block.id == entry_block else block.loop,execution_lock=lock))
+            execution_lock=lock))
     entry = next(block for block in blocks if block.id == ids[entry_block])
     return replace(plan,entry_block=entry.id,blocks=tuple(blocks),source=entry.source,
         named_entries=(), default_entry="", selected_entry="")
@@ -141,5 +134,8 @@ def map_plan_sources(plan: m.WorkflowPlan, transform) -> m.WorkflowPlan:
     """Map locator records without touching business parameters or topology."""
     return replace(plan, source=transform(plan.source), blocks=tuple(
         replace(block,source=transform(block.source),nodes=tuple(
-            replace(call,implementation=transform(call.implementation)) for call in block.nodes))
+            replace(call, implementation=transform(call.implementation),
+                flow_runtime=transform(call.flow_runtime) if call.flow_runtime is not None else None,
+                composite_runtime=transform(call.composite_runtime) if call.composite_runtime is not None else None)
+            for call in block.nodes))
         for block in plan.blocks))

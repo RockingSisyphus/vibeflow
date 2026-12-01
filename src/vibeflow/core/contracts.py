@@ -112,12 +112,16 @@ class DataEnvelope:
 class RunResult:
     def __init__(self, values: Mapping[str, Any] | None = None) -> None:
         self._data: dict[str, Any] = {}
+        self._outputs: dict[str, DataEnvelope | tuple[DataEnvelope, ...]] = {}
         for key, value in (values or {}).items():
             self.set(str(key), value)
 
     def set(self, key: str, value: Any) -> None:
-        parts = _split_key(key)
-        cur = self._data
+        self._set_path(self._data, _split_key(key), value)
+
+    @staticmethod
+    def _set_path(data: dict[str, Any], parts: list[str], value: Any) -> None:
+        cur = data
         for part in parts[:-1]:
             nxt = cur.get(part)
             if not isinstance(nxt, dict):
@@ -126,9 +130,22 @@ class RunResult:
             cur = nxt
         cur[parts[-1]] = value
 
+    def set_output(self, alias: str, value: DataEnvelope | tuple[DataEnvelope, ...]) -> None:
+        self._outputs[alias] = value
+
+    def public_outputs(self) -> dict[str, Any]:
+        return {key: [item.value for item in value] if isinstance(value, tuple) else value.value
+                for key, value in self._outputs.items()}
+
+    @staticmethod
+    def _output_payload(value: DataEnvelope | tuple[DataEnvelope, ...]) -> Any:
+        return [item.to_input() for item in value] if isinstance(value, tuple) else value.to_input()
+
     def get(self, key: str, default: Any = _MISSING) -> Any:
+        if key in self._outputs:
+            return self._output_payload(self._outputs[key])
         parts = _split_key(key)
-        cur: Any = self._data
+        cur: Any = self.to_dict() if self._outputs else self._data
         for part in parts:
             if not isinstance(cur, dict) or part not in cur:
                 if default is not _MISSING:
@@ -140,18 +157,28 @@ class RunResult:
     def exists(self, key: str) -> bool:
         try:
             self.get(key)
-            return True
         except KeyError:
             return False
+        return True
 
     def to_dict(self) -> dict[str, Any]:
-        return dict(self._data)
+        data = dict(self._data)
+        for alias, value in self._outputs.items():
+            parts = _split_key(alias)
+            payload = self._output_payload(value)
+            # Preserve literal aliases when nesting would clobber another result.
+            if (".".join(parts) != alias or parts[0] in self._data
+                    or any(".".join(parts[:i]) in self._outputs for i in range(1, len(parts)))):
+                data[alias] = payload
+            else:
+                self._set_path(data, parts, payload)
+        return data
 
     def json_snapshot(self) -> dict[str, Any]:
-        return _json_safe(self._data)
+        return _json_safe(self.to_dict())
 
     def iter_flat_items(self) -> Iterator[tuple[str, Any]]:
-        yield from _iter_flat(self._data, prefix="")
+        yield from _iter_flat(self.to_dict(), prefix="")
 
 
 def parse_data_providers(value: Any, *, field: str, declaration: bool = False) -> tuple[DataProvider, ...]:

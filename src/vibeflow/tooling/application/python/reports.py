@@ -95,6 +95,8 @@ def graph_config_error_report(
     path: Path,
     effective_policy: Mapping[str, object],
 ) -> HealthReport:
+    if exc.rule_id:
+        return fail_report(exc.rule_id, str(exc), "config", str(path), "schema", effective_policy=effective_policy)
     detail = getattr(exc, "detail", str(exc))
     if detail.startswith("CONFIG.SCHEMA.NODE_SIMILAR_TO_INVALID"):
         return fail_report(

@@ -1,4 +1,4 @@
-/* Offline preview protocol v6. No fetch, server, source execution or directory enumeration. */
+/* Offline viewer of v7–v9 preview data. */
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
@@ -23,16 +23,17 @@
     getEntry:()=>entry,
     getVisible:()=>visible,getEdgeFacts:()=>edgeFacts,isCurrent:token=>token===generation,elk,node,layoutBody,factsNodes,empty,showInfo});
   const renderers = new Map([["flow", drawFlow], ["resources", drawResources], ["links", drawLinks]]);
+  const readableVersion = version => [7,8,9].includes(version);
   window.VibeFlowPreview = {
     record(value) {
       const target=document.currentScript?.previewRecords||records,prior=target.get(value.id);
       if(!prior||(value.revision||0)>=(prior.revision||0))target.set(value.id,value);
     },
     project(value) {
-      if(value.version!==7||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v3")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
+      if(!readableVersion(value.version)||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v3")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
       const target=document.currentScript?.previewRecords;if(target)target.project=value;else project=value;
     },
-    snapshot(value) { if(value.version!==7)throw new Error("不支持旧快照格式；请重新生成");snapshots.set(value.id,value); },
+    snapshot(value) { if(!readableVersion(value.version))throw new Error("不支持此快照格式；请重新生成");snapshots.set(value.id,value); },
     // The renderer registry also permits future view kinds without changing the tab bar.
     registerRenderer(name, renderer) { renderers.set(name, renderer); }
   };
@@ -159,9 +160,10 @@
       if(!snapshots.has(id))await loadScript(resourceUrl("snapshots/"+encodeURIComponent(id)+"/snapshot.js"));
       if(token!==generation)return;
       const snapshot=snapshots.get(id);if(!snapshot)throw new Error("快照未注册："+id);
-      const graphs={...snapshot.workflow_graphs,[snapshot.workflow.id]:{workflow:snapshot.workflow,architecture:snapshot.architecture}};
+      const graphs={...snapshot.workflow_graphs,[snapshot.workflow.id]:{
+        workflow:snapshot.workflow,architecture:snapshot.architecture,node_rules:snapshot.node_rules}};
       const chosen=graphs[activeWorkflow];if(!chosen?.architecture)throw new Error(chosen?.error||"本次快照中没有目标 workflow");
-      data={...snapshot,workflow:chosen.workflow,architecture:chosen.architecture,workflow_graphs:graphs,
+      data={...snapshot,workflow:chosen.workflow,architecture:chosen.architecture,node_rules:chosen.node_rules,workflow_graphs:graphs,
         bodies:VFModel.bodies(chosen.architecture,chosen.workflow)};
       if(activeWorkflow===snapshot.workflow.id)workflowRecords.set(activeWorkflow,id);
       const named=data.architecture.workflow?.entries||{};
@@ -215,8 +217,7 @@
       return true;
     }catch(error){if(token===generation)empty("此视图无法加载："+error.message);}
   }
-  function invocationKey(facts) {return "nodeset:"+facts.invokes.target;}
-  function expandable(facts) {return Boolean(facts.preview_expandable||VFModel.nodeInfo(facts,data.architecture).expandable);}
+  function expandable(facts) {return Boolean(facts.preview_expandable);}
   function factsNodes(body) {return Array.isArray(body.facts.nodes)?body.facts.nodes:Object.values(body.facts.nodes||{});}
   function layoutBody(...args){return VFLayout.body({data,state,elk},...args);}
   function historyButton(label,root,path,call="") {
@@ -242,9 +243,6 @@
   function showInfo(title,facts,call="",edge=null) {
     $("details").replaceChildren();const heading=document.createElement("h3");heading.textContent=title;$("details").append(heading);
     if(call){const p=document.createElement("p");p.textContent="调用路径："+call;$("details").append(p);}
-    if(facts?.invokes&&data?.bodies[invocationKey(facts)]?.error){
-      const p=document.createElement("p");p.textContent="内部视图不可用："+data.bodies[invocationKey(facts)].error;$("details").append(p);
-    }
     if(facts?.workflow_root)$("details").append(historyButton("查看 workflow",facts.workflow_root,facts.workflow_path));
     if(facts?.from_workflow&&facts?.to_workflow){
       $("details").append(historyButton("来源",facts.from_root,facts.from_workflow,facts.from_call_path||""),historyButton("目标",facts.to_root,facts.to_workflow));
@@ -258,15 +256,25 @@
         outgoing?link.to_workflow:link.from_workflow,outgoing?"":link.from_call_path||""));
     }
     const item=visible.get(call),architecture=item?.architecture||data?.architecture||{};
-    if(item)for(const option of VFModel.workflowOptions(item.facts,item.architecture,item.localPath,data.workflow_graphs))$("details").append(workflowButton(option));
+    if(item)for(const option of VFModel.workflowOptions(item.architecture,item.localPath,data.workflow_graphs))$("details").append(workflowButton(option));
     $("details").append(VFInspector.render(facts,architecture,edge));
     if(relevant.length)$("details").append(related);
   }
   function selection() {
     $("scene").querySelectorAll(".selection-outline").forEach(e=>e.remove());
-    $("scene").querySelectorAll(".edge-line").forEach(e=>e.classList.toggle("edge-selected",Boolean(state.selectedEdge&&edgeFacts.get(e.dataset.edgeId)?.key===state.selectedEdge)));
+    $("scene").querySelectorAll(".edge-line").forEach(e=>{
+      const info=edgeFacts.get(e.dataset.edgeId);
+      e.classList.toggle("edge-selected",Boolean(state.selectedEdge&&
+        (info?.key===state.selectedEdge||info?.groupKey===state.selectedEdge)));
+    });
     const item=visible.get(state.selected);
-    if(item)$("scene").append(node("rect",{x:item.x-5,y:item.y-5,width:item.width+10,height:item.height+10,class:"selection-outline"}));
+    if(item){
+      const margin=5+(item.facts.preview_expandable?VFShapes.expandableGap:0);
+      const frame=VFShapes.outline(VFShapes.frameShape(item.card),item.width+2*margin,item.height+2*margin);
+      frame.setAttribute("transform",`translate(${item.x-margin},${item.y-margin})`);
+      frame.setAttribute("class","selection-outline");
+      $("scene").append(frame);
+    }
   }
   function select(path) {
     state.selectedEdge="";state.selected=path;selection();const item=visible.get(path);
@@ -292,19 +300,18 @@
   }
   function findPath(query) {
     let best=null,score=Infinity;const lower=query.toLowerCase();
-    if(visible.has(query))return {path:query,choices:[]};
-    function visit(key,prefix="",ancestors=[],localPrefix=[],choices=[]){
+    if(visible.has(query))return query;
+    function visit(key,prefix="",ancestors=[],localPrefix=[]){
       if(ancestors.includes(key)||!data.bodies[key])return;
       const body=data.bodies[key];
       for(const facts of factsNodes(body)){
         const segment=encodeURIComponent(facts.id),path=prefix?prefix+"/"+segment:segment;
-        const localPath=[...localPrefix,facts.id];
-        const rank=path===query?0:facts.id===query?1:facts.definition_id===query?2:
+        const localPath=facts.link_target?localPrefix:[...localPrefix,facts.id];
+        const rank=(path===query||(!facts.link_target&&localPath.join("/")===query))?0:facts.id===query?1:facts.definition_id===query?2:
           path.toLowerCase()===lower||facts.id.toLowerCase()===lower?3:path.toLowerCase().includes(lower)?4:Infinity;
-        if(rank<score){best={path,choices};score=rank;}
-        for(const option of VFModel.childOptions(facts,body,localPath,data.bodies))if(!option.error){
-          visit(option.key,path,ancestors.concat(key),localPath,choices);
-        }
+        if(rank<score){best=path;score=rank;}
+        const expansion=VFModel.childExpansion(facts,body.architecture,data.bodies);
+        if(expansion&&!expansion.reason)visit(expansion.key,path,ancestors.concat(key),localPath);
       }
     }
     visit(entry?"entry:"+encodeURIComponent(entry):"workflow");return best;
@@ -312,8 +319,7 @@
   async function locate(query) {
     if(!query||!data)return;
     if(view!=="flow"){await navigate(current,"flow",query);return;}
-    const found=findPath(query);if(!found){notice("没有找到节点："+query);return;}
-    const {path}=found;
+    const path=findPath(query);if(!path){notice("没有找到节点："+query);return;}
     const parts=path.split("/");for(let i=1;i<parts.length;i++)state.expanded.add(parts.slice(0,i).join("/"));
     if(!await draw())return;const item=visible.get(path);if(!item)return;
     const rect=$("viewport").getBoundingClientRect();state.x=rect.width/2-(item.x+item.width/2)*state.k;state.y=rect.height/2-(item.y+item.height/2)*state.k;
@@ -345,7 +351,7 @@
     if(!contextPath)return;
     select(contextPath);const item=visible.get(contextPath),menu=$("context-menu");
     $("toggle").hidden=!item?.facts.invokes;$("toggle").disabled=!item||!expandable(item.facts);$("toggle").textContent=state.expanded.has(contextPath)?"原地收起":"原地展开";
-    const targets=item?VFModel.workflowOptions(item.facts,item.architecture,item.localPath,data.workflow_graphs):[];
+    const targets=item?VFModel.workflowOptions(item.architecture,item.localPath,data.workflow_graphs):[];
     $("context-targets").replaceChildren(...targets.map(workflowButton));
     menu.hidden=false;menu.style.left=Math.min(event.clientX,innerWidth-175)+"px";menu.style.top=Math.min(event.clientY,innerHeight-100)+"px";
   });

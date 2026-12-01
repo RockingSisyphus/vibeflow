@@ -4,13 +4,13 @@ from dataclasses import dataclass, field
 from typing import Any, TYPE_CHECKING
 
 from vibeflow.core.conditions import Condition, parse_condition
-from vibeflow.core.constants import FlowKind
+from vibeflow.core.flow_kinds import FlowKindDescriptor
 from vibeflow.core.contracts import DataProvider, DataRequirement, PipelineInputSpec, PipelineOutputSpec
 from vibeflow.core.planned import PlannedBehavior, blocking_planned_behavior
 from vibeflow.core.workflows.entries import EntrySpec
 
 if TYPE_CHECKING:
-    from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
+    from vibeflow.core.descriptors.node_types import ResolvedNodeTypeDescriptor
 
 STATUS_PLANNED = "planned"
 STATUS_IMPLEMENTED = "implemented"
@@ -20,8 +20,6 @@ JOIN_POLICY_SAFE_ANY = "safe_any"
 JOIN_POLICY_ANY_ACTIVE = "any_active"
 JOIN_POLICY_ALL = "all"
 JOIN_POLICIES = frozenset({JOIN_POLICY_SAFE_ANY, JOIN_POLICY_ANY_ACTIVE, JOIN_POLICY_ALL})
-LOOP_WHILE_DEFINITION_ID = "vibeflow.loop.while"
-LOOP_DEFINITION_IDS = frozenset({LOOP_WHILE_DEFINITION_ID})
 ENTRY_MODE_SYNC = "sync"
 ENTRY_MODE_ASYNC = "async"
 ENTRY_MODES = frozenset({ENTRY_MODE_SYNC, ENTRY_MODE_ASYNC})
@@ -85,70 +83,16 @@ class NodeSimilarity:
         }
 
 @dataclass(frozen=True)
-class LoopCarrySpec:
-    source: str
-    target: str
-    update: str
+class CallLink:
+    kind: str
+    ref: str
+
+    @property
+    def block_key(self) -> str:
+        return self.ref if self.kind == "nodeset" else f"@node/{self.ref}"
 
     def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target, "update": self.update}
-
-@dataclass(frozen=True)
-class LoopCollectSpec:
-    source: str
-    target: str
-    mode: str = "all"
-
-    def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target, "mode": self.mode}
-
-@dataclass(frozen=True)
-class LoopOutputSpec:
-    source: str
-    target: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {"from": self.source, "as": self.target}
-
-@dataclass(frozen=True)
-class LoopStopWhenSpec:
-    source: str = ""
-    equals: bool = True
-
-    def to_dict(self) -> dict[str, Any]:
-        if not self.source:
-            return {}
-        return {"from": self.source, "equals": self.equals}
-
-@dataclass(frozen=True)
-class LoopSpec:
-    body: str = ""
-    max_iterations: int | None = 1000
-    stop_after: int = 0
-    stop_when: LoopStopWhenSpec = field(default_factory=LoopStopWhenSpec)
-    carry: tuple[LoopCarrySpec, ...] = ()
-    collect: tuple[LoopCollectSpec, ...] = ()
-    outputs: tuple[LoopOutputSpec, ...] = ()
-
-    def to_dict(self) -> dict[str, Any]:
-        if not self.body:
-            return {}
-        payload: dict[str, Any] = {
-            "body": self.body,
-            "max_iterations": self.max_iterations,
-        }
-        if self.stop_after:
-            payload["stop_after"] = self.stop_after
-        if self.stop_when.source:
-            payload["stop_when"] = self.stop_when.to_dict()
-        if self.carry:
-            payload["carry"] = [item.to_dict() for item in self.carry]
-        if self.collect:
-            payload["collect"] = [item.to_dict() for item in self.collect]
-        if self.outputs:
-            payload["outputs"] = [item.to_dict() for item in self.outputs]
-        return payload
-
+        return {"kind": self.kind, "ref": self.ref}
 
 
 @dataclass(frozen=True)
@@ -162,26 +106,26 @@ class NodeCallSpec:
     style: NodeStyle = field(default_factory=NodeStyle)
     similar_to: NodeSimilarity = field(default_factory=NodeSimilarity)
     join_policy: str = JOIN_POLICY_SAFE_ANY
-    loop: LoopSpec = field(default_factory=LoopSpec)
     node_config_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     allow_config_override: bool = False
     status: str = STATUS_IMPLEMENTED
     node_type: str = ""
-    resolved_type: NodeTypeDescriptor | None = None
+    resolved_type: ResolvedNodeTypeDescriptor | None = None
     planned_behavior: PlannedBehavior = field(default_factory=blocking_planned_behavior)
     workflow_operations: tuple = ()
     execution_lock: ExecutionLockSpec | None = None
     rulesets: tuple | None = None
+    link: CallLink | None = None
+    composite_options: dict[str, Any] = field(default_factory=dict)
+    long_lived_endpoint: bool = False
 
 
     def __post_init__(self) -> None:
         from vibeflow.core.rules.selection.models import selection_refs
         from vibeflow.core.config.concurrency import dispatch_limit
-        from vibeflow.core.workflows.operations import normalize_operations, require_workflow_operations
+        from vibeflow.core.workflows.operations import normalize_operations
         try:
             workflow_operations = normalize_operations(self.workflow_operations)
-            if self.resolved_type is not None:
-                require_workflow_operations(self.resolved_type.flow_kind, workflow_operations)
         except ValueError as exc:
             raise GraphConfigError(f"Node {self.id!r}: {exc}", "CONFIG.WORKFLOW_OPERATIONS.INVALID") from exc
         object.__setattr__(self, "workflow_operations", workflow_operations)
@@ -195,8 +139,8 @@ class NodeCallSpec:
             )
 
     @property
-    def flow_kind(self) -> FlowKind | None:
-        return self.resolved_type.flow_kind if self.resolved_type is not None else None
+    def flow_kind(self) -> FlowKindDescriptor | None:
+        return self.resolved_type.behavior if self.resolved_type is not None else None
 
 
 def validate_edge_roles(schedule: bool, transfer: bool) -> None:
@@ -273,6 +217,7 @@ class GraphConfig:
     entries: dict[str, EntrySpec] = field(default_factory=dict)
     default_entry: str = ""
     selected_entry: str = ""
+    single_call: str = ""
 
     def __post_init__(self) -> None:
         from vibeflow.core.rules.selection.models import selection_refs

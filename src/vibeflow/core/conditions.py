@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from collections.abc import Mapping
+import re
 
 
 @dataclass(frozen=True)
@@ -30,15 +31,36 @@ class Condition:
 def parse_condition(text: str) -> Condition | None:
     if not text:
         return None
-    operators = [operator for operator in ("==", "!=") if operator in text]
-    if len(operators) != 1:
+    comparison = re.search(r"==|!=", text)
+    if comparison is None:
         raise ValueError("must use == or !=")
-    operator = operators[0]
-    key, value = (part.strip() for part in text.split(operator, 1))
+    operator = comparison.group()
+    key = text[:comparison.start()].strip()
+    value = text[comparison.end():].strip()
     if not key or not value:
         raise ValueError("must compare a key to a literal")
     if value in ("true", "false"):
         return Condition(key, operator, value == "true")
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+    if (len(value) >= 2 and value[0] in ("'", '"')
+            and value[-1] == value[0] and value[0] not in value[1:-1]):
         return Condition(key, operator, value[1:-1])
     raise ValueError("literal must be true, false, or quoted string")
+
+
+EXCLUSIVE = "exclusive"
+PARALLEL = "parallel"
+POSSIBLE = "possible"
+
+
+def condition_overlap(left: Condition | None, right: Condition | None) -> str:
+    """Compare conditions evaluated against the same invocation's values."""
+    if left is None or right is None:
+        return PARALLEL
+    if left.key != right.key:
+        return POSSIBLE
+    same_literal = type(left.literal) is type(right.literal) and left.literal == right.literal
+    if left.operator == right.operator == "==":
+        return PARALLEL if same_literal else EXCLUSIVE
+    if left.operator != right.operator and same_literal:
+        return EXCLUSIVE
+    return PARALLEL

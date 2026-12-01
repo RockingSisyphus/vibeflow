@@ -22,6 +22,7 @@ Core 的 `core/rules/` 负责公共 Rule/Ruleset 模型、资源选择、范围�
 Python 和 JavaScript Target 分别维护 `rules/`、`rulesets/`；Python SDK 代码位于 `sdk/`，JavaScript SDK 与运行脚本位于 `resources/`：
 
 - 各 Target 的 `rules/` 提供语言专属检查与绑定，`rulesets/` 声明各自的默认组合和阶段入口。
+- 各 Target 的 `flow_kinds/` 保存自己的内置 FlowKind 插件。单个插件集中定义类型声明、编译行为和需要的执行实现。
 - `sdk/` 与 `resources/` 按语言保存公开 SDK 及运行支持；NodeType 定义外观和默认规则，业务 Node 默认从 project/root 的 nodes/ 发现。业务 Node 与 Plugin 分离由默认 packages Rule 约束。
 - Target 的 `quality/` 提供事实、上下文、执行组织和报告，具体规则判断归 `rules/`。
 - `targets/shared/quality_support/` 和 `rule_support/` 提供共用算法、事实数据、Record 契约与装配辅助。共同采用的图、源码和 project/root 治理 Rule 声明及 Workflow 默认组合由共享层维护。

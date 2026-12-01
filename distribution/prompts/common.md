@@ -7,6 +7,7 @@
 ## 开发规范
 
 - 开始开发先遵循[架构阅读与维护指南](kernel/docs/user/architecture.md)，再按任务修改真实源码。
+- 需要核对生效规则、NodeType 绑定或可用资源时，从项目根目录运行 workflow 架构中的 `details_command`。
 - 从 `vibeflow_config.jsonc` 定位任务所属 root，再从该 root 的 `vibeflow_project.jsonc`（或根注册项指定的配置）确认 Target。阅读该 root 的 README 及目标目录适用的 `AGENTS.md`。
 - `DISTRIBUTION.json` 是只读发行身份记录；root 注册和改名按[项目治理](kernel/docs/user/project-governance.md)操作。
 - 将执行关系、资源依赖和外部边界明确表达在工作流及资源声明中；相同业务职责优先复用已有 Node、Nodeset 或 BaseLib。

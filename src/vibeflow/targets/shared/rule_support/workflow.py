@@ -94,7 +94,7 @@ def analysis(context, inputs, params):
 def _nodeset_analysis(context, graphs):
     """Analyze declaration relationships without fabricating execution calls."""
     from vibeflow.core.nodeset_dependencies import analyze_nodeset_dependencies, nodeset_dependency_cycles, nodeset_depth_violations
-    from vibeflow.core.flow import LOOP_DEFINITION_IDS
+    from vibeflow.core.nodeset_dependencies import nodeset_call_target
     owned = {item["definition"].type_key: item["definition"] for item in graphs if item.get("definition") is not None}
     definitions = dict(owned)
     pending = list(owned.values())
@@ -105,7 +105,7 @@ def _nodeset_analysis(context, graphs):
         definition = pending.pop()
         graph = definition.graph
         for node in graph.nodes:
-            key = node.loop.body if node.definition_id in LOOP_DEFINITION_IDS else node.definition_id
+            key = nodeset_call_target(node)
             child = graph.nodeset_types.get(key) or background.nodeset_types.get(key)
             if child is None or key in definitions:
                 continue
@@ -170,8 +170,6 @@ def review_graph(context):
             message=item.message, failure_layer="topology", suggested_fix_type="fix_config",
             details={**item.details, "call_path": context.facts.get("call_path", ())})
             for item in mainline_findings(graph, compiled, owner=owner))
-    if owner == "pipeline":
-        findings.extend(context.facts.get("compilation_findings", ()))
     return tuple(findings)
 
 

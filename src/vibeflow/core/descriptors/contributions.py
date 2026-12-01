@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from copy import copy
 from types import MappingProxyType
 from typing import Any, Mapping
@@ -15,6 +15,7 @@ from vibeflow.core.descriptors.ownership import ResourceOwner
 
 PLUGIN_ABI = "vibeflow.plugin.v6"
 RESOURCE_GROUPS = {
+    "flow_kind": "flow_kinds",
     "node_type": "node_types",
     "node": "nodes", "rule": "rules", "ruleset": "rulesets",
     "data_schema": "schemas", "base_lib": "base_libs",
@@ -28,6 +29,9 @@ def resource_kind(descriptor: Any) -> str:
     from vibeflow.core.rules.models import RuleDescriptor, RulesetDescriptor
     from vibeflow.core.descriptors.source_bundle import PluginDeclarationDescriptor
     from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
+    from vibeflow.core.flow_kinds import FlowKindDescriptor
+    if isinstance(descriptor, FlowKindDescriptor):
+        return "flow_kind"
     if isinstance(descriptor, NodeTypeDescriptor):
         return "node_type"
     types = ((NodeDescriptor, "node"), (RuleDescriptor, "rule"), (RulesetDescriptor, "ruleset"),
@@ -137,7 +141,8 @@ class ContributionBuilder:
 
 
 def compose_contributions(contributions: tuple[PluginContributions, ...], *,
-                          resources: tuple[ResourceDeclaration, ...] = ()) -> DescriptorCatalogs:
+                          resources: tuple[ResourceDeclaration, ...] = (),
+                          bind_node_types: bool = False, flow_bindings: Mapping | None = None) -> DescriptorCatalogs:
     catalogs = DescriptorCatalogs.empty()
     origins, settings, seen = {}, {}, {}
     files = []
@@ -171,7 +176,18 @@ def compose_contributions(contributions: tuple[PluginContributions, ...], *,
         origins[key] = origin
         if origin.path not in files:
             files.append(origin.path)
-    from dataclasses import replace
+    if bind_node_types:
+        from vibeflow.core.descriptors.node_types import resolve_flow_kind, resolve_node_type
+        supplied = flow_bindings or {}
+
+        def bind_flow(descriptor):
+            owner = origins[("flow_kinds", descriptor.id)].owner.plugin_id
+            compiler = supplied.get((owner, "flow_kind", descriptor.id))
+            return replace(descriptor, compiler=compiler) if compiler is not None else descriptor
+
+        catalogs.flow_kinds.bind(bind_flow)
+        catalogs.node_types.bind(lambda descriptor: resolve_flow_kind(descriptor, catalogs.flow_kinds))
+        catalogs.nodes.bind(lambda descriptor: resolve_node_type(descriptor, catalogs.node_types))
     for group in RESOURCE_GROUPS.values():
         getattr(catalogs, group).freeze()
     return replace(catalogs, source_files=tuple(files), origins=MappingProxyType(origins),

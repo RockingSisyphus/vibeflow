@@ -5,6 +5,8 @@
 
 本目录保存真实使用工程、配置与独立预期；驱动和断言按功能统一在 tests/e2e，不保留单独总包或探针。测试复制输入至仓库外工作区后进行修改、构建和运行。
 
+Global State 用例在 `project/configs/`。带锁的同步和异步配置分别为 `pass_global_state_execution_lock.jsonc` 和 `pass_global_state_execution_lock_async.jsonc`。`pass_global_state_without_lock.jsonc` 返回计数并报告协调警告。`fail_global_state_after_change.jsonc` 在修改状态后抛出异常，边界追踪记录受影响节点和锁释放。源码与搬迁后的 bundle 都由 `tests/e2e/test_execution.py` 验证。
+
 功能域回归入口：
 
 ```bash

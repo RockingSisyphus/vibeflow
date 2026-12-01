@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
+from vibeflow.core.conditions import EXCLUSIVE, condition_overlap
+from vibeflow.core.flow import EdgeSpec
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding
-from vibeflow.core.constants import FlowKind
 
 
 def append_all_join_mutual_exclusion_finding(
@@ -12,7 +13,7 @@ def append_all_join_mutual_exclusion_finding(
     transfer_incoming,
     schedule_edges,
     nodes_by_name,
-    flow_kinds,
+    topology,
     state,
     *,
     owner: str,
@@ -23,7 +24,7 @@ def append_all_join_mutual_exclusion_finding(
         schedule_incoming,
         schedule_edges,
         nodes_by_name,
-        flow_kinds,
+        topology,
     )
     if not evidence:
         return
@@ -33,7 +34,7 @@ def append_all_join_mutual_exclusion_finding(
             node.id,
             (
                 f"node '{node.id}' declares join_policy='all', but at least two required schedule "
-                "predecessors are controlled by mutually exclusive branches of the same decision"
+                "predecessors are controlled by mutually exclusive routes from the same node"
             ),
             node=node.id,
             severity="error",
@@ -53,7 +54,7 @@ def append_all_join_mutual_exclusion_finding(
                 ],
                 "exclusive_branch_pairs": evidence,
                 "suggestion": (
-                    "Use the default safe_any join for mutually exclusive alternatives, or merge each "
+                    "Use the default any_active join for mutually exclusive alternatives, or merge each "
                     "decision alternative before an 'all' join that waits only for independently active branches."
                 ),
             },
@@ -61,7 +62,7 @@ def append_all_join_mutual_exclusion_finding(
     )
 
 
-def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_by_name, flow_kinds) -> list[dict[str, object]]:
+def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_by_name, topology) -> list[dict[str, object]]:
     node_names = set(nodes_by_name)
     outgoing: dict[str, list[str]] = {name: [] for name in node_names}
     outgoing_edges: dict[str, list[object]] = {name: [] for name in node_names}
@@ -76,7 +77,7 @@ def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_b
     starts = {
         name
         for name in node_names
-        if flow_kinds.get(name) == FlowKind.TERMINAL and not incoming.get(name)
+        if name in topology.entries
     }
     dominators = _schedule_dominators(starts, incoming, outgoing)
     if not dominators:
@@ -86,7 +87,7 @@ def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_b
     decision_nodes = sorted(
         name
         for name in node_names
-        if flow_kinds.get(name) == FlowKind.DECISION
+        if any(edge.condition is not None for edge in outgoing_edges[name])
     )
     evidence: list[dict[str, object]] = []
     for left_index, left_edge in enumerate(schedule_incoming):
@@ -117,7 +118,7 @@ def _mutually_exclusive_join_evidence(schedule_incoming, schedule_edges, nodes_b
                 if left_key != right_key:
                     continue
                 if not all(
-                    _branch_conditions_are_mutually_exclusive(left, right)
+                    condition_overlap(left.condition, right.condition) == EXCLUSIVE
                     for left in left_conditions
                     for right in right_conditions
                 ):
@@ -170,49 +171,27 @@ def _decision_branch_restriction(
     source: str,
     outgoing_edges,
     reachability,
-) -> tuple[str, tuple[tuple[str, object, object], ...]] | None:
-    relevant = [
+) -> tuple[str, tuple[EdgeSpec, ...]] | None:
+    relevant = tuple(
         edge
         for edge in outgoing_edges.get(decision, ())
         if source in reachability.get(str(edge.target), set())
-    ]
-    if not relevant:
-        return None
+    )
     parsed = [edge.condition for edge in relevant]
     if any(item is None for item in parsed):
         return None
-    conditions = tuple(
-        (item.operator, item.literal, edge)
-        for edge, item in zip(relevant, parsed)
-        if item is not None
-    )
     keys = {item.key for item in parsed if item is not None}
-    if len(keys) != 1 or not conditions:
+    if len(keys) != 1:
         return None
-    return next(iter(keys)), conditions
+    return next(iter(keys)), relevant
 
 
-def _branch_conditions_are_mutually_exclusive(
-    left: tuple[str, object, object],
-    right: tuple[str, object, object],
-) -> bool:
-    left_operator, left_value, _ = left
-    right_operator, right_value, _ = right
-    if left_operator == "==" and right_operator == "==":
-        return left_value != right_value
-    if left_operator == "==" and right_operator == "!=":
-        return left_value == right_value
-    if left_operator == "!=" and right_operator == "==":
-        return left_value == right_value
-    return False
-
-
-def _branch_condition_details(condition: tuple[str, object, object]) -> dict[str, object]:
-    operator, value, edge = condition
+def _branch_condition_details(edge: EdgeSpec) -> dict[str, object]:
+    condition = edge.condition
     return {
         "edge": _edge_summary(edge),
-        "operator": operator,
-        "value": value,
+        "operator": condition.operator,
+        "value": condition.literal,
     }
 
 

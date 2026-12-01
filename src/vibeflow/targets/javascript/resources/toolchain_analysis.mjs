@@ -27,6 +27,20 @@ import {
   publicSourceViews,
 } from "./typescript_rules.mjs";
 
+function checkFlowRuntimeExports(ts, checker, program, bindings) {
+  for (const {module, export: name} of bindings) {
+    const source = program.getSourceFile(path.resolve(module));
+    let type = source && checker.getTypeAtLocation(source);
+    for (const member of name.split(".")) {
+      const symbol = type && checker.getPropertyOfType(type, member);
+      type = symbol && checker.getTypeOfSymbolAtLocation(symbol, source);
+    }
+    if (!type || !checker.getSignaturesOfType(type, ts.SignatureKind.Call).length) {
+      fail("VF_AOT_FLOW_RUNTIME", `FlowKind runtime '${module}' must export a callable '${name}'`);
+    }
+  }
+}
+
 export async function auditContracts(ts, request, {
   extraFiles = [], checkDiagnostics = true, qualityOnly = false, session,
 } = {}) {
@@ -72,6 +86,7 @@ export async function auditContracts(ts, request, {
     if (qualityOnly) {
       return collectQualityFacts(ts, program, checker, project, sourceFiles, request, session);
     }
+    checkFlowRuntimeExports(ts, checker, program, request.flowRuntimeExports || []);
     const policy = normalizeImportPolicy(
       request.importPolicy,
       request.packageRoot,

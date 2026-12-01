@@ -8,9 +8,11 @@ VibeFlow 命令分别生成结构、质量、构建、审核或执行结果。JS
 | --- | --- |
 | 静态结构检查 | `python run.py validate --config <config>` |
 | 项目质量检查 | `python run.py quality --path <root>` |
-| 本地审核预览 | `python run.py review --config <config>` |
+| 更新登记的架构文档并生成审核预览 | `python run.py review --config <config>` |
+| 单独生成架构文档 | `python run.py architecture --config <config> --output <file>` |
+| 一次查询生效规则、NodeType 绑定和可用资源 | `python run.py workflow-details --config <config>` |
 | 重建预览索引 | `python run.py preview --reindex` |
-| 查看有效规则图 | `python run.py review-rules --config <config> --json` |
+| 查看有效规则图 | `python run.py review-rules --config <config>` |
 | 查询当前资源与来源 | `python run.py inspect-resources --config <config> --json` |
 | Python 执行 | `python run.py run --config <config> --input <input.json>` |
 | Python AOT | `python run.py build --config <config> --out-dir <dir>`，再用 `python <dir>/run.py run --input <input.json>` 运行 |
@@ -18,6 +20,8 @@ VibeFlow 命令分别生成结构、质量、构建、审核或执行结果。JS
 | 内核完整性 | `python run.py verify-kernel` |
 
 发行包装器自动使用同级项目配置；直接调用内核时可显式指定 `--workspace`。
+
+Python 源码运行选择命名入口后，FlowKind 的执行规划和相关诊断使用该入口可达的调用。全图 `validate`、`review` 和打包所有入口的 `build` 使用整张图。登记的整图架构文档也在全图检查时核对。
 
 ## 结果判读
 
@@ -53,7 +57,7 @@ Python run 目录保存健康报告、编译图事实、trace 和脱敏输入输
 
 ## 相关文档
 
-- [架构阅读与维护](architecture.md)：架构文档的生成、登记与检查命令。
+- [架构阅读与维护](architecture.md)说明何时更新架构，以及如何从架构和预览查询规则与资源。
 - [本地预览](local-preview.md)：HTML 审核材料与快照交付。
 - [运行观测](runtime-observation.md)：日志文件、状态与业务进度。
 - [产品检查边界](product-check-boundaries.md)：源码分析覆盖与局限。

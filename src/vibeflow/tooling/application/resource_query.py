@@ -7,6 +7,15 @@ from vibeflow.tooling.project.resources import prepare_workflow_resources
 from vibeflow.tooling.project.workspace_loader import load_project_workspace, load_workspace_config
 
 
+def resource_rows(catalogs, *, kind=None, resource_id=None):
+    for entry_kind, group in RESOURCE_GROUPS.items():
+        if kind and entry_kind != kind:
+            continue
+        for descriptor in getattr(catalogs, group):
+            if not resource_id or descriptor.id == resource_id:
+                yield entry_kind, descriptor, catalogs.origins[(group, descriptor.id)]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="vibeflow inspect-resources")
     parser.add_argument("--config", required=True)
@@ -18,14 +27,10 @@ def main(argv=None):
     try:
         workspace = load_workspace_config(args.workspace) if args.workspace else load_project_workspace(args.config)
         loaded = prepare_workflow_resources(workspace, args.config)
-        resources = []
-        for kind, group in RESOURCE_GROUPS.items():
-            if args.kind and kind != args.kind:
-                continue
-            for descriptor in getattr(loaded.catalogs, group):
-                if args.id and descriptor.id != args.id:
-                    continue
-                resources.append({"descriptor": descriptor.to_dict(), "origin": loaded.catalogs.origins[(group,descriptor.id)].to_dict()})
+        resources = [
+            {"descriptor": descriptor.to_dict(), "origin": origin.to_dict()}
+            for _, descriptor, origin in resource_rows(loaded.catalogs, kind=args.kind, resource_id=args.id)
+        ]
         payload = {"status":"PASS", "resources":resources}
     except Exception as error:
         payload = {"status":"ERROR", "code":getattr(error,"code",getattr(error,"rule_id","PLUGIN.DECLARATION.LOAD")), "error":str(error), "diagnostics":list(getattr(error,"diagnostics",()))}

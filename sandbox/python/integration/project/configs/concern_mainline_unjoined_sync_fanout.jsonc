@@ -9,7 +9,7 @@
       },
       {
         "display_name": "Fanout Source",
-        "description": "Branches synchronously without being a decision node.",
+        "description": "Dispatches multiple branches that can run together.",
         "id": "source",
         "definition_id": "sandbox.constant",
         "config": {

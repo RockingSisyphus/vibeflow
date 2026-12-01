@@ -6,8 +6,6 @@ from .support import route
 
 SUCCESS_CASES = (('concurrent', 'success', None), ('capacity-four', 'queue4', 4), ('default-eight', 'queue8', 8))
 
-TOPOLOGY_CASES = {'collector-dispatch': ('GRAPH.JOIN.FORK_CONFLICT', 'error'), 'disconnected-worker': ('GRAPH.FLOW.CANNOT_REACH_END', 'error')}
-
 def write_cases(work):
     """Derive small, inspectable variants without maintaining duplicate graphs."""
     directory = work / 'project/configs'
@@ -20,21 +18,24 @@ def write_cases(work):
         else:
             start['config'] = {'max_concurrency': limit}
         (directory / f'{name}.jsonc').write_text(json.dumps(data, indent=2) + '\n')
-    for name in TOPOLOGY_CASES:
-        data = deepcopy(original)
-        graph = data['pipeline']
-        if name == 'disconnected-worker':
-            graph['edges'].remove(route('w11', 'collect'))
-        else:
-            keep = {'start', 'w0', 'w1', 'w2', 'w3', 'w4', 'collect', 'end'}
-            graph['nodes'] = [node for node in graph['nodes'] if node['id'] in keep]
-            for node in graph['nodes']:
-                if node['id'] not in {'start', 'end'}:
-                    node['definition_id'] = 'native.noop'
-            graph['outputs'] = []
-            next((node for node in graph['nodes'] if node['id'] == 'w0'))['join_policy'] = 'all'
-            graph['edges'] = [route('start', 'w1'), route('start', 'w2'), route('w1', 'w0'), route('w2', 'w0'), route('w0', 'w3'), route('w0', 'w4'), route('w3', 'collect'), route('w4', 'collect'), route('collect', 'end')]
-        (directory / f'{name}.jsonc').write_text(json.dumps(data, indent=2) + '\n')
+
+    disconnected = deepcopy(original)
+    disconnected['pipeline']['edges'].remove(route('w11', 'collect'))
+    (directory / 'disconnected-worker.jsonc').write_text(json.dumps(disconnected, indent=2) + '\n')
+
+    redispatch = deepcopy(original)
+    graph = redispatch['pipeline']
+    keep = {'start', 'w0', 'w1', 'w2', 'w3', 'w4', 'collect', 'end'}
+    graph['nodes'] = [node for node in graph['nodes'] if node['id'] in keep]
+    for node in graph['nodes']:
+        if node['id'] not in {'start', 'end'}:
+            node['definition_id'] = 'native.noop'
+    graph['outputs'] = []
+    next(node for node in graph['nodes'] if node['id'] == 'w0')['join_policy'] = 'all'
+    graph['edges'] = [route('start', 'w1'), route('start', 'w2'), route('w1', 'w0'), route('w2', 'w0'),
+                      route('w0', 'w3'), route('w0', 'w4'), route('w3', 'collect'), route('w4', 'collect'),
+                      route('collect', 'end')]
+    (directory / 'collector-dispatch.jsonc').write_text(json.dumps(redispatch, indent=2) + '\n')
 
 def assert_worker_trace(events, capacity=None):
     """Count real starts/exits and require refill before the first batch drains."""

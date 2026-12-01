@@ -4,7 +4,7 @@ Python 和 JavaScript 的 `comprehensive_math` 是两个独立项目，分别声
 
 ## 模拟的应用
 
-应用从应用通过普通运行输入提供的队列收到 x，经过两层 Nodeset、配置覆盖、条件分支、两种汇合及循环，最后向另一端口发送结果。它使用项目自己的收发节点、`vibeflow.loop.while` 和原生工作流/过程规则；业务运算由 SDK 声明的 Node 和纯 BaseLib 实现。
+应用从应用通过普通运行输入提供的队列收到 x，经过两层 Nodeset、配置覆盖、条件分支、两种汇合及循环，最后向另一端口发送结果。它使用项目自己的收发节点、采用 `vibeflow.type.loop` 的循环节点和原生工作流/过程规则；业务运算由 SDK 声明的 Node 和纯 BaseLib 实现。
 
 公式为：
 

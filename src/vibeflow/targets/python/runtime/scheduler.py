@@ -6,6 +6,7 @@ from vibeflow.coordination.async_support import cancel_once
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE
 from .errors import PipelineRuntimeError
+from .lifecycle import CancellationSignal
 
 
 @dataclass(eq=False)
@@ -36,13 +37,19 @@ class _Schedule:
             for requirement in frame.requires
         )
 
-    def admit(self, running):
+    def admit(self, running, supervisor=None):
         runtime, state = self.runtime, self.state
         result = []
         # A trigger survives until admission. Only a scheduling edge adds a
         # trigger, and later transfers can satisfy its input requirements.
         for name, dispatches in tuple(self.pending.items()):
-            if name in running or any(d.active >= d.limit for d in dispatches):
+            if name in running:
+                continue
+            if supervisor is not None and supervisor.skipped(name):
+                del self.pending[name]
+                result.append((name, {}))
+                continue
+            if any(d.active >= d.limit for d in dispatches):
                 continue
             frame = runtime._frames[name]
             check = self.readiness[name]
@@ -93,7 +100,7 @@ class _Schedule:
             dispatches = self.pending.setdefault(target, set())
             if dispatch is not None:
                 dispatches.add(dispatch)
-        if frame.is_terminal and not schedule_routes:
+        if name in runtime._plan.block.exits:
             runtime.trace.stop_reason = "completed"
 
 
@@ -111,7 +118,41 @@ def run_graph(runtime, state):
     return schedule.last
 
 
-async def run_graph_async(runtime, state):
+async def _execute_async(runtime, name, inputs, supervisor):
+    frame = runtime._frames[name]
+    if supervisor is None or not supervisor.contains(name):
+        return await runtime._execute_frame_async(frame, inputs)
+    parent = runtime._signal
+    signal = CancellationSignal()
+    task = asyncio.current_task()
+
+    def stop(reason):
+        signal.request_stop(reason)
+        if task is not asyncio.current_task():
+            cancel_once(task)
+
+    async def invoke():
+        unsubscribe = parent.subscribe(signal.request_stop)
+        try:
+            with runtime._with_call_signal(signal):
+                return await runtime._execute_frame_async(frame, inputs)
+        except BaseException as error:
+            # The call's ledger also owns failures raised during nested cleanup.
+            failure = signal.record_error(error)
+            if parent.aborted:
+                parent.record_error(failure, cleanup=True)
+            if failure is error:
+                raise
+            raise failure from error
+        finally:
+            unsubscribe()
+
+    result = await supervisor.run_call(name, invoke, stop)
+    parent.throw_if_aborted()
+    return result
+
+
+async def run_graph_async(runtime, state, *, supervisor=None):
     schedule = _Schedule(runtime, state)
     running = {}
     failure = None
@@ -125,8 +166,8 @@ async def run_graph_async(runtime, state):
     try:
         while schedule.pending or running:
             runtime._signal.throw_if_aborted()
-            for name, inputs in schedule.admit(running):
-                running[name] = asyncio.create_task(runtime._execute_frame_async(runtime._frames[name], inputs),
+            for name, inputs in schedule.admit(running, supervisor):
+                running[name] = asyncio.create_task(_execute_async(runtime, name, inputs, supervisor),
                                                      name=f"vibeflow-node:{name}")
             if not running:
                 break

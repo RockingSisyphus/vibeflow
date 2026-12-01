@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from vibeflow.core.flow import (
-    JOIN_POLICIES, ExecutionLockSpec, GraphConfigError, LOOP_DEFINITION_IDS, NodeStyle,
+    CallLink, JOIN_POLICIES, ExecutionLockSpec, GraphConfigError, NodeStyle,
     STATUSES, STATUS_IMPLEMENTED, STATUS_PLANNED,
 )
 from vibeflow.core.style import (
@@ -45,7 +45,7 @@ def node_shape_issues(value: Any, prefix: str, *, nodeset_types: set[str]):
     if not planned and not _non_empty_string(value.get("definition_id")):
         yield ("CONFIG.SCHEMA.NODE_MISSING_TYPE", f"{prefix}.definition_id",
                f"{prefix} must define non-empty string field 'definition_id'")
-    planned_leaf = planned and definition not in LOOP_DEFINITION_IDS and definition not in nodeset_types
+    planned_leaf = planned and definition not in nodeset_types
     if planned_leaf and not _non_empty_string(value.get("node_type")):
         yield ("CONFIG.SCHEMA.PLANNED_NODE_TYPE", f"{prefix}.node_type",
                f"{prefix}.node_type must be a non-empty string on a planned leaf node")
@@ -71,18 +71,31 @@ def node_shape_issues(value: Any, prefix: str, *, nodeset_types: set[str]):
         yield ("CONFIG.SCHEMA.NODE_WORKFLOW_OPERATIONS", f"{prefix}.workflow_operations",
                "workflow_operations for implemented nodes belongs on the Node definition")
 
-    explicit_contract = planned or definition in LOOP_DEFINITION_IDS
+    if "link" in value:
+        try:
+            parse_call_link(value["link"], field=f"{prefix}.link")
+        except GraphConfigError as error:
+            yield error.rule_id, f"{prefix}.link", error.detail
     for field in ("requires", "provides"):
-        if explicit_contract and field not in value:
+        if planned and field not in value:
             yield ("CONFIG.SCHEMA.NODE_CONTRACT_REQUIRED", f"{prefix}.{field}",
-                   f"{prefix}.{field} must be declared for planned or system nodes")
-        elif not explicit_contract and field in value:
+                   f"{prefix}.{field} must be declared for planned nodes")
+        elif not planned and field in value:
             yield ("CONFIG.SCHEMA.NODE_CONTRACT_DUPLICATE", f"{prefix}.{field}",
                    f"{prefix}.{field} is derived from the implemented node type and must not be declared")
 
 
 def _non_empty_string(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def parse_call_link(value, *, field):
+    if not isinstance(value, Mapping) or set(value) != {"kind", "ref"}:
+        raise GraphConfigError(f"{field} must contain kind and ref", "CONFIG.LINK.INVALID")
+    if value["kind"] not in ("node", "nodeset") or not _non_empty_string(value["ref"]):
+        raise GraphConfigError(f"{field} needs kind 'node' or 'nodeset' and a resource ID",
+                               "CONFIG.LINK.INVALID")
+    return CallLink(value["kind"], value["ref"].strip())
 
 
 def node_style_issues(value, field):

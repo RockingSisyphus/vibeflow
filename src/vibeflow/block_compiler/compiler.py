@@ -12,10 +12,6 @@ from vibeflow.block_compiler.model import (
     DataProviderPlan,
     DataRequirementPlan,
     ExecutionLockPlan,
-    LoopCarryPlan,
-    LoopCollectPlan,
-    LoopOutputPlan,
-    LoopPlan,
     NodeCallPlan,
     PipelineInputSpec,
     PipelineOutputSpec,
@@ -26,11 +22,9 @@ from vibeflow.block_compiler.model import (
     WorkflowEntryPlan,
     freeze_json_object,
 )
-from vibeflow.core.compiler import CompiledGraph, CoreCompilations, ExecutionDomains, ExecutionLockBinding
+from vibeflow.core.compiler import CompiledGraph, CoreCompilations, ExecutionDomains, ExecutionLockBinding, GraphCompileError
 from vibeflow.core.flow import (
-    LOOP_DEFINITION_IDS,
     GraphConfig,
-    LoopSpec,
     NodeCallSpec,
     STATUS_PLANNED,
 )
@@ -38,9 +32,10 @@ from vibeflow.core.models import (
     CoreCompileRequest,
     ImplementationFacts,
     TargetFeatureSet,
-    ValidatedWorkflow,
+    CoreCompilation,
 )
 from vibeflow.core.graph_calls import graph_call_subjects
+from vibeflow.core.nodeset_dependencies import nodeset_call_target
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.core.conditions import Condition
 from vibeflow.core.config.binding import CallConfig
@@ -48,38 +43,38 @@ from vibeflow.core.config.concurrency import business_config, dispatch_limit
 
 
 def compile_workflow(
-    workflow: ValidatedWorkflow,
-    implementation_facts: ImplementationFacts,
+    compilation: CoreCompilation,
     *,
     call_execution_facts: Mapping[tuple[str, ...], object] | None = None,
 ) -> WorkflowPlan:
-    """Compile a validated workflow using static Target implementation facts."""
+    """Assemble a portable workflow from one checked Core compilation."""
 
-    if not isinstance(workflow, ValidatedWorkflow):
-        raise TypeError("workflow must be a ValidatedWorkflow")
-    if not isinstance(implementation_facts, ImplementationFacts):
-        raise TypeError("implementation_facts must be ImplementationFacts")
-    compilations = CoreCompilations()
-    root = compilations.compile(CoreCompileRequest(workflow.graph, implementation_facts, workflow.target_features))
-    graph = root.workflow.graph
-    compiled_by_path = _compile_call_graphs(graph, compilations, implementation_facts, workflow.target_features)
+    if not isinstance(compilation, CoreCompilation):
+        raise TypeError("compilation must be a CoreCompilation")
+    entry = compilation.compiled_graph.execution_entry
+    if entry is not None and compilation.workflow.graph.entries:
+        from vibeflow.core.workflows.entries import project_execution_entry
+        compilation = project_execution_entry(compilation, entry)
+    workflow = compilation.workflow
+    facts = workflow.implementation_facts
     return compile_graph_plan(
-        graph,
-        root.compiled_graph,
-        compiled_by_path=compiled_by_path,
-        source_by_definition=_sources_from_facts(implementation_facts),
-        implementation_facts=implementation_facts,
+        workflow.graph,
+        compilation.compiled_graph,
+        source_by_definition=_sources_from_facts(facts),
+        implementation_facts=facts,
         call_execution_facts=call_execution_facts,
+        target_features=workflow.target_features,
+        compile_nested=True,
     )
 
 
-def _compile_call_graphs(graph, compilations, facts, features, checked=None):
+def _compile_call_graphs(graph, domains, compilations, facts, features, checked=None):
     by_path = dict(checked or {})
     for subject in graph_call_subjects(graph):
         path = subject.call_path
         if path and path not in by_path:
             by_path[path] = compilations.compile(CoreCompileRequest(subject.graph, facts, features,
-                owner=f"block {_block_id(path)}")).compiled_graph
+                owner=f"block {_block_id(path)}", checked_execution=domains.for_block(path))).compiled_graph
     return by_path
 
 
@@ -100,8 +95,20 @@ def compile_graph_plan(
 ) -> WorkflowPlan:
     """Assemble canonical IR from a Core graph compilation."""
 
+    if compiled.declaration_only:
+        raise GraphCompileError("declaration-only compilation has no checked execution plan",
+                                "GRAPH.EXECUTION.NOT_CHECKED")
+    if compiled.execution_entry is not None and graph.selected_entry != compiled.execution_entry:
+        raise GraphCompileError(f"project entry '{compiled.execution_entry}' before compiling its execution plan",
+                                "GRAPH.ENTRY.EXECUTION_SCOPE")
+    if not compiled.execution_domains.execution_checked():
+        raise GraphCompileError("the graph contains calls outside the checked execution scope",
+                                "GRAPH.ENTRY.EXECUTION_SCOPE")
+    if error := next((item for item in compiled.execution_domains.findings if item.severity == "error"), None):
+        raise GraphCompileError(error.message, error.rule_id, details=dict(error.details))
+
     if compile_nested:
-        compiled_by_path = _compile_call_graphs(graph, CoreCompilations(), implementation_facts or ImplementationFacts(),
+        compiled_by_path = _compile_call_graphs(graph, compiled.execution_domains, CoreCompilations(), implementation_facts or ImplementationFacts(),
             target_features or TargetFeatureSet(), compiled_by_path)
     resolved_inputs = _root_inputs(graph, pipeline_inputs)
     resolved_outputs = _root_outputs(graph, pipeline_outputs)
@@ -119,7 +126,6 @@ def compile_graph_plan(
         compiled,
         path=(),
         kind="workflow",
-        loop=None,
         active_nodesets=(),
     )
     state.blocks[0] = replace(state.blocks[0], inputs=resolved_inputs, outputs=resolved_outputs)
@@ -168,7 +174,6 @@ class _PlannerState:
         *,
         path: tuple[str, ...],
         kind: str,
-        loop: LoopPlan | None,
         active_nodesets: tuple[str, ...],
     ) -> None:
         children: list[
@@ -177,15 +182,13 @@ class _PlannerState:
                 CompiledGraph,
                 tuple[str, ...],
                 str,
-                LoopPlan | None,
                 tuple[str, ...],
             ]
         ] = []
         nodes: list[NodeCallPlan] = []
         for spec in graph.nodes:
-            is_loop = spec.definition_id in LOOP_DEFINITION_IDS
-            is_nodeset = spec.definition_id in graph.nodeset_types and not is_loop
-            nodeset = graph.nodeset_types.get(spec.loop.body if is_loop else spec.definition_id) if (is_loop or is_nodeset) else None
+            nodeset = graph.nodeset_types.get(nodeset_call_target(spec))
+            is_nodeset = nodeset is not None
             behavior = effective_planned_behavior(spec, nodeset)
             planned_invocation = (
                 spec.status == STATUS_PLANNED
@@ -205,7 +208,6 @@ class _PlannerState:
                 spec,
                 compiled=compiled,
                 nodeset=nodeset,
-                is_loop=is_loop,
                 is_nodeset=is_nodeset,
                 child_block=child_block,
                 planned_behavior=behavior.kind,
@@ -222,15 +224,12 @@ class _PlannerState:
                 raise PortablePlanError(
                     f"nested block {_block_id(child_path)} requires an execution plan or compiled_by_path entry"
                 )
-            child_kind = "loop" if is_loop else "nodeset"
-            child_loop = _loop_plan(spec.loop) if is_loop else None
             children.append(
                 (
                     nodeset.graph,
                     child_compiled,
                     child_path,
-                    child_kind,
-                    child_loop,
+                    "nodeset",
                     (*active_nodesets, nodeset.type_key),
                 )
             )
@@ -240,10 +239,9 @@ class _PlannerState:
                 compiled,
                 path=path,
                 kind=kind,
-                loop=loop,
                 nodes=tuple(nodes),
                 execution_lock=_declared_lock_plan(self.execution_domains.block_locks.get(path)),
-                contains_global_state=path in self.execution_domains.global_state_scopes,
+                required_features=self.execution_domains.scope_features.get(path, ()),
             )
         )
         for (
@@ -251,7 +249,6 @@ class _PlannerState:
             child_compiled,
             child_path,
             child_kind,
-            child_loop,
             child_active,
         ) in children:
             self.add_graph_block(
@@ -259,7 +256,6 @@ class _PlannerState:
                 child_compiled,
                 path=child_path,
                 kind=child_kind,
-                loop=child_loop,
                 active_nodesets=child_active,
             )
 
@@ -269,7 +265,6 @@ class _PlannerState:
         *,
         compiled: CompiledGraph,
         nodeset: object | None,
-        is_loop: bool,
         is_nodeset: bool,
         child_block: str,
         planned_behavior: str,
@@ -284,7 +279,12 @@ class _PlannerState:
             or getattr(nodeset, "status", "implemented") == STATUS_PLANNED
             else spec.status
         )
-        completion, executor = self._execution_semantics(spec, call_path=call_path, native=is_nodeset or is_loop)
+        execution = self.execution_domains.flow_executions.get(call_path)
+        runtime = execution.runtime if execution is not None else None
+        composite = execution.composite_runtime if execution is not None and child_block else None
+        completion, executor = self._execution_semantics(
+            spec, call_path=call_path, native=is_nodeset and composite is None,
+        )
         effect_scope = compiled.effect_scopes[spec.id]
         config = self.call_configs.get(call_path)
         if config is None:
@@ -303,13 +303,15 @@ class _PlannerState:
                 spec.node_config_overrides,
                 path=f"node[{spec.id}].node_config_overrides",
             ),
-            flow_kind=flow_kind,
+            flow_kind=flow_kind.id if flow_kind is not None else None,
             join_policy=spec.join_policy,
             max_concurrency=config.max_concurrency,
             status=status,
             planned_behavior=planned_behavior,
             is_nodeset=is_nodeset,
-            is_loop=is_loop,
+            link_kind=spec.link.kind if spec.link is not None else "",
+            composite_runtime=SourceRef(composite.kind, composite.ref, composite.export) if composite is not None else None,
+            composite_options=freeze_json_object(spec.composite_options),
             nodeset_type_id=nodeset_type_id,
             child_block=child_block,
             exports=_providers(exports),
@@ -320,9 +322,9 @@ class _PlannerState:
             executor=executor,
             effect_scope=effect_scope,
             workflow_operations=freeze_json_object(config.operation_facts()),
-
             execution_lock=_declared_lock_plan(self.execution_domains.call_locks.get(call_path)),
-            contains_global_state=call_path in self.execution_domains.global_state_scopes,
+            required_features=self.execution_domains.scope_features.get(call_path, ()),
+            flow_runtime=SourceRef(runtime.kind, runtime.ref, runtime.export) if runtime is not None else None,
         )
 
     def _source(self, definition_id: str) -> SourceRef:
@@ -343,17 +345,13 @@ def _block(
     *,
     path: tuple[str, ...],
     kind: str,
-    loop: LoopPlan | None,
     nodes: tuple[NodeCallPlan, ...],
     execution_lock: ExecutionLockPlan | None,
-    contains_global_state: bool,
+    required_features: tuple[str, ...],
 ) -> BlockPlan:
     routes = _routes(compiled)
-    incoming = {route.target for route in routes if route.schedule}
-    outgoing = {route.source for route in routes if route.schedule}
-    terminal_by_id = {node.id: node.is_terminal for node in nodes}
-    entries = tuple(node_id for node_id in compiled.order if node_id not in incoming and terminal_by_id.get(node_id, False))
-    exits = tuple(node_id for node_id in compiled.order if node_id not in outgoing and terminal_by_id.get(node_id, False))
+    entries = tuple(name for name in compiled.order if name in compiled.flow_topology.entries)
+    exits = tuple(name for name in compiled.order if name in compiled.flow_topology.exits)
     return BlockPlan(
         id=_block_id(path),
         kind=kind,
@@ -367,9 +365,9 @@ def _block(
         entries=entries,
         exits=exits,
         max_steps=graph.max_steps,
-        loop=loop,
+        single_call=graph.single_call,
         execution_lock=execution_lock,
-        contains_global_state=contains_global_state,
+        required_features=required_features,
     )
 
 
@@ -377,23 +375,6 @@ def _routes(compiled: CompiledGraph) -> tuple[RoutePlan, ...]:
     return tuple(
         RoutePlan(edge.source, edge.target, edge.condition, schedule=edge.schedule, transfer=edge.transfer)
         for edge in compiled.edges
-    )
-
-
-def _loop_plan(spec: LoopSpec) -> LoopPlan:
-    stop_when = (
-        Condition(key=spec.stop_when.source, operator="==", literal=spec.stop_when.equals)
-        if spec.stop_when.source
-        else None
-    )
-    return LoopPlan(
-        body_type_key=spec.body,
-        max_iterations=spec.max_iterations,
-        stop_after=spec.stop_after or None,
-        stop_when=stop_when,
-        carry=tuple(LoopCarryPlan(item.source, item.target, item.update) for item in spec.carry),
-        collect=tuple(LoopCollectPlan(item.source, item.target, item.mode) for item in spec.collect),
-        outputs=tuple(LoopOutputPlan(item.source, item.target) for item in spec.outputs),
     )
 
 

@@ -1,0 +1,104 @@
+{
+  "type_key": "managed_math.alternatives",
+  "display_name": "平方算法组",
+  "description": "两种等价的计算路线由外层并发节点管理",
+  "requires": [
+    {
+      "type": "problem",
+      "cardinality": "exactly_one",
+      "display_name": "Problem"
+    }
+  ],
+  "provides": [
+    {
+      "key": "direct",
+      "type": "direct",
+      "display_name": "Direct"
+    },
+    {
+      "key": "expanded",
+      "type": "expanded",
+      "display_name": "Expanded"
+    }
+  ],
+  "rulesets": [
+    "vibeflow.workflow"
+  ],
+  "pipeline": {
+    "inputs": [
+      {
+        "key": "problem",
+        "type": "problem",
+        "required": true,
+        "display_name": "Problem"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "begin",
+        "definition_id": "managed_math.terminal",
+        "display_name": "启动两种算法",
+        "description": "启动直接式与展开式"
+      },
+      {
+        "id": "fast",
+        "definition_id": "managed_math.difference_square",
+        "display_name": "直接式 (x − y)²",
+        "description": "取两数之差并平方"
+      },
+      {
+        "id": "slow",
+        "definition_id": "managed_math.expanded_branch",
+        "display_name": "展开式 (x + y)² − 4xy",
+        "description": "可展开查看里面的并发项与相减步骤"
+      },
+      {
+        "id": "done",
+        "definition_id": "managed_math.terminal",
+        "display_name": "算法收束",
+        "description": "两路都进入终态后交回外层计算结果",
+        "join_policy": "all"
+      }
+    ],
+    "edges": [
+      {
+        "from": "begin",
+        "to": "fast",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "begin",
+        "to": "slow",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "fast",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      },
+      {
+        "from": "slow",
+        "to": "done",
+        "schedule": true,
+        "transfer": false
+      }
+    ],
+    "outputs": [
+      {
+        "type": "direct",
+        "as": "direct",
+        "display_name": "Direct",
+        "cardinality": "optional_one"
+      },
+      {
+        "type": "expanded",
+        "as": "expanded",
+        "display_name": "Expanded",
+        "cardinality": "optional_one"
+      }
+    ]
+  }
+}

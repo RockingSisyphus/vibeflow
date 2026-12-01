@@ -19,6 +19,7 @@ VibeFlow 文档按读者和用途分层。使用者文档是发行包的规范�
 - [普通图并发设计](design/graph-concurrency.md)：当前 ABI 编译链路、分发局部额度、两侧执行器、取消收尾与维护验证。
 - [Rule 机制设计](design/rule-system.md)：统一选择、资料与负责范围、协作、复用及维护边界。
 - [Workflow 异常处理与资源收尾计划](design/workflow-error-handling-plan.md)：未来能力，待设计；包含报错、取消和浏览器监听收尾。
+- [边类型重构计划](design/edge-types-plan.md)：并发插件之后再评估，包含调度、传输与逻辑关系。
 
 ## 功能与迁移
 
@@ -37,7 +38,7 @@ VibeFlow 文档按读者和用途分层。使用者文档是发行包的规范�
 - [用户项目治理与目录规范](../distribution/docs/user/project-governance.md)：独立 root、资源所有权与四级规则。
 
 - [综合数学沙箱说明](maintainers/comprehensive-math-sandbox.md)
-- [开发与验证](maintainers/development.md)
+- [开发与验证](maintainers/development.md)说明如何更新架构、查询规则与资源，以及运行仓库验证。
 - [架构质检的阻断边界](maintainers/quality-boundaries.md)
 - [Python 检查会话与展示资料](maintainers/python-check-sessions.md)
 - [JS/TS 检查会话与释放](maintainers/javascript-check-sessions.md)

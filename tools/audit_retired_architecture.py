@@ -19,9 +19,6 @@ RETIRED_FILES = (
     "tooling/application/python/diagnostics.py",
     "tooling/application/python/project/contributions.py",
     "tooling/application/python/presentation/style.py",
-    "tooling/application/python/presentation/mermaid/render.py",
-    "tooling/application/python/presentation/mermaid/review_layout.py",
-    "tooling/application/python/presentation/mermaid/review_types.py",
     "targets/javascript/build/publish.py",
     'targets/python/quality/source_analysis/runtime_dispatch.py',
     'targets/python/quality/source_analysis/parameter_facts.py',
@@ -65,6 +62,8 @@ RETIRED_FILES += (
     'tooling/project/schema/nodeset.schema.json','tooling/project/schema/policy.schema.json',
 )
 
+RETIRED_FILES += ('targets/python/flow_kinds/decision.py', 'targets/javascript/flow_kinds/decision.py')
+
 MOVED_FILES = ('core/rules/builtin/__init__.py', 'core/rules/builtin/effects.py',
     'core/rules/builtin/implementation.py', 'core/rules/builtin/project_quality.py',
     'core/rules/builtin/workflow.py')
@@ -101,7 +100,8 @@ RETIRED_SYMBOLS |= frozenset({'HostExtensionDescriptor','HostExtensionSelection'
 RETIRED_DIAGNOSTIC_CODES = frozenset({'node_info_flow_kind', 'node_flow_kind_invalid',
     'missing_node_info', 'missing_contract', 'node_external_invalid',
     'node_decision_missing_route_output', 'type_mismatch', 'signature_unavailable',
-    'example_shape'})
+    'example_shape', 'GRAPH.DECISION.MISSING_EDGE_CONDITION', 'GRAPH.DECISION.BRANCH_CANNOT_REACH_END',
+    'GRAPH.MAINLINE.IMPLICIT_DECISION', 'GRAPH.MAINLINE.DECISION_BRANCH_DEAD_END'})
 RETIRED_MODULES = frozenset('vibeflow.' + value.removesuffix('.py').replace('/', '.').removesuffix('.__init__')
     for value in (*RETIRED_FILES, *MOVED_FILES)
     if not (ROOT / 'src/vibeflow' / value.removesuffix('.py') / '__init__.py').is_file())

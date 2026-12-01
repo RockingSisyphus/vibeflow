@@ -92,6 +92,9 @@ class StaticWorkflowEmitter:
             "inputs": self._ports(workflow.inputs),
             "outputs": self._ports(workflow.outputs),
             "max_steps": workflow.max_steps,
+            "single_call": workflow.single_call,
+            "multiple_inputs": workflow.link_inputs.multiple,
+            **({"execution_lock": workflow.execution_lock.to_dict()} if workflow.execution_lock is not None else {}),
             "entry_mode": workflow.entry_mode,
         }
 
@@ -107,7 +110,9 @@ class StaticWorkflowEmitter:
             outgoing[route.source].append(route)
         descriptors, params, children = [], [], {}
         for index, (node, raw) in enumerate(zip(nodes.values(), payload["nodes"], strict=True)):
-            descriptors.append(self._node(node, raw, outgoing[node.id], nodes, indices, edges, workflow.entry_mode))
+            descriptors.append(self._node(
+                node, raw, outgoing[node.id], nodes, indices, edges, workflow.entry_mode,
+            ))
             params.append(dict(node.params))
             if node.subplan is not None:
                 children[str(index)] = self._register(node.subplan, raw["subplan"])
@@ -144,19 +149,28 @@ class StaticWorkflowEmitter:
             "requires": self.data.share([item.to_dict() for item in node.requires]),
             "provides": self.data.share([item.to_dict() for item in node.provides]),
         }
+        if node.execution_lock is not None:
+            description["executionLock"] = self.data.share(node.execution_lock.to_dict())
+        if node.flow_runtime is not None:
+            description["flowScope"] = Expression(node.flow_runtime.export)
         if node.implementation is not None:
             description["source"] = self.data.share(node.implementation.to_dict())
+        if node.completion == "suspend":
+            description["completion"] = node.completion
         suffix = "Async" if mode == "async" else "Sync"
-        if node.is_loop:
-            operation = (Expression(f"executeStaticLoop{suffix}"), self.data.share(node.loop.to_dict()))
+        if node.link_kind:
+            binding = self.binding_expressions.get(str(raw.get("implementation_id")), "undefined")
+            composite = None
+            if node.composite_runtime is not None:
+                composite = (Expression(self.binding_expressions[raw["composite_runtime_id"]]),
+                             self.data.share(node.composite_options))
+            operation = (Expression(f"executeStaticLink{suffix}"), (Expression(binding), composite))
         elif node.is_nodeset:
             operation = (Expression(f"executeStaticNodeset{suffix}"), self._nodeset_outputs(node))
         else:
-            if node.completion == "suspend":
-                description["completion"] = node.completion
             binding = self.binding_expressions.get(str(raw.get("implementation_id")), "undefined")
             operation = (Expression(f"executeStaticNode{suffix}"), Expression(binding))
-        return (description, operation, outgoing, node.is_terminal and not target_count,
+        return (description, operation, outgoing,
                 node.max_concurrency if target_count > 1 else None)
 
     def _nodeset_outputs(self, node):

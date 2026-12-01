@@ -3,7 +3,7 @@
 
 ## 目录用途与边界
 
-仅用于：Python Target 实现；按 project、quality、runtime、sdk 划分职责。
+仅用于：Python Target 实现；按 project、quality、runtime、sdk 和 flow_kinds 等目录划分职责。
 
 - 新文件按上述用途归属；新增子目录同时写明职责，不能作为临时收纳箱。
 - 一次运行的日志、缓存、依赖安装和候选构建放在仓库外临时工作区，用完清理。

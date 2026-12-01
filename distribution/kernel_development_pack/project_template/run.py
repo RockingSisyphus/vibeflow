@@ -149,14 +149,12 @@ from vibeflow.tooling.application.cli import main as kernel_cli_main  # noqa: E4
 WORKSPACE_CONFIG_PATH = ROOT / "vibeflow_config.jsonc"
 COMMAND_ALIASES = {
     "architecture": "export-architecture",
-    "mermaid": "export-mermaid",
     "quality": "quality-check",
 }
 WORKSPACE_COMMANDS = {
     "build",
     "delegate-cli",
     "export-architecture",
-    "export-mermaid",
     "inspect-config",
     "inspect-resources",
     "quality-check",
@@ -165,6 +163,7 @@ WORKSPACE_COMMANDS = {
     "preview",
     "run",
     "validate",
+    "workflow-details",
 }
 
 

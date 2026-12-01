@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vibeflow"
-version = "1.6.0"
+version = "1.6.1"
 description = "Language-neutral workflow architecture, validation, and multi-target compilation"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
@@ -23,6 +23,8 @@ where = ["src"]
 [tool.setuptools.package-data]
 vibeflow = [
     "targets/javascript/resources/*.mjs",
+    "targets/javascript/flow_kinds/*.mjs",
+    "targets/javascript/flow_kinds/*/*.mjs",
     "targets/javascript/resources/coordination/*.mjs",
     "targets/javascript/resources/*.d.ts",
     "tooling/project/schema/*.schema.json",

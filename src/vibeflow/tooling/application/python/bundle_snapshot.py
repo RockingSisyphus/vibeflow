@@ -7,8 +7,7 @@ from vibeflow.core.contracts import (
 )
 from vibeflow.core.descriptors.json_values import thaw_json
 from vibeflow.core.flow import (
-    EdgeSpec, ExecutionLockSpec, GraphConfig, LoopCarrySpec, LoopCollectSpec, LoopOutputSpec,
-    LoopSpec, LoopStopWhenSpec, NodeCallSpec, NodeMetadata, NodeSimilarity, NodeStyle, NodesetTypeSpec,
+    CallLink, EdgeSpec, ExecutionLockSpec, GraphConfig, NodeCallSpec, NodeMetadata, NodeSimilarity, NodeStyle, NodesetTypeSpec,
 )
 from vibeflow.core.planned import PlannedBehavior
 from vibeflow.core.rules.selection import selection_data
@@ -28,12 +27,13 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
             "config": thaw_json(node.params), "node_configs": thaw_json(node.node_config_overrides),
             "allow_config_override": node.allow_config_override,
             "metadata": node.metadata.to_dict(), "style": node.style.to_dict(), "similar_to": node.similar_to.to_dict(),
-            "join_policy": node.join_policy, "loop": node.loop.to_dict(), "status": node.status,
+            "join_policy": node.join_policy, "status": node.status,
             "node_type": node.node_type, "resolved_type": resolved_type.id if resolved_type is not None else None,
             "planned_behavior": node.planned_behavior.to_dict(),
             "workflow_operations": thaw_json(node.workflow_operations),
             "execution_lock": node.execution_lock.key if node.execution_lock is not None else None,
             "rulesets": selection_data(node.rulesets),
+            "link": node.link.to_dict() if node.link is not None else None,
         }
 
     def graph_record(current):
@@ -48,6 +48,7 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
             "source_path": relocate(current.source_path),
             "execution_lock": current.execution_lock.key if current.execution_lock is not None else None,
             "rulesets": selection_data(current.rulesets),
+            "single_call": current.single_call,
         }
 
     root = graph_record(graph)
@@ -79,11 +80,12 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
             allow_config_override=data["allow_config_override"],
             metadata=NodeMetadata(**data["metadata"]), style=NodeStyle(**data["style"]),
             similar_to=NodeSimilarity(**data["similar_to"]), join_policy=data["join_policy"],
-            loop=_loop(data["loop"]), status=data["status"], node_type=data["node_type"],
+            status=data["status"], node_type=data["node_type"],
             resolved_type=node_types[data["resolved_type"]] if data["resolved_type"] is not None else None,
             planned_behavior=PlannedBehavior(**data["planned_behavior"]),
             workflow_operations=data["workflow_operations"], execution_lock=_lock(data["execution_lock"]),
             rulesets=data["rulesets"],
+            link=CallLink(**data["link"]) if data["link"] is not None else None,
         )
 
     def graph_from_record(data, *, root=False):
@@ -101,6 +103,7 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
             root_id=data["root_id"], root_path=relocate(data["root_path"]), source_path=relocate(data["source_path"]),
             execution_lock=_lock(data["execution_lock"]), rulesets=data["rulesets"],
             entries=entries, default_entry=data["default_entry"] if root else "",
+            single_call=data["single_call"],
         )
 
     for name, data in snapshot["nodeset_types"].items():
@@ -127,16 +130,3 @@ def _outputs(values):
 
 def _lock(key):
     return ExecutionLockSpec(key) if key is not None else None
-
-
-def _loop(data):
-    if not data:
-        return LoopSpec()
-    stop = data.get("stop_when", {})
-    return LoopSpec(
-        body=data["body"], max_iterations=data["max_iterations"], stop_after=data.get("stop_after", 0),
-        stop_when=LoopStopWhenSpec(stop.get("from", ""), stop.get("equals", True)),
-        carry=tuple(LoopCarrySpec(row["from"], row["as"], row["update"]) for row in data.get("carry", ())),
-        collect=tuple(LoopCollectSpec(row["from"], row["as"], row.get("mode", "all")) for row in data.get("collect", ())),
-        outputs=tuple(LoopOutputSpec(row["from"], row["as"]) for row in data.get("outputs", ())),
-    )

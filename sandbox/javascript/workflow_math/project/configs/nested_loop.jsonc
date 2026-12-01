@@ -26,49 +26,35 @@
       },
       {
         "id": "loop",
-        "definition_id": "vibeflow.loop.while",
+        "definition_id": "sandbox.loop.increment",
         "display_name": "Increment three times",
         "description": "Carries x through three bounded +1 iterations.",
-        "requires": [
-          {
-            "type": "sandbox.loop.value",
-            "cardinality": "exactly_one",
-            "display_name": "Loop value"
+        "link": {
+          "kind": "nodeset",
+          "ref": "sandbox.outer_body"
+        },
+        "config": {
+          "settings": {
+            "max_iterations": 2,
+            "stop_after": 2,
+            "carry": [
+              {
+                "from": "sandbox.loop.value",
+                "as": "sandbox.loop.value",
+                "update": "next"
+              }
+            ],
+            "outputs": [
+              {
+                "from": "next",
+                "as": "result"
+              },
+              {
+                "from": "loop.iterations",
+                "as": "iterations"
+              }
+            ]
           }
-        ],
-        "provides": [
-          {
-            "key": "result",
-            "type": "sandbox.loop.result",
-            "display_name": "Loop result"
-          },
-          {
-            "key": "iterations",
-            "type": "sandbox.loop.iterations",
-            "display_name": "Iterations"
-          }
-        ],
-        "loop": {
-          "body": "sandbox.outer_body",
-          "max_iterations": 2,
-          "stop_after": 2,
-          "carry": [
-            {
-              "from": "sandbox.loop.value",
-              "as": "sandbox.loop.value",
-              "update": "next"
-            }
-          ],
-          "outputs": [
-            {
-              "from": "next",
-              "as": "result"
-            },
-            {
-              "from": "loop.iterations",
-              "as": "iterations"
-            }
-          ]
         }
       },
       {

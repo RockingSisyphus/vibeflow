@@ -75,7 +75,6 @@ def workflow_node_references(graph):
     NodesetType IDs stay in the candidate set so a business Node with the same
     ID reaches the compiler's existing conflict diagnostic.
     """
-    from vibeflow.core.flow import LOOP_DEFINITION_IDS
     pending, seen, references = [graph], set(), {}
     while pending:
         current = pending.pop()
@@ -83,9 +82,12 @@ def workflow_node_references(graph):
             continue
         seen.add(id(current))
         for node in current.nodes:
-            if node.definition_id not in LOOP_DEFINITION_IDS:
-                references.setdefault(node.definition_id, set()).add(node.status)
-        pending.extend(definition.graph for definition in current.nodeset_types.values())
+            references.setdefault(node.definition_id, set()).add(node.status)
+            if node.link is not None and node.link.kind == "node":
+                references.setdefault(node.link.ref, set()).add(node.status)
+        for definition in current.nodeset_types.values():
+            references.setdefault(definition.type_key, set()).add(definition.status)
+            pending.append(definition.graph)
     return {key: frozenset(statuses) for key, statuses in references.items()}
 
 
