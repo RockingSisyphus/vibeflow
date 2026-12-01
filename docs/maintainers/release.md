@@ -6,7 +6,7 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.7.1。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.7.2。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
 
 ## 1.7.1 本地构建
 
