@@ -40,14 +40,5 @@
       }
     ]
   },
-  "type_key": "bad.self",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "bad.self"
 }

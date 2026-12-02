@@ -71,14 +71,5 @@
         "as": "result"
       }
     ]
-  },
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.ts",
-        "export": "plugin"
-      }
-    }
-  ]
+  }
 }

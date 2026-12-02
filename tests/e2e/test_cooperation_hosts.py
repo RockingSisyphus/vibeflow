@@ -1,4 +1,5 @@
 """Actual Python/Node subprocess hosts and cross-target workflow calls."""
+import asyncio
 import json
 from pathlib import Path
 import sys
@@ -7,7 +8,7 @@ import pytest
 from tests.e2e.async_cases import async_case
 from tests.e2e.host_projects import python_project,node_module,register
 from tests.e2e.support import ROOT, cli, example, write
-from vibeflow.coordination import WorkflowClient,WorkflowServer
+from vibeflow.coordination import Coordinator, WorkflowClient, WorkflowServer
 
 @pytest.fixture(scope="module",autouse=True)
 def prepared_javascript_dependencies(toolchain):
@@ -59,6 +60,152 @@ async def test_source_host_runs_an_imported_nodeset_and_reports_a_missing_import
             assert failure["state"] == "failed" and "missing.jsonc" in failure["error"]["message"], failure
         finally:
             await caller.finish()
+
+
+def _sync_stop_project(root, evidence):
+    from tests.e2e.host_projects import python_input_project
+    from tests.e2e.support import route
+
+    source = '''
+from pathlib import Path
+from threading import get_ident
+from time import monotonic, sleep
+
+from vibeflow.targets.python.sdk import node
+
+@node(id="syncstop.boundary", node_type="vibeflow.type.terminal", rulesets=[], contract={})
+class Boundary:
+    def run_pure(self, inputs, params):
+        return {}
+
+@node(id="syncstop.work", node_type="vibeflow.type.process", rulesets=[], contract={
+    "requires": [{"type": "hold", "cardinality": "exactly_one", "display_name": "Hold"}],
+    "provides": [{"key": "thread", "type": "thread", "display_name": "Thread"}],
+    "input_semantics": {"hold": ["Whether the job waits for a stop request"]},
+    "output_semantics": {"thread": ["Thread that ran the calculation"]},
+    "params_schema": {"folder": {"type": "string"}}, "params_defaults": {"folder": "."},
+})
+class Work:
+    def run_pure(self, inputs, params, context):
+        if inputs["hold"]["value"]:
+            folder = Path(params["folder"])
+            (folder / "started").write_text(context.workflow.self()["id"])
+            if context.signal.wait(4):
+                (folder / "cleaning").write_text("stopping")
+                deadline = monotonic() + 6
+                while not (folder / "release").exists() and monotonic() < deadline:
+                    sleep(.01)
+                (folder / "cleaned").write_text("closed")
+            (folder / "returned").write_text("returned")
+        return {"thread": get_ident()}
+'''
+    plugin = '''
+from vibeflow.targets.python.sdk import Plugin, data_schema
+
+plugin = Plugin(id="syncstop", resources=[
+    data_schema(type_key="hold", schema={"type": "boolean"}),
+    data_schema(type_key="thread", schema={"type": "integer"}),
+])
+'''
+    workspace, config = python_input_project(root, source, plugin)
+    data = json.loads(config.read_text())
+    data["pipeline"] = {
+        "nodes": [
+            {"id": "start", "definition_id": "syncstop.boundary", "display_name": "Start", "description": "Start"},
+            {"id": "work", "definition_id": "syncstop.work", "display_name": "Work", "description": "Run work",
+             "config": {"folder": str(evidence)}},
+            {"id": "end", "definition_id": "syncstop.boundary", "display_name": "End", "description": "End"},
+        ],
+        "edges": [route("start", "work"), route("work", "end")],
+        "inputs": [{"key": "hold", "type": "hold", "required": True, "display_name": "Hold"}],
+        "outputs": [{"type": "thread", "as": "thread", "cardinality": "exactly_one", "display_name": "Thread"}],
+    }
+    return workspace, write(config, data)
+
+
+@pytest.mark.parametrize("host", ["source", "bundle", "connected", "in_process"])
+@async_case
+async def test_sync_cooperative_host_delivers_stop_and_waits_for_cleanup(tmp_path, host):
+    from threading import get_ident
+    from vibeflow.targets.python.runtime.workflow_host import bind_workflow
+    from vibeflow.tooling.application.python import load_bundle
+
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    workspace, config = _sync_stop_project(tmp_path / "worker", evidence)
+    reference = {"root": "worker", "path": "workflow.jsonc"}
+    bundle_path = tmp_path / "bundle"
+    if host != "source":
+        cli(tmp_path, "build", "--workspace", workspace, "--config", config, "--out-dir", bundle_path)
+
+    async def wait_until_written(name, *, stop_on_return=False):
+        async with asyncio.timeout(8):
+            path = evidence / name
+            while not path.is_file() or not path.read_text():
+                if stop_on_return and (evidence / "returned").is_file():
+                    pytest.fail("workflow ended without receiving the stop signal")
+                await asyncio.sleep(.01)
+
+    if host == "in_process":
+        scope = Coordinator()
+        bundle = load_bundle(bundle_path)
+        bind_workflow(scope, bundle.workflow_descriptor, lambda **options: bundle.create_runtime(
+            run_dir=tmp_path / "runs" / options["workflow_instance_id"], **options))
+        stop = None
+        try:
+            assert scope.invoke_sync({"workflow": reference, "inputs": {"hold": False}})["thread"] == get_ident()
+            running = asyncio.create_task(scope.run(reference, {"hold": True}))
+            await wait_until_written("started")
+            identity = (evidence / "started").read_text()
+            stop = asyncio.create_task(scope.session(identity).kill({"id": identity, "workflow": reference}))
+            await wait_until_written("cleaning", stop_on_return=True)
+            assert not stop.done() and not running.done()
+            write(evidence / "release", "close")
+            ended = await asyncio.wait_for(stop, timeout=8)
+            assert ended == await running
+        finally:
+            write(evidence / "release", "close")
+            await scope.aclose()
+            if stop is not None and not stop.done():
+                await asyncio.gather(stop, return_exceptions=True)
+    else:
+        if host == "connected":
+            runner = write(tmp_path / "connect.py", '''
+import asyncio
+from pathlib import Path
+from vibeflow.targets.python.runtime.workflow_host import run_connected
+from vibeflow.tooling.application.python import load_bundle
+
+bundle = load_bundle(Path("bundle"))
+def runtime(**options):
+    return bundle.create_runtime(run_dir=Path("runs") / options["workflow_instance_id"], **options)
+asyncio.run(run_connected(runtime, workflow=bundle.workflow_descriptor["workflow"]))
+''')
+            command = [sys.executable, "-B", str(runner)]
+        else:
+            command = [sys.executable, "-B", "-m", "vibeflow.coordination", "run-python",
+                       "--run-root", str(tmp_path / "runs"), "--preview-root", str(tmp_path / "preview")]
+            command += (["--bundle", str(bundle_path)] if host == "bundle" else
+                        ["--workspace", str(workspace), "--config", str(config)])
+        launch = {"kind": "process", "command": command, "cwd": str(tmp_path)}
+        with WorkflowServer(launches=[{"workflow": reference, "launch": launch}]) as server:
+            caller = await WorkflowClient.open(server.url)
+            child = await caller.call(reference, launch=launch, inputs={"hold": True}, timeout=10)
+            identity = child["id"]
+            try:
+                await wait_until_written("started")
+                await caller.request("kill", {"id": identity, "workflow": reference})
+                await wait_until_written("cleaning", stop_on_return=True)
+                assert (await caller.request("status", {"id": identity}))["state"] == "stopping"
+                write(evidence / "release", "close")
+                ended = await caller.wait(identity, timeout=8)
+            finally:
+                write(evidence / "release", "close")
+                await caller.wait(identity, timeout=8)
+                await caller.finish()
+
+    assert ended["state"] == "cancelled" and ended["outputs"] is None, ended
+    assert (evidence / "cleaned").read_text() == "closed"
 
 
 @pytest.mark.parametrize("host", ["python", "node"])

@@ -3,16 +3,34 @@ import asyncio
 import inspect
 from concurrent.futures import Future
 from collections import deque
+from dataclasses import dataclass
+from functools import partial
 
 from vibeflow.core.workflows.coordination import TERMINAL, validate_descriptor
 from vibeflow.core.workflows.entries import choose_entry
 from vibeflow.core.workflows.references import launch_configuration, workflow_reference
-from .async_support import cancel_once
+from .async_support import cancel_once, is_cancellation, owned_thread
 from .protocol import CoordinationError, instance_id, json_value, error_record
 
 
 def _key(reference):
     return reference['root'], reference['path']
+
+
+@dataclass(frozen=True)
+class _Binding:
+    descriptor: dict
+    runner: object
+    sync_signal_factory: object = None
+
+
+def _run_immediate(runner, inputs, options):
+    result = runner(inputs, options)
+    if inspect.isawaitable(result) or isinstance(result, Future):
+        if inspect.iscoroutine(result):
+            result.close()
+        raise CoordinationError('VF_COMPLETION_MISMATCH', 'synchronous target returned pending work')
+    return result
 
 
 class Coordinator:
@@ -23,12 +41,13 @@ class Coordinator:
         self.launcher = launcher
         self.closed = False
 
-    def bind(self, descriptor, runner):
+    def bind(self, descriptor, runner, *, sync_signal_factory=None):
+        """Bind execution and, for a managed sync run, its optional stop signal."""
         descriptor = validate_descriptor(json_value(descriptor))
         key = _key(descriptor['workflow'])
         if key in self.bindings:
             raise CoordinationError('VF_WORKFLOW_BOUND', str(key))
-        self.bindings[key] = (descriptor, runner)
+        self.bindings[key] = _Binding(descriptor, runner, sync_signal_factory)
         for action in descriptor.get('calls', ()):
             if action['operation'] == 'call':
                 self.launches.append({**action, 'caller':descriptor['workflow']})
@@ -154,33 +173,30 @@ class Coordinator:
 
     def _target(self, reference):
         reference = workflow_reference(reference)
-        try:descriptor, runner = self.bindings[_key(reference)]
+        try:binding = self.bindings[_key(reference)]
         except KeyError as cause:raise CoordinationError('VF_WORKFLOW_UNBOUND', str(reference)) from cause
+        descriptor = binding.descriptor
         entry = choose_entry(descriptor.get('entries',{}),descriptor.get('default_entry',''),reference.get('entry'))
-        return reference, descriptor, runner, entry
+        return reference, binding, entry
 
     def invoke_sync(self, request, *, sender=None, _dispatch=lambda callback:callback()):
         def prepare():
             if self.closed:raise CoordinationError('VF_SCOPE_CLOSED','coordinator is closed')
             reference = self._reference(request['workflow'], sender)
             self._declared(sender, reference, 'invoke_sync')
-            reference, descriptor, runner, entry = self._target(reference)
-            if descriptor['entry_mode'] != 'sync':raise CoordinationError('VF_WORKFLOW_SYNC_UNSUPPORTED',str(reference))
+            reference, binding, entry = self._target(reference)
+            if binding.descriptor['entry_mode'] != 'sync':raise CoordinationError('VF_WORKFLOW_SYNC_UNSUPPORTED',str(reference))
             inputs = json_value(request.get('inputs',{}))
             item=self.reserve(workflow=reference, entry=entry)
             self.register({'id':item['id'],'workflow':reference})
             options = {'entry':item['entry'],'workflow_instance_id':item['id'],
                        'workflow_session':self.session(item['id'])}
-            return reference, runner, entry, item, inputs, options
+            return reference, binding.runner, entry, item, inputs, options
         reference, runner, entry, item, inputs, options = _dispatch(prepare)
         try:
             # Keep computation in the current call/thread. Only coordination
             # state crosses to the owner's event loop when the caller is a worker.
-            result = runner(inputs, options)
-            if inspect.isawaitable(result) or isinstance(result, Future):
-                if inspect.iscoroutine(result):result.close()
-                raise CoordinationError('VF_COMPLETION_MISMATCH','synchronous target returned pending work')
-            return json_value(result)
+            return json_value(_run_immediate(runner, inputs, options))
         except BaseException as error:
             invocation = {'id':item['id'], 'workflow':reference, 'entry':entry}
             error.workflow_calls = [*getattr(error, 'workflow_calls', ()), invocation]
@@ -199,33 +215,38 @@ class Coordinator:
         owner = self._instance(sender)['workflow']
         binding = self.bindings.get(_key(owner)) if isinstance(owner,dict) else None
         if binding and not any(action['operation'] == operation and action['workflow'] == reference
-                               for action in binding[0].get('calls', ())):
+                               for action in binding.descriptor.get('calls', ())):
             raise CoordinationError('VF_WORKFLOW_UNDECLARED', f'{operation} target was not declared')
 
     async def run(self, reference, inputs=None):
         """Explicit host entry, using the same owned execution path as Call."""
-        reference, descriptor, runner, entry = self._target(reference)
+        reference, binding, entry = self._target(reference)
         item = self.reserve(workflow=reference, inputs=inputs, entry=entry)
         self.register({'id':item['id'],'workflow':reference,'stop_supported':True})
-        self._start(item, descriptor, runner)
+        self._start(item, binding)
         await asyncio.shield(item['task'])
         return self.status(item)
 
-    def _start(self, item, descriptor, runner):
+    def _start(self, item, binding):
         async def execute():
             try:
-                result = runner(json_value(item['inputs']), {'entry':item['entry'],
+                inputs = json_value(item['inputs'])
+                options = {'entry':item['entry'],
                     'workflow_instance_id':item['id'],
-                    'workflow_session':self.session(item['id'])})
-                if descriptor['entry_mode'] == 'sync' and (inspect.isawaitable(result) or isinstance(result,Future)):
-                    if inspect.iscoroutine(result):result.close()
-                    raise CoordinationError('VF_COMPLETION_MISMATCH','sync target returned pending work')
-                if inspect.isawaitable(result):result = await result
+                    'workflow_session':self.session(item['id'])}
+                if binding.descriptor['entry_mode'] == 'sync':
+                    signal = binding.sync_signal_factory() if binding.sync_signal_factory is not None else None
+                    if signal is not None:
+                        options['signal'] = signal
+                    result = await owned_thread(partial(_run_immediate, binding.runner, inputs, options),
+                        name="vibeflow-workflow", on_cancel=signal.request_stop if signal is not None else None)
+                else:
+                    result = binding.runner(inputs, options)
+                    if inspect.isawaitable(result):
+                        result = await result
                 self.complete(item,'succeeded',result)
-            except asyncio.CancelledError as error:
-                self.complete(item,'cancelled',error=self._error(error))
             except BaseException as error:
-                self.complete(item,'cancelled' if getattr(error,'code','')=='VF_ABORTED' else 'failed',
+                self.complete(item,'cancelled' if is_cancellation(error) else 'failed',
                               error=self._error(error))
         from contextvars import Context
         item['task'] = asyncio.create_task(execute(),context=Context())
@@ -246,7 +267,7 @@ class Coordinator:
         if not declarations:raise CoordinationError('VF_LAUNCH_UNDECLARED','Call must match a declared workflow and launch')
         entry = None
         if launch['kind']=='in_process':
-            _, descriptor, runner, entry = self._target(reference)
+            _, binding, entry = self._target(reference)
         elif self.launcher is None:
             raise CoordinationError('VF_LAUNCH_UNSUPPORTED','process launcher was not supplied')
         item = self.reserve(workflow=reference, inputs=request.get('inputs'), entry=entry)
@@ -257,7 +278,7 @@ class Coordinator:
                 raise
         else:
             self.register({'id':item['id'],'workflow':reference,'stop_supported':True})
-            self._start(item, descriptor, runner)
+            self._start(item, binding)
         if not wait_ready:return {'id':item['id']}
         return await self.wait_for('ready',item['id'],timeout=request.get('timeout'),signal=signal)
 

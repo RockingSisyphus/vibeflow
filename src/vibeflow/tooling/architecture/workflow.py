@@ -55,7 +55,7 @@ def _execution_facts(compiled, path, *, root_scope="root"):
     }
 
 
-def graph_document(graph, compiled, *, descriptor, health_classes=None,
+def graph_document(graph, compiled, *, descriptor, entry_mode, health_classes=None,
                    graph_lock_scope="root", source=None, edge_facts=graph_edge_facts):
     source = dict(source) if source is not None else source_reference(graph)
     records = []
@@ -98,7 +98,7 @@ def graph_document(graph, compiled, *, descriptor, health_classes=None,
     dispatch_pairs = graph_dispatch_pairs(compiled)
     return {"source": source,
         "inputs": providers_to_dicts(graph.inputs), "outputs": requirements_to_dicts(graph.outputs),
-        "max_steps": graph.max_steps, "entry_mode": graph.entry_mode,
+        "max_steps": graph.max_steps, "entry_mode": entry_mode,
         "execution_lock": execution_lock_data(domains.block_locks.get(()), root_scope=graph_lock_scope, declared=True),
         "contains_global_state": contains_global_state(compiled),
         **graph_summary(graph, compiled),
@@ -109,7 +109,7 @@ def graph_document(graph, compiled, *, descriptor, health_classes=None,
 def build_workflow_architecture(inputs):
     graph = inputs.graph
     def body(current, compiled, scope):
-        return graph_document(current, compiled, descriptor=inputs.descriptor,
+        return graph_document(current, compiled, descriptor=inputs.descriptor, entry_mode=graph.entry_mode,
             health_classes=inputs.health_classes, graph_lock_scope=scope, edge_facts=inputs.edge_facts)
     workflow = {**entry_facts(graph, inputs.compiled), **body(graph, inputs.compiled, "root")}
     workflow["global_config"] = configuration(inputs.global_config, workflow["source"])

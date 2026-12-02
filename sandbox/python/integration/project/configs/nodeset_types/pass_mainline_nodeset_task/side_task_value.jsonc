@@ -55,14 +55,5 @@
       }
     ]
   },
-  "type_key": "side.async_value",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "side.async_value"
 }

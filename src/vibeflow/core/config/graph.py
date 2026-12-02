@@ -112,7 +112,9 @@ def _parse_graph_body(
     outputs = _read_config(errors, _parse_ports, parse_pipeline_outputs, raw.get("outputs", ()),
                            field=f"{field}.outputs")
     max_steps = _read_config(errors, _parse_max_steps, raw.get("max_steps", 1000), field=f"{field}.max_steps")
-    entry_mode = _read_config(errors, _parse_entry_mode, raw.get("entry_mode", ENTRY_MODE_SYNC), field=f"{field}.entry_mode")
+    entry_mode = ENTRY_MODE_SYNC
+    if workflow_root:
+        entry_mode = _read_config(errors, _parse_entry_mode, raw.get("entry_mode", ENTRY_MODE_SYNC), field=f"{field}.entry_mode")
     execution_lock = _read_config(errors, parse_execution_lock, raw, field=f"{field}.execution_lock")
     entries = {}
     if nodes_raw and len(nodes) == len(nodes_raw):
@@ -268,6 +270,10 @@ def _declare_nodeset_key(item, *, field, type_keys):
 
 def _parse_nodeset_definition(item, *, field, type_key, definitions, type_keys, project_root, root_id, root_path):
     errors = []
+    if "plugins" in item:
+        path = f"{field}.plugins"
+        errors.append(GraphConfigError(f"{path} is not valid in a NodesetType; select plugins at the workflow root",
+                                       "CONFIG.SCHEMA.NODESET_FIELD_REMOVED", field=path))
     for removed in ("name", "category", "version", "purity", "exports", "flow_kind"):
         if removed in item:
             path = f"{field}.{removed}"

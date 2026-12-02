@@ -43,7 +43,7 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
             "edges": [{"from": edge.source, "to": edge.target, "when": edge.when,
                        "schedule": edge.schedule, "transfer": edge.transfer} for edge in current.edges],
             "inputs": pipeline_inputs_to_dicts(current.inputs), "outputs": pipeline_outputs_to_dicts(current.outputs),
-            "max_steps": current.max_steps, "entry_mode": current.entry_mode,
+            "max_steps": current.max_steps, "entry_mode": graph.entry_mode,
             "project_root": relocate(current.project_root),
             "root_id": current.root_id, "root_path": relocate(current.root_path),
             "source_path": relocate(current.source_path),
@@ -71,6 +71,7 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
 def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
     """Restore typed config for runtime rebinding with one shared definition table."""
     definitions: dict[str, NodesetTypeSpec] = {}
+    entry_mode = snapshot["root"]["entry_mode"]
 
     def node_from_record(data):
         return NodeCallSpec(
@@ -100,7 +101,7 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
             edges=tuple(EdgeSpec(item["from"], item["to"], item["when"], schedule=item["schedule"], transfer=item["transfer"])
                         for item in data["edges"]),
             nodeset_types=definitions, inputs=_inputs(data["inputs"]), outputs=_outputs(data["outputs"]),
-            max_steps=data["max_steps"], entry_mode=data["entry_mode"], project_root=relocate(data["project_root"]),
+            max_steps=data["max_steps"], entry_mode=entry_mode, project_root=relocate(data["project_root"]),
             root_id=data["root_id"], root_path=relocate(data["root_path"]), source_path=relocate(data["source_path"]),
             execution_lock=_lock(data["execution_lock"]), rulesets=data["rulesets"],
             entries=entries, default_entry=data["default_entry"] if root else "",

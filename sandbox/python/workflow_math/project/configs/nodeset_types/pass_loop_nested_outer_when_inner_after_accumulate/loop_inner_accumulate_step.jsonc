@@ -121,14 +121,5 @@
       }
     ]
   },
-  "type_key": "loop.inner_accumulate_step",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "loop.inner_accumulate_step"
 }

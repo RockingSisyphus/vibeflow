@@ -49,7 +49,7 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 ## 调用参数
 
-调用的业务参数统一写在 `config`，例如 `"config": {"prefix": "Hello"}`。工作流或 NodesetType 的作用域值写在 `global_config.config`，具体内部调用的覆盖写在 `node_configs`。普通节点先取定义默认值，再应用调用 `config`、契约声明的作用域值和路径覆盖。必填参数、未知参数和最终值的类型由准备阶段按契约检查。带名字的源码入口只绑定从该入口可达的调用。完整审查和构建覆盖所有入口。
+调用的业务参数统一写在 `config`，例如 `"config": {"prefix": "Hello"}`。工作流或 NodesetType 的作用域值写在 `global_config.config`，具体内部调用的覆盖写在 `node_configs`。普通节点先取定义默认值，再应用调用 `config`、契约声明的作用域值和路径覆盖。必填参数、未知参数和最终值的类型由准备阶段按契约检查。运行 Python 源码的命名入口时，只检查并绑定该入口可达的调用。完整审查和构建覆盖所有入口。
 
 `allow_config_override` 控制作用域覆盖提示。框架把调度额度 `max_concurrency` 单独交给调度器，并用保留参数 `_global` 为业务节点提供当前作用域。每次节点调用都收到一份独立的 `params`，包括其中的嵌套值和 `_global`。对这份参数的修改只在本次调用内生效。
 
@@ -69,7 +69,7 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 `schedule: true` 激活下游调用，`transfer: true` 把源节点的匹配类型数据投递给该目标。至少一个字段为 `true`。跨分支给下游送辅助数据时，使用 `schedule: false, transfer: true`。选中分支的调度边负责触发目标。
 
-已触发的调用等必需数据到齐才执行。默认合流规则与 `join_policy: "any_active"` 相同，由任一已激活的入调度边触发。并行分支需要等全部调度前驱时，在汇合调用写 `join_policy: "all"`。工作流公共输入另由 `pipeline.inputs` 声明。
+已触发的调用等必需数据到齐才执行。默认合流规则与 `join_policy: "any_active"` 相同，由任一已激活的入调度边触发。并行分支需要等全部调度前驱时，在汇合调用写 `join_policy: "all"`。当调度条件已满足、再无工作能投递数据时，缺少必需输入会使工作流失败。工作流公共输入另由 `pipeline.inputs` 声明。
 
 分支并发额度与汇合方式见[普通图并发](graph-concurrency.md)。
 

@@ -4,27 +4,7 @@ from dataclasses import dataclass
 from contextlib import contextmanager
 
 
-def is_cancellation(error):
-    import asyncio
-    return isinstance(error, asyncio.CancelledError) or getattr(error, 'code', '') == 'VF_ABORTED'
-
-
-def attach_error(primary, error, *, cleanup=True):
-    """Keep the original exception object; control cancellation is not a new failure."""
-    if primary is error:
-        return
-    if is_cancellation(error):
-        for secondary in getattr(error, 'cleanup_errors', ()):
-            attach_error(primary, secondary)
-        for secondary in getattr(error, 'execution_errors', ()):
-            attach_error(primary, secondary, cleanup=False)
-        return
-    attribute = 'cleanup_errors' if cleanup else 'execution_errors'
-    errors = list(getattr(primary, attribute, ()))
-    if not any(item is error for name in ('cleanup_errors', 'execution_errors')
-               for item in getattr(primary, name, ())):
-        errors.append(error)
-        setattr(primary, attribute, errors)
+from vibeflow.coordination.async_support import attach_error, is_cancellation
 
 
 @contextmanager
@@ -138,9 +118,7 @@ __all__ = [
     "DelegateCliExit",
     "PipelineRuntimeError",
     "normalize_delegate_cli_system_exit",
-    "attach_error",
     "preserve_failure",
-    "is_cancellation",
     "finish_actions",
     "merge_execution_error",
 ]

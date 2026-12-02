@@ -100,14 +100,5 @@
         "as": "done"
       }
     ]
-  },
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  }
 }

@@ -24,13 +24,16 @@ class _Schedule:
         self.active: dict[str, set[_Dispatch]] = {}
         self.last = ("", {})
 
-    def _inputs_ready(self, frame, policy, tokens):
-        state = self.state
-        if policy == JOIN_POLICY_ALL and not all(token in state.active_edges for token in tokens):
-            return False
-        if policy == JOIN_POLICY_ANY_ACTIVE and not any(token in state.active_edges for token in tokens):
-            return False
-        inbox = state.inboxes[frame.id]
+    def _trigger_ready(self, check):
+        active = self.state.active_edges
+        if check.policy == JOIN_POLICY_ALL:
+            return all(token in active for token in check.tokens)
+        if check.policy == JOIN_POLICY_ANY_ACTIVE:
+            return any(token in active for token in check.tokens)
+        return True
+
+    def _inputs_ready(self, frame):
+        inbox = self.state.inboxes[frame.id]
         return all(
             requirement.cardinality != CARDINALITY_EXACTLY_ONE
             or any(envelope.type == requirement.type for envelope in inbox)
@@ -53,8 +56,7 @@ class _Schedule:
                 continue
             frame = runtime._frames[name]
             check = self.readiness[name]
-            policy, tokens = check.policy, check.tokens
-            if not self._inputs_ready(frame, policy, tokens):
+            if not self._trigger_ready(check) or not self._inputs_ready(frame):
                 continue
             if runtime.trace.step_count >= runtime._plan.block.max_steps:
                 runtime.trace.stop_reason = "max_steps"
@@ -66,8 +68,8 @@ class _Schedule:
             inputs = runtime._resolve_inputs(frame, state)
             state.last_inputs[name] = inputs
             state.inboxes[name] = []
-            if policy == JOIN_POLICY_ALL:
-                state.active_edges.difference_update(tokens)
+            if check.policy == JOIN_POLICY_ALL:
+                state.active_edges.difference_update(check.tokens)
             runtime.trace.step_count += 1
             result.append((name, inputs))
         return result
@@ -104,10 +106,17 @@ class _Schedule:
             runtime.trace.stop_reason = "completed"
 
     def finish(self):
-        trace = self.runtime.trace
+        runtime = self.runtime
+        trace = runtime.trace
+        # No work can deliver more data now. A selected call still waiting
+        # for inputs must surface its normal input error before publishing.
+        for name in self.pending:
+            if self._trigger_ready(self.readiness[name]):
+                trace.current_node = name
+                runtime._resolve_inputs(runtime._frames[name], self.state)
         if not trace.stop_reason:
             trace.stop_reason = "no_ready_nodes"
-            exits = self.runtime._plan.block.exits
+            exits = runtime._plan.block.exits
             if exits:
                 detail = f"no declared end node completed (expected: {', '.join(sorted(exits))})"
                 if self.pending:

@@ -107,22 +107,18 @@ def _validate_prepared_workspace_graph(
         plugin_registry=plugin_registry,
         global_config=resources.global_config,
         purity_policy=purity_policy,
-        source_context=collect_workflow_source_context(env.registry, graph),
+        source_context=lambda selected: collect_workflow_source_context(env.registry, selected),
         rule_phase=rule_phase,
         compilation=prepared.compilation,
     )
     session = current_python_check(env.registry)
-    compilation = session.checked_compilation(graph) if session is not None else None
+    compilation = session.checked_compilation(graph)
     entry = compiled.execution_entry
     if entry is None and compilation is not None and env.preparation is not None:
         checked = session.checked_call_config(compilation.workflow.graph, "", resources.global_config)
         if checked is not None:
             env.preparation.remember_call_config(document.path, checked.config)
     if health.status not in {"FAIL", "ERROR"}:
-        if compilation is None:
-            compiler = GraphCompiler()
-            facts = compiler.prepare_implementation_facts(graph, registry=env.registry)
-            compilation = compiler.compile_with_findings(graph, implementation_facts=facts)
         graph, compiled = compilation.workflow.graph, compilation.compiled_graph
         prepared.graph, prepared.compilation = graph, compilation
     info = dict(health.info)

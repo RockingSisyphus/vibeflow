@@ -9,7 +9,7 @@ from __future__ import annotations
 from vibeflow.core.rules.selection import selection_data
 
 
-from vibeflow.targets.python.runtime.errors import attach_error, is_cancellation
+from vibeflow.coordination.async_support import attach_error, finish_cleanup, is_cancellation
 from contextlib import contextmanager
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -302,7 +302,6 @@ async def plugin_lifetime_async(plugin_registry, *, signal=None):
 
 
 async def dispose_instances_async(instances, *, primary=None, completion_for=None):
-    from vibeflow.targets.python.runtime.async_support import finish_cleanup
     from vibeflow.targets.python.runtime.completion import suspended
     import asyncio
     cancelled = None

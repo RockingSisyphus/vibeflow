@@ -178,14 +178,5 @@
       }
     ]
   },
-  "type_key": "loop.outer_accumulate_body",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "loop.outer_accumulate_body"
 }

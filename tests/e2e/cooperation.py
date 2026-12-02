@@ -61,27 +61,30 @@ def graphs(language):
             value["config"] = config
         return value
 
-    def graph(mode, nodes, wires, inputs=()):
+    def pipeline(nodes, wires, inputs=()):
         nodes = [node("start", "math.boundary"), *nodes, node("end", "math.boundary")]
         # Schedule and data are explicit: repeated Send/Receive templates must
         # consume the right round, never an earlier same-typed payload.
         edges = [route(a["id"], b["id"], transfer=False) for a, b in zip(nodes, nodes[1:])]
         edges += [route(a, b, schedule=False) for a, b in wires]
-        return {"plugins": deepcopy(plugins), "rulesets": [], "pipeline": {
-            "entry_mode": mode, "entries": {"calculate": {"start": "start"}},
+        return {
             "inputs": [{"key": key, "type": kind, "display_name": key, "required": True}
                        for key, kind in inputs],
             "nodes": nodes, "edges": edges,
             "outputs": [{"type": "math.answer", "as": "computed", "display_name": "Computed value",
-                         "cardinality": "exactly_one"}]}}
+                         "cardinality": "exactly_one"}]}
 
-    normal = graph("async", [node("normal_seed"), node("continuation"),
+    def graph(mode, nodes, wires, inputs=()):
+        return {"plugins": deepcopy(plugins), "rulesets": [], "pipeline": {
+            "entry_mode": mode, "entries": {"calculate": {"start": "start"}},
+            **pipeline(nodes, wires, inputs)}}
+
+    normal = pipeline([node("normal_seed"), node("continuation"),
         node("send_next", "example.send", expected_workflows=[reference("b")]),
         node("wait", "example.wait"), node("finish_a")],
         [("normal_seed",target) for target in ("continuation","send_next","wait","finish_a")] +
         [("continuation","send_next"),("continuation","finish_a"),("wait","finish_a")],
-        [("seed","math.seed"),("local","math.local"),("reply","example.message"),("instance","example.instance")])["pipeline"]
-    normal.pop("entries")
+        [("seed","math.seed"),("local","math.local"),("reply","example.message"),("instance","example.instance")])
     normal["outputs"][0]["as"] = "normal_answer"
     a = graph("async", [node("seed"),
         node("call", "example.call", workflow=reference("b"), launch={"kind":"in_process"}),
@@ -115,11 +118,10 @@ def graphs(language):
         [("receive_request", "unpack"), ("unpack", "invoke"), ("unpack", "reply"),
          ("invoke", "reply"), ("reply", "send_reply"), ("unpack", "second_round"),
          ("reply", "second_round")])
-    second = graph("async", [node("second_seed"),
+    second = pipeline([node("second_seed"),
         node("receive_next", "math.receive_next", expected_workflows=[reference("a")]), node("finish_b")],
         [("second_seed", "finish_b"), ("second_seed", "receive_next"), ("receive_next", "finish_b")],
-        [("request", "math.request"), ("reply", "math.reply")])["pipeline"]
-    second.pop("entries")
+        [("request", "math.request"), ("reply", "math.reply")])
     second["outputs"][0]["as"] = "answer"
     b["nodeset_types"] = [{"type_key": "math.second_round", "display_name": "Second round",
         "description": "Receive A's continuation and compute d=q+2v in the same B instance.", "rulesets": [],

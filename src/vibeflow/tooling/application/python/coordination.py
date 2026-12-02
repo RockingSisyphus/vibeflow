@@ -1,8 +1,10 @@
 """Connect a checked Python source or AOT invocation to a neutral host protocol."""
 from collections.abc import Mapping
+from functools import partial
 import json
 from pathlib import Path
 
+from vibeflow.coordination.async_support import owned_thread
 from vibeflow.core.workflows.entries import default_entry_name
 from vibeflow.tooling.project.config_loader import ConfigLoadError, load_raw_config_document
 
@@ -57,7 +59,8 @@ async def run_python(args):
             workflow_session=client.session(), run_root=args.run_root, signal=signal)
         options["workflow_instance_id"] = client.id
         if bundle is not None:
-            result = await bundle.run_async(**options) if bundle.workflow.entry_mode == 'async' else bundle.run(**options)
+            asynchronous = bundle.workflow.entry_mode == "async"
+            run = partial(bundle.run_async if asynchronous else bundle.run, **options)
         else:
             from vibeflow.tooling.application.python.source_run import run_workspace_checked, run_workspace_checked_async
             from vibeflow.tooling.project.inventory import WorkflowDocument
@@ -66,10 +69,10 @@ async def run_python(args):
             preparation = ProjectPreparation(workspace, root=root, workflow=config_path,
                 known_workflows=(WorkflowDocument(root.id, document),))
             options.update(workspace=workspace, preview_root=args.preview_root, _preparation=preparation)
-            if isinstance(declaration, Mapping) and declaration.get("entry_mode") == "async":
-                result = await run_workspace_checked_async(config_path, **options)
-            else:
-                result = run_workspace_checked(config_path, **options)
+            asynchronous = isinstance(declaration, Mapping) and declaration.get("entry_mode") == "async"
+            run = partial(run_workspace_checked_async if asynchronous else run_workspace_checked, config_path, **options)
+        result = await run() if asynchronous else await owned_thread(
+            run, name="vibeflow-workflow", on_cancel=signal.request_stop)
         return result.public_outputs
 
     return await run_host(execute, workflow=workflow, stop=signal.request_stop, url=args.url,

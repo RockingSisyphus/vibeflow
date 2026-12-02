@@ -81,14 +81,5 @@
       }
     ]
   },
-  "type_key": "math.add_one",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "math.add_one"
 }

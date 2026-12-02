@@ -93,14 +93,5 @@
       }
     ]
   },
-  "type_key": "math.add_two",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "math.add_two"
 }

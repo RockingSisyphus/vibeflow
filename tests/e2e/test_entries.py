@@ -178,9 +178,61 @@ def test_source_checks_effective_params_in_the_selected_entry(entry_project, tmp
     assert refused.returncode == 1 and "NODE.CONFIG.INVALID" in refused.stdout and "Traceback" not in refused.stderr
 
 
-@pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)
+@pytest.mark.parametrize("entry_project", ["python"], indirect=True)
+def test_source_run_checks_only_the_selected_calls_but_build_checks_both_entries(entry_project, tmp_path):
+    _, root, config, _ = entry_project
+    value = json.loads(config.read_text(encoding="utf-8"))
+    value["rulesets"] = []
+    plugin = "plugins/entry_guard/plugin.py"
+    write(root / "app" / plugin, '''
+from vibeflow.targets.python.sdk import Plugin, rule, ruleset
+
+@rule(id="entry.reject_call", scope="call")
+def reject(context, inputs, params):
+    return {"findings": [{"code": "ENTRY.LOCAL_REJECTED", "severity": "error",
+        "object_type": "node", "object_id": context.subject["call_id"],
+        "message": "This call was rejected by its local Rule"}]}
+
+guard = ruleset(id="entry.guard", calls=[{"id": "reject", "rule_id": "entry.reject_call"}],
+                entrypoints={"import": [], "static": [], "run": ["reject"]})
+plugin = Plugin(id="entry.guard_plugin", resources=[reject, guard])
+''')
+    value["plugins"].append({"source": {"kind": "file", "ref": plugin}})
+    pipeline = value["pipeline"]
+    core = next(call for call in pipeline["nodes"] if call["id"] == "core")
+    pipeline["nodes"].remove(core)
+    pipeline["nodes"] += [
+        {**core, "id": "good_call"},
+        {**core, "id": "blocked_call", "rulesets": ["entry.guard"]},
+    ]
+    pipeline["edges"] = [edge for edge in pipeline["edges"] if "core" not in (edge["from"], edge["to"])]
+    pipeline["edges"] += [route("cli", "good_call"), route("gui", "blocked_call"),
+                          route("good_call", "end"), route("blocked_call", "end")]
+    path = write(config.with_name("local_rules.jsonc"), value)
+    options = ["--workspace", root / "vibeflow_config.jsonc", "--config", path]
+
+    cli(root, "validate", *options, "--json")
+    accepted = cli(root, "run", *options, "--entry", "cli",
+        "--input", write(tmp_path / "cli.json", {"text": "7"}), "--run-root", tmp_path / "runs")
+    assert "entered CLI" in accepted.stdout
+    refused = cli(root, "run", *options, "--entry", "gui",
+        "--input", write(tmp_path / "gui.json", {"value": 3}), "--run-root", tmp_path / "runs", success=False)
+    payload = json.loads(refused.stdout)
+    assert payload["health"]["info"]["entry"] == "gui", payload
+    bundle = tmp_path / "bundle"
+    built = cli(root, "build", *options, "--out-dir", bundle, success=False)
+    for result in (refused, built):
+        assert result.returncode == 1
+        assert any(item["code"] == "ENTRY.LOCAL_REJECTED" and item["object_id"] == "blocked_call"
+                   for item in findings(result)), result.stdout
+    assert not bundle.exists()
+
+
+@pytest.mark.parametrize("entry_project", ["python", "python-async", "javascript", "javascript-async"], indirect=True)
 def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_project, tmp_path):
     language, root, config, _ = entry_project
+    python = language.startswith("python")
+    entry_mode = "async" if language.endswith("-async") else "sync"
     value = json.loads(config.read_text(encoding="utf-8"))
     graph = value["pipeline"]
     graph["inputs"] = graph["entries"]["gui"].pop("inputs")
@@ -218,18 +270,19 @@ def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_projec
     entries = architecture["workflow"]["entries"]
     body = architecture["nodeset_types"]["entry.scale"]["body"]
     assert "entries" not in body and "default_entry" not in body
+    assert architecture["workflow"]["entry_mode"] == body["entry_mode"] == entry_mode
     for name, initial, _, _ in cases:
         assert set(entries[name]["nodes"]) == {name + "_start", name, name + "_scale", "end"}
         assert [port["key"] for port in entries[name]["inputs"]] == list(initial)
         assert [port["as"] for port in entries[name]["outputs"]] == [name + "_answer"]
     bundle = tmp_path / "bundle"
-    target = ["--target", "node", "--profile", "single-esm"] if language == "javascript" else []
+    target = [] if python else ["--target", "node", "--profile", "single-esm"]
     built = json.loads(cli(root, "build", *options, *target, "--out-dir", bundle).stdout)
     moved = bundle.rename(tmp_path / "relocated")
     for name, initial, _, answer in cases:
         request = write(tmp_path / f"{name}.json", {"entry": name, "initial": initial,
-            "options": {"entry": name}, "workspace": str(workspace_path)})
-        if language == "python":
+            "options": {"entry": name}, "workspace": str(workspace_path), "mode": entry_mode})
+        if python:
             for mode, path in (("source", shared), ("bundle", moved)):
                 result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
                     mode, path, request, tmp_path / "runs", cwd=tmp_path,
@@ -409,14 +462,25 @@ def test_javascript_reviews_a_draft_body_lock_and_builds_the_implemented_body(en
 
 
 @pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)
-@pytest.mark.parametrize("field, value", [("entries", {"direct": {"start": "start"}}), ("default_entry", "")])
-def test_named_entry_declarations_are_rejected_inside_nodesets(entry_project, tmp_path, field, value):
+@pytest.mark.parametrize("field, value, code", [
+    ("pipeline.entries", {"direct": {"start": "start"}}, "CONFIG.ENTRY.INVALID"),
+    ("pipeline.default_entry", "", "CONFIG.ENTRY.INVALID"),
+    ("pipeline.entry_mode", "async", "CONFIG.ENTRY.INVALID"),
+    ("plugins", [{"source": {"kind": "file", "ref": "missing-plugin.py"}}],
+     "CONFIG.SCHEMA.NODESET_FIELD_REMOVED"),
+])
+def test_nodeset_definitions_reject_workflow_fields(entry_project, tmp_path, field, value, code):
     language, root, config, _ = entry_project
     workflow = json.loads(config.read_text(encoding="utf-8"))
     boundary = workflow["pipeline"]["nodes"][0]
-    write(config.parent / "nodeset_types/invalid_entry.jsonc", {"type_key": "entry.nested", "display_name": "Nested",
+    declaration = {"type_key": "entry.nested", "display_name": "Nested",
         "description": "A child of the root workflow", "requires": [], "provides": [], "rulesets": [],
-        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}], "edges": [route("start", "end")], field: value}})
+        "pipeline": {"nodes": [{**boundary, "id": "start"}, {**boundary, "id": "end"}], "edges": [route("start", "end")]}}
+    if field.startswith("pipeline."):
+        declaration["pipeline"][field.removeprefix("pipeline.")] = value
+    else:
+        declaration[field] = value
+    definition = write(config.parent / "nodeset_types/invalid_entry.jsonc", declaration)
     workflow.update(rulesets=[], nodeset_imports=[{"path": "nodeset_types/invalid_entry.jsonc"}], pipeline={
         "nodes": [{**boundary, "id": "start"}, {**boundary, "id": "nested", "definition_id": "entry.nested"},
             {**boundary, "id": "end"}], "edges": [route("start", "nested"), route("nested", "end")]})
@@ -427,11 +491,13 @@ def test_named_entry_declarations_are_rejected_inside_nodesets(entry_project, tm
     for action, extra in (("validate", ["--json"]), ("build", ["--out-dir", out_dir, *target])):
         result = cli(root, action, *args, *extra, success=False)
         assert result.returncode == 1 and "Traceback" not in result.stderr
-        assert any(row["code"] == "CONFIG.ENTRY.INVALID" and f"pipeline.{field}" in row["message"]
-            and "root pipeline" in row["message"] for row in findings(result)), result.stdout
+        assert any(row["code"] == code and "root" in row["message"]
+                   and row["source_location"]["path"] == str(definition)
+                   and row["source_location"]["field"].endswith("." + field)
+                   for row in findings(result)), result.stdout
     assert not out_dir.exists()
     nested.unlink()
-    (config.parent / "nodeset_types/invalid_entry.jsonc").unlink()
+    definition.unlink()
 
 
 @pytest.mark.parametrize("entry_project", ["python", "javascript"], indirect=True)

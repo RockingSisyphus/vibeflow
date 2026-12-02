@@ -18,17 +18,23 @@ function openStaticBlock(program, callIndex, initial, root, path, entry, workflo
   };
 }
 
+function staticTriggerReady(block, index) {
+  const check = block.checks[index];
+  if (check === undefined) return false;
+  const [, policy, edges] = check;
+  const {activeEdges} = block.state;
+  if (policy === "all") return edges.every(edge => activeEdges.has(edge));
+  if (policy === "any_active") return edges.some(edge => activeEdges.has(edge));
+  return true;
+}
+
 function canStartStaticNode(block, index, dispatches) {
   for (const dispatch of dispatches) {
     if (dispatch.active >= dispatch.limit) return false;
   }
-  const check = block.checks[index];
-  if (check === undefined) return false;
-  const [, policy, edges, required] = check;
-  const {state} = block;
-  if (policy === "all" && !edges.every(edge => state.activeEdges.has(edge))) return false;
-  if (policy === "any_active" && !edges.some(edge => state.activeEdges.has(edge))) return false;
-  const inbox = state.inboxes[block.nodes[index][0].id];
+  if (!staticTriggerReady(block, index)) return false;
+  const [, , , required] = block.checks[index];
+  const inbox = block.state.inboxes[block.nodes[index][0].id];
   return required.every(type => inbox.some(item => item.type === type));
 }
 
@@ -246,6 +252,10 @@ function* staticBlockLifecycle(hook, dispatch, running, program, call, initial, 
     yield hook(root, "beforeBlock", {...location, path: [...path]});
     const block = openStaticBlock(program, call, initial, root, path, entry, workflow, lease);
     yield dispatch(program, block, running, supervisor);
+    // The remaining selected calls cannot receive any more data.
+    for (const index of block.pending.keys()) {
+      if (staticTriggerReady(block, index)) requirementsFromInbox(block.nodes[index][0], block.state);
+    }
     if (block.exits.length && !block.reachedExit) {
       const expected = block.exits.map(index => block.nodes[index][0].id);
       const waiting = [...block.pending.keys()].map(index => block.nodes[index][0].id).sort();

@@ -98,7 +98,8 @@
       "$ref": "config.schema.json#/$defs/graph",
       "properties": {
         "entries": false,
-        "default_entry": false
+        "default_entry": false,
+        "entry_mode": false
       }
     },
     "rulesets": {

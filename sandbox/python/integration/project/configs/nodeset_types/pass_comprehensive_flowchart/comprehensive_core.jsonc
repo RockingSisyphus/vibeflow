@@ -69,14 +69,5 @@
       }
     ]
   },
-  "type_key": "comprehensive.core",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "comprehensive.core"
 }

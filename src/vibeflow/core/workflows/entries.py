@@ -38,7 +38,7 @@ class EntryScopeError(ValueError):
 
 def parse_graph_entries(pipeline, *, node_ids, workflow_root, field):
     if not workflow_root:
-        for name in ("entries", "default_entry"):
+        for name in ("entries", "default_entry", "entry_mode"):
             if name in pipeline:
                 raise EntryScopeError(f"{field}.{name}")
         return {}

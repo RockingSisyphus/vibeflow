@@ -1,7 +1,8 @@
 """Build facts, then execute explicitly selected workflow and Node rules."""
 from __future__ import annotations
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from vibeflow.core.findings import HealthFinding
+from vibeflow.core.workflows.entries import project_execution_entry
 from vibeflow.targets.python.quality.rule_adapter import execute_python_node_rules
 from vibeflow.targets.python.quality.workflow.rule_phase import execute_workflow_rules, workflow_invocations
 from vibeflow.targets.python.quality.workflow.report import _build_health_report
@@ -24,6 +25,11 @@ class _HealthValidationState:
 def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     global_config=None, purity_policy=None,
     source_context=None, rule_phase="static", quality_policy=None, compilation=None):
+    """Validate the checked entry, or the full graph for review and build.
+
+    A source context factory receives the same graph as the Rules. Callers
+    supplying a prepared source context own its scope.
+    """
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
     from vibeflow.core.compiler import CoreCompilations
     from vibeflow.targets.python.project.check_session import CheckedPythonScope, current_python_check
@@ -34,14 +40,18 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
         compilation = session.compiler_stage(graph)
     if session is not None:
         session.compilation = session.compilation_input = None
+    entry = compilation.compiled_graph.execution_entry if compilation is not None and rule_phase == "run" else None
+    scope_graph = project_execution_entry(compilation, entry).workflow.graph if entry is not None else graph
+    if callable(source_context):
+        source_context = source_context(scope_graph)
     state = _HealthValidationState()
     _append_findings(state, getattr(plugin_registry, "review_findings", ()))
     if registry is not None:
         registry.configure_rule_defaults(purity_policy=purity_policy,quality_policy=quality_policy)
-    execute_workflow_rules(graph, state, registry=registry, source_context=source_context, phase="import",
+    execute_workflow_rules(scope_graph, state, registry=registry, source_context=source_context, phase="import",
         purity_policy=purity_policy, quality_policy=quality_policy, global_config=global_config)
     if state.errors:
-        return _build_health_report(graph, None, plugin_registry, state, rule_phase="import")
+        return _build_health_report(scope_graph, None, plugin_registry, state, rule_phase="import")
     source_report = None
     if registry is not None and source_context is not None:
         if rule_phase != "import":
@@ -49,7 +59,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
             _append_findings(state, import_report.findings)
             state.rule_executions.extend(import_report.executions)
             if state.errors:
-                return _build_health_report(graph, None, plugin_registry, state, rule_phase="import")
+                return _build_health_report(scope_graph, None, plugin_registry, state, rule_phase="import")
         source_report = execute_python_node_rules(registry, source_context, phase=rule_phase, purity_policy=purity_policy, quality_policy=quality_policy)
         _append_findings(state, source_report.findings)
         state.rule_executions.extend(source_report.executions)
@@ -58,7 +68,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
             "effect_scope":source_report.call_effect_scopes.get((owner,call),"unconstrained")}
             for (owner,call),policies in source_report.call_effect_policies.items())
     if rule_phase == "import":
-        return _build_health_report(graph, None, plugin_registry, state, rule_phase="import")
+        return _build_health_report(scope_graph, None, plugin_registry, state, rule_phase="import")
     try:
         compiler = GraphCompiler()
         if compilation is None:
@@ -69,14 +79,17 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     except GraphCompileError as exc:
         _append_findings(state, (HealthFinding(code=exc.rule_id, severity="error",
             object_type="pipeline", object_id="pipeline", failure_layer="topology", message=str(exc), details=dict(exc.details or {})),))
-        return _build_health_report(graph, None, plugin_registry, state)
+        return _build_health_report(scope_graph, None, plugin_registry, state)
     if session is not None:
         session.compilation_input = graph
         session.compilation = compilation
     full_graph = compilation.workflow.graph
-    if rule_phase == "run" and compilation.compiled_graph.execution_entry is not None:
-        from vibeflow.core.workflows.entries import project_execution_entry
-        compilation = project_execution_entry(compilation, compilation.compiled_graph.execution_entry)
+    if entry is not None:
+        # Incorporate the Rule effects added to the checked topology while
+        # retaining the exact graph that supplied the Rule subjects and sources.
+        checked_entry = compilation.compiled_graph.entries[entry]
+        compilation = replace(compilation, workflow=replace(compilation.workflow, graph=scope_graph),
+            compiled_graph=checked_entry.topology, findings=checked_entry.findings)
     graph, compiled = compilation.workflow.graph, compilation.compiled_graph
     _append_findings(state, compilation.findings)
     from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources
@@ -108,11 +121,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
     if registry is not None:
         from vibeflow.targets.python.runtime.contracts import graph_sync_findings
         _append_findings(state, graph_sync_findings(graph, registry, source_context=source_context))
-    report = _build_health_report(graph, compiled, plugin_registry, state, planned=planned)
-    if graph.selected_entry:
-        from dataclasses import replace
-        report = replace(report, info={**report.info, "entry": graph.selected_entry})
-    return report
+    return _build_health_report(graph, compiled, plugin_registry, state, planned=planned)
 
 
 def workflow_graphs(graph):

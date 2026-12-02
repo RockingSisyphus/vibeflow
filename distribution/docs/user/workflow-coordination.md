@@ -128,6 +128,8 @@ python -m vibeflow coordination run-python --url http://127.0.0.1:8765 --workspa
 
 call 启动的命令会收到 `VIBEFLOW_COORDINATION_URL` 和 `VIBEFLOW_INSTANCE_ID`，标准接入会自动使用它们。独立接入会取得新的身份。Python 自定义宿主可使用 `targets.python.runtime.workflow_host.run_connected(runtime_factory, ...)`；工厂接收 entry、workflow_session 和 workflow_instance_id，返回新的 Runtime。
 
+Python 协作宿主在线程中运行同步工作流，宿主事件循环可以同时处理消息和停止请求。同步节点可用 `context.signal` 响应停止，调用方在工作流和实际清理结束后收到终态。直接使用 `invoke_sync` 时，工作流在调用线程内返回。
+
 直接调用 Runtime／Bundle 时，Python 使用 `workflow_session=client.session()` 并设置 `workflow_instance_id=client.id`；JS 使用 `{workflowSession: client.session(), workflowInstanceId: client.id}`。标准宿主已处理这两个参数。会话的公开合同是上述六种协作操作；应用 API 通过普通运行输入或项目模块使用。
 
 Node 标准接入文件随发行物置于 `kernel/javascript/workflow_node.mjs`：

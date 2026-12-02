@@ -5,8 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from inspect import isawaitable
 
-from vibeflow.coordination.async_support import cancel_once, finish_cleanup
-from vibeflow.targets.python.runtime.errors import is_cancellation
+from vibeflow.coordination.async_support import cancel_once, finish_cleanup, is_cancellation
 
 
 @dataclass

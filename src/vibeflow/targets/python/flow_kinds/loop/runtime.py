@@ -1,5 +1,6 @@
 """Choose a loop's next inputs and accumulate results across iterations."""
-from vibeflow.extensions.loop.options import validate_options
+from collections.abc import Mapping
+
 from vibeflow.targets.python.sdk import CompositeContext
 
 
@@ -7,7 +8,7 @@ def execute_loop(context: CompositeContext):
     options = context.options
     schema = context.binding["schema"]
     try:
-        validate_options(options, schema)
+        _validate_options(options, schema)
     except ValueError as exc:
         context.fail(str(exc))
 
@@ -65,3 +66,31 @@ def _value(context, values, key, label):
     if key not in values:
         context.fail(f"loop {label} '{key}' is unavailable")
     return values[key]
+
+
+def _validate_options(value, schema, path="Loop options"):
+    expected = schema["type"]
+    if value is None and "null" in expected:
+        return
+    if expected == "object" and isinstance(value, Mapping):
+        for key in schema["required"]:
+            if key not in value:
+                raise ValueError(f"{path}.{key} is required")
+        for key, item in value.items():
+            if key not in schema["properties"]:
+                raise ValueError(f"{path}.{key} is not allowed")
+            _validate_options(item, schema["properties"][key], f"{path}.{key}")
+        return
+    if expected == "array" and isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_options(item, schema["items"], f"{path}[{index}]")
+        return
+    if "integer" in expected and type(value) in (int, float):
+        if schema["minimum"] <= value <= schema["maximum"] and value == int(value):
+            return
+    if expected == "boolean" and isinstance(value, bool):
+        return
+    if expected == "string" and isinstance(value, str):
+        if len(value) >= schema.get("minLength", 0) and value == schema.get("const", value):
+            return
+    raise ValueError(f"{path} has an invalid value")

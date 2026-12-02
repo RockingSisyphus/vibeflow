@@ -41,6 +41,7 @@ def _build_health_report(
         info={
             **({"edges": [edge.to_dict() for edge in compiled.edges]} if compiled is not None else {}),
             **({"rule_phase": rule_phase} if rule_phase is not None else {}),
+            **({"entry": graph.selected_entry} if graph.selected_entry else {}),
             "node_metrics": state.node_metrics,
             "node_effect_scopes": state.node_effect_scopes,
             "call_effect_policies": state.call_effect_policies,

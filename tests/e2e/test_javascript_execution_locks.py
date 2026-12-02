@@ -50,7 +50,7 @@ WARNING = "GRAPH.EXECUTION_LOCK.GLOBAL_STATE_UNCOORDINATED"
 LOCK = {"key": "example.shared-state"}
 
 
-def _pipeline(definition, *, entry_mode="sync", lock=None, node_lock=None):
+def _pipeline(definition, *, lock=None, node_lock=None):
     nodes = [
         {"id": name, "definition_id": kind, "display_name": name, "description": f"Run {name}"}
         for name, kind in (("start", "lock.boundary"), ("work", definition), ("end", "lock.boundary"))
@@ -58,7 +58,6 @@ def _pipeline(definition, *, entry_mode="sync", lock=None, node_lock=None):
     if node_lock:
         nodes[1]["execution_lock"] = node_lock
     return {
-        "entry_mode": entry_mode,
         "nodes": nodes,
         "edges": [route("start", "work"), route("work", "end")],
         **({"execution_lock": lock} if lock else {}),
@@ -77,7 +76,7 @@ def test_javascript_flow_locks_coordinate_separate_workflow_bundles(tmp_path, to
     report = json.loads(cli(project, "validate", *args, "--config", unlocked, "--json").stdout)
     assert [warning["object_id"] for warning in report["warnings"] if warning["code"] == WARNING] == ["work"]
 
-    write(config, {**base, "pipeline": _pipeline("lock.holder", entry_mode="async", lock=LOCK)})
+    write(config, {**base, "pipeline": {"entry_mode": "async", **_pipeline("lock.holder", lock=LOCK)}})
     report = json.loads(cli(project, "validate", *args, "--config", config, "--json").stdout)
     assert all(warning["code"] != WARNING for warning in report.get("warnings", ()))
 
@@ -87,7 +86,7 @@ def test_javascript_flow_locks_coordinate_separate_workflow_bundles(tmp_path, to
         "pipeline": _pipeline("lock.contender", lock=LOCK),
     })
     wait_config = write(project / "waiting.jsonc", {
-        **base, "pipeline": _pipeline("lock.contender_body", entry_mode="async", node_lock=LOCK),
+        **base, "pipeline": {"entry_mode": "async", **_pipeline("lock.contender_body", node_lock=LOCK)},
         "nodeset_imports": [{"path": "nodeset_types/contender.jsonc"}],
     })
     sync_config = write(project / "sync.jsonc", {

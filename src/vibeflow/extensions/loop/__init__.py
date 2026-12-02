@@ -1,8 +1,6 @@
 """Loop declarations shared by the two Target adapters."""
 from collections.abc import Mapping
 
-from .options import LOOP_OPTIONS
-
 from vibeflow.core.descriptors.contributions import ContributionBuilder
 from vibeflow.core.descriptors.models import RuleImplementationDescriptor, SourceLocator
 from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
@@ -10,6 +8,26 @@ from vibeflow.core.flow_kinds import CompositeBinding, FlowCompiler, FlowKindDes
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.rules.models import RuleCall, RuleDescriptor, RuleResult, RulesetDescriptor
 from vibeflow.targets.shared.rule_support.plugin import BuiltinPlugin
+
+
+def _object(properties, required=()):
+    return {"type": "object", "properties": properties, "required": list(required), "additionalProperties": False}
+
+
+def _items(properties, required):
+    return {"type": "array", "items": _object(properties, required)}
+
+
+_name = {"type": "string", "minLength": 1}
+_limit = {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+LOOP_OPTIONS = _object({
+    "max_iterations": {**_limit, "type": ["integer", "null"], "default": 1000},
+    "stop_after": _limit,
+    "stop_when": _object({"from": _name, "equals": {"type": "boolean", "default": True}}, ("from",)),
+    "carry": _items({"from": _name, "as": _name, "update": _name}, ("from", "as", "update")),
+    "collect": _items({"from": _name, "as": _name, "mode": {"type": "string", "const": "all"}}, ("from", "as")),
+})
+
 
 def bind_loop(_call, _child, descriptor):
     return CompositeBinding(options={"schema": LOOP_OPTIONS}, long_lived_endpoint=descriptor.metadata.get("long_lived_endpoint") is True)

@@ -103,14 +103,5 @@
       }
     ]
   },
-  "type_key": "math.configured_finalize",
-  "plugins": [
-    {
-      "source": {
-        "kind": "file",
-        "ref": "plugins/code_plugin/plugin.py",
-        "export": "plugin"
-      }
-    }
-  ]
+  "type_key": "math.configured_finalize"
 }

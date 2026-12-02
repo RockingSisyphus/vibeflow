@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
 
 from vibeflow.targets.python.project.registry import NodeRegistryError
-from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, attach_error, normalize_delegate_cli_system_exit
+from vibeflow.coordination.async_support import attach_error, finish_cleanup, owned_thread
+from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, normalize_delegate_cli_system_exit
 from vibeflow.targets.python.runtime.helpers import elapsed_ms
 from vibeflow.targets.python.runtime.support.planned import load_stub_callable, resolve_stub_module_path, signature_is_run_stub
 from vibeflow.targets.python.runtime.summaries import summarize_mapping
@@ -134,7 +135,6 @@ class RuntimeNodeMixin:
     async def _execute_pure_outputs_async(self, frame, inputs, *, validate=True):
         from .lifecycle import NodeRunContext
         from .completion import immediate
-        from .async_support import owned_thread, finish_cleanup
         params = frame.invocation_params()
         context = NodeRunContext(self, frame) if frame.accepts_context else None
         primary = None
@@ -145,8 +145,9 @@ class RuntimeNodeMixin:
             if frame.completion == 'suspend':
                 outputs = await invoke()
             else:
-                outputs = immediate(await owned_thread(invoke, context.signal if context else self._signal,
-                                                      name=f"vibeflow-node:{frame.id}", on_error=self._signal.fail))
+                signal = context.signal if context else self._signal
+                outputs = immediate(await owned_thread(invoke, name=f"vibeflow-node:{frame.id}",
+                    on_cancel=lambda: signal.request_stop("Node cancelled"), on_error=self._signal.fail))
             self._signal.throw_if_aborted()
             return self._validate_outputs(frame, outputs) if validate else outputs
         except BaseException as error:

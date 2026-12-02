@@ -160,6 +160,31 @@ def test_data_only_route_does_not_start_an_unselected_branch(tmp_path, toolchain
         assert _run_project(tmp_path, host, workspace, path, "sync", browser_runtime) == expected
 
 
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("host", ["python", "python-bundle", "node", "browser"])
+def test_selected_branch_without_its_required_input_fails_even_if_end_ran(
+    tmp_path, toolchain, browser_runtime, host, mode,
+):
+    root = tmp_path / "example"
+    language = "python" if host.startswith("python") else "javascript"
+    workspace, config = _project(root, language, toolchain)
+    config.update(rulesets=["vibeflow.workflow"], pipeline={
+        "entry_mode": mode,
+        "nodes": [_call("start", "terminal"), _call("choose"), _call("produce"),
+                  _call("consume"), _call("end", "terminal")],
+        "edges": [_control("start", "choose"),
+                  route("choose", "consume", transfer=False, when="flag == true"),
+                  route("choose", "produce", transfer=False, when="flag == false"),
+                  route("produce", "consume", schedule=False),
+                  _control("choose", "end"), _control("produce", "end"), _control("consume", "end")],
+        "outputs": [{"type": "route.doubled", "as": "answer",
+                     "cardinality": "optional_one", "display_name": "Answer"}],
+    })
+    path = write(root / "missing-input.jsonc", config)
+    failure = _run_project(tmp_path, host, workspace, path, mode, browser_runtime, fails=True)
+    assert "consume" in failure and "route.number" in failure and "got 0" in failure
+
+
 @pytest.mark.parametrize("host", ["python-bundle", "node"])
 def test_quoted_comparison_tokens_do_not_change_edge_conditions(tmp_path, toolchain, host):
     root = tmp_path / "example"
@@ -350,7 +375,7 @@ def test_registered_architecture_freshness_is_checked_explicitly(tmp_path, toolc
             write(path, config)
 
 
-def _run_project(tmp_path, host, workspace, path, mode, browser_runtime):
+def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fails=False):
     python = host.startswith("python")
     args = ["--workspace", workspace, "--config", path]
     cli(tmp_path, "validate", *args, "--json")
@@ -363,23 +388,36 @@ def _run_project(tmp_path, host, workspace, path, mode, browser_runtime):
             "runtime_options": {"execution": "compiled" if host == "python-bundle" else "plan"}})
         result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
             "bundle" if host == "python-bundle" else "source", bundle if host == "python-bundle" else path,
-            request, tmp_path / "runs", cwd=tmp_path)
+            request, tmp_path / "runs", cwd=tmp_path, success=not fails)
+        if fails:
+            assert result.returncode == 1, result.stdout
+            return json.loads(next(line[8:] for line in result.stdout.splitlines() if line.startswith("FAILURE ")))["message"]
         report = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
         return report["outputs"]
 
     invoke = "runWorkflowAsync" if mode == "async" else "runWorkflow"
     entry = Path(built["entry"]).relative_to(tmp_path).as_posix()
+    application = f'''import {{ {invoke} }} from "./{entry}";
+async function run() {{
+  try {{
+    return {{outputs: await {invoke}({{}})}};
+  }} catch (error) {{
+    return {{error: error.message}};
+  }}
+}}
+async function runTwice() {{
+  return [await run(), await run()];
+}}
+'''
     if host == "node":
-        script = write(tmp_path / "app.mjs", f'''import {{ {invoke} }} from "./{entry}";
-console.log(JSON.stringify([await {invoke}({{}}), await {invoke}({{}})]));
-''')
+        script = write(tmp_path / "app.mjs", application + 'console.log(JSON.stringify(await runTwice()));\n')
         result = command("node", script, cwd=tmp_path)
     else:
         page = write(tmp_path / "app.html", f'''<button id="run">Run workflow twice</button><pre id="result"></pre>
 <script type="module">
-import {{ {invoke} }} from "./{entry}";
+{application}
 document.querySelector("#run").onclick = async () => {{
-  document.querySelector("#result").textContent = JSON.stringify([await {invoke}({{}}), await {invoke}({{}})]);
+  document.querySelector("#result").textContent = JSON.stringify(await runTwice());
 }};
 </script>
 ''')
@@ -388,4 +426,8 @@ document.querySelector("#run").onclick = async () => {{
                              browser_runtime / "package.json", f"{url}/{page.name}", cwd=tmp_path)
     first, second = json.loads(result.stdout)
     assert first == second
-    return first
+    if fails:
+        assert "error" in first, first
+        return first["error"]
+    assert "outputs" in first, first
+    return first["outputs"]

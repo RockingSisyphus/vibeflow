@@ -6,7 +6,22 @@
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.7.2。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.7.3。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.7.3 本地构建
+
+Python 源码运行按所选入口检查调用与规则，构建和审查检查完整流程。两个 Target 都会在已触发分支缺少必需输入时返回错误。Python 协作宿主能在同步工作流运行期间发出取消信号，并等待清理结束。
+
+Nodeset 沿用根图的运行模式与工作流选择的插件。从子图定义中删除 `pipeline.entry_mode` 和 `plugins`。在根图配置所需的运行模式，在工作流顶层选择所需插件。[Nodeset 与循环](../../distribution/docs/user/nodeset-types-and-loops.md)
+
+2026-12-02，`python tools/verify_project.py --full --workers 10` 的五个阶段全部通过，910 项端到端测试和 2 个子测试通过。另一次发行验收的 6 个用例通过，覆盖 wheel、sdist、两种 ZIP 解包后的 Python 与 JavaScript 构建运行，以及 Loop、Concurrent 和 Global State 的 Chromium 实跑。正式 ZIP 与对应验收包逐字节一致，两包使用相同内核。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.7.3.zip` | 2,449,022 |
+| `vibeflow-distribution-autonomous-1.7.3.zip` | 2,448,556 |
+
+两份 ZIP 和 `SHA256SUMS-1.7.3.txt` 位于 `dist/`，校验通过。
 
 ## 1.7.1 本地构建
 
@@ -19,7 +34,7 @@
 | `vibeflow-distribution-1.7.1.zip` | 2,452,919 |
 | `vibeflow-distribution-autonomous-1.7.1.zip` | 2,452,453 |
 
-两份 ZIP 和 `SHA256SUMS-1.7.1.txt` 位于 `dist/`，校验通过。
+两份 ZIP 和 `SHA256SUMS-1.7.1.txt` 随 1.7.3 构建转入 `archive/`，校验通过。
 
 ## 1.7.0 本地构建
 
