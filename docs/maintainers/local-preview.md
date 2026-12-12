@@ -8,7 +8,7 @@
 - Python 资源选择在检查边界保存为不可变事实；后续配置被修改或移除，不改变本次导出。原有 compiled_graph.json 序列化收拢到compiled_document，消费者直接从 compiled_document 导入。
 - 准备阶段同时记录是否具有配置来源；纯内存构图保持原有正文边界，已经准备好的真实项目则不因配置后来被移除而丢失资源实现事实。
 - 独立 `tooling/architecture` 统一公共 workflow/Nodeset 组装、项目索引、实现关系、JSONC 文档及检查。Target 适配器只提供声明、来源和已准备图访问；`node_presentation` 保留有效样式规则。有效连边来自编译结果，网页不推导执行顺序。
-- `preview/exporter` 写入 v9 的 `snapshot.js`，包含 workflow 身份、`architecture` 正文、关联和视图。`preview/node_rules.py` 按根图或 Nodeset body 与节点 ID 提供 `node_rules`，记录本地规则选择及来源，供浏览器离线显示「规则覆盖」和「显式清空」。调用 Config 来源按所属图读取，连边引用已匹配的端口。跨 Target 关联使用 `export-architecture --preview-data` 从同次准备取得 `architecture` 和 `node_rules`。浏览器和索引重建使用当前快照版本。
+- `preview/exporter` 写入 `snapshot.js`，包含 workflow 身份、`architecture` 正文、关联和视图。`preview/node_rules.py` 按根图或 Nodeset body 与节点 ID 提供 `node_rules`，记录本地规则选择及来源，供浏览器离线显示「规则覆盖」和「显式清空」。调用 Config 来源按所属图读取。连边引用已匹配的端口，快照记录 EdgeType 解析后的线型、标签和分叉组。跨 Target 关联使用 `export-architecture --preview-data` 从同次准备取得 `architecture` 和 `node_rules`。浏览器和索引重建使用当前快照版本。
 - `preview/catalog` 负责 `record.json` 与列表索引。同一记录按较大 revision 合并，重建在扫描前切换索引，避免旧状态覆盖新终态。浏览器先用 `VibeFlowPreview.record(metadata)` 加载列表，再用 `VibeFlowPreview.snapshot(data)` 加载当前记录的 `snapshots/<ID>/snapshot.js`。
 - `presentation/viewer` 只安装独立工具。命令适配器分别发布数据和安装页面；数据写入器独立于网页安装器。
 - 运行观察器公开只读 result，Tooling 在观察器退出后登记终态。保留嵌套 CLI/checked 调用的去重上下文，不再另行根据返回码维护预览终态。非零 CLI 返回码由原观察器记录失败。
@@ -28,15 +28,15 @@ wheel/sdist 的构建钩子从工具唯一源复制资源；两个发行 profile
 
 卡片显示简短职责。详情关联本次架构中的调用、NodeType、业务 Node、NodesetType 与资源定义，展示说明、有效契约、参数默认值、约束、覆盖和来源。资源卡片复用详情入口，Plugin 按包展示。
 
-连边使用 Core 编译后的边角色、分流关系和 join_policy 区分普通流程、条件触发、并发分发、等待全部汇合和纯数据传递。数据旁路只参与数据传递。每条连边的条件与契约摘要绘在边上，侧栏显示完整契约和 `dispatch_pairs` 中与当前边对应的同源调度关系。并发标识表达图上的调度结构，实际触发情况可查看运行记录。相同起终点、条件或角色各异的路线分别展示。只有允许传递数据的边显示匹配的契约。
+连边绘制消费 Architecture 中已经解析的 `edges[].presentation`、`edge_groups` 和关系样式。layout 负责几何布线，views 绘制线段、箭头和分叉点，inspector 根据边记录及 `dispatch_pairs` 显示条件、参数和同源关系。相同端点间的不同路线各自保留记录。边的业务外观和共享出线规则由 [EdgeType 贡献和 Architecture 投影](../design/edge-types.md#外观与共享出线)维护。
 
 HTML 按 Architecture 事实、样式和交互验收。AOT 运行不进行事实导出、页面安装及源码编译；构建快照只属于开发阶段。完整验证入口见[开发与验证](development.md)。
 
 ## 项目索引与 workflow 导航
 
-`PROJECT_ARCHITECTURE.jsonc` 使用项目索引 v3，连接目录、root、workflow、入口和 architecture.documents 注册路径；页面总览和项目列表投影同一文档，不再独立枚举 configs。完整 review 与 preview --workspace 更新总览；局部 build 不覆盖完整文档。发布 workflow 文档后通过同次准备刷新文件存在状态，不重复执行 Rules 或扫描源码。
+`PROJECT_ARCHITECTURE.jsonc` 使用项目索引 v4，连接目录、root、workflow、入口和 `architecture.documents` 注册路径。页面总览和项目列表读取同一文档。完整 `review` 与 `preview --workspace` 更新总览。发布 workflow 文档后通过同次准备刷新文件存在状态。
 
-操作关联来自调用节点的 workflow/launch/expected_workflows，规则 action 只描述操作。workflow_graphs 按身份去重，缺失目标保留局部错误；页面按本次事实跳转并记录 workflow 和入口，不再把独立 workflow 嵌入 Nodeset 展开路径。planned 配色覆盖已删除，节点及展开容器以虚线和 60% 不透明度表示，嵌套透明度不重复衰减。
+Workflow 关系插件由调用配置中的有效操作生成 `workflow_relations`，由 root 的 `preview.workflow_links` 生成 `workspace_relations`。单流程 Architecture 和项目索引共用同一个操作关系投影函数。预览发布器将本次和关联 workflow 的关系记录汇集到快照中。`workflow_graphs` 按目标身份去重，缺失目标保留局部错误。页面按本次事实跳转并记录 workflow 和入口。planned 节点及展开容器以虚线和 60% 不透明度表示。
 
 跨 workflow 右键及关联详情跳转复用独立记录导航：优先恢复目标上次查看的记录，否则选择其最新记录；左侧记录点击显式指定所属 workflow，避免沿用另一个图的身份。相机、展开及选中状态继续按快照、workflow、入口和视图保存。只有目标无独立记录时使用关联快照资料；历史链接原有的同期选择保持不变。
 

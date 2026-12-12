@@ -42,6 +42,7 @@ def make_standard_plugin(target_rulesets, target_handlers):
     from vibeflow.core.descriptors.contributions import resource_kind
     from vibeflow.targets.shared.rule_support.implementation import implementation_resources
     from vibeflow.targets.shared.rule_support.node import source_rule_resources
+    from vibeflow.targets.shared.rule_support.coordination import coordination_resources, SOURCE_CHECKS
     from vibeflow.targets.shared.rule_support.source_quality import (
         source_quality_resources, source_quality_handlers, source_quality_ruleset,
     )
@@ -51,7 +52,7 @@ def make_standard_plugin(target_rulesets, target_handlers):
 
     rule_groups = [(factory, factory()) for factory in (
         source_rule_resources, implementation_resources, source_quality_resources,
-        workflow_plan_resources,
+        workflow_plan_resources, coordination_resources,
     )]
     ruleset_groups = (
         (target_rulesets, target_rulesets()),
@@ -66,7 +67,7 @@ def make_standard_plugin(target_rulesets, target_handlers):
     rules = tuple(item for _, group in rule_groups for item in group)
     rulesets = tuple(item for _, group in ruleset_groups for item in group)
     return make_builtin_plugin(rules, rulesets, {
-        **source_quality_handlers(), **workflow_plan_handlers(), **target_handlers,
+        **source_quality_handlers(), **workflow_plan_handlers(), **SOURCE_CHECKS, **target_handlers,
     }, declaration_origins=origins)
 
 

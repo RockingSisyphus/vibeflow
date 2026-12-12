@@ -61,9 +61,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_review_parser(sub)
 
-    from vibeflow.tooling.application.project_quality import add_quality_parser
-
-    add_quality_parser(sub)
     from vibeflow.tooling.application.python.cli.build import add_build_parser
     add_build_parser(sub)
     return parser
@@ -94,7 +91,6 @@ def main(argv: Sequence[str] | None = None, *, workspace=None) -> int:
         "run": _handle_run,
         "build": _handle_build,
         "delegate-cli": _handle_delegate_cli,
-        "quality-check": _handle_quality_check,
     }
     handler = handlers.get(args.command)
     if handler is None:
@@ -203,12 +199,6 @@ def _handle_delegate_cli(args: argparse.Namespace) -> int:
     return handle_delegate_cli(args)
 
 
-def _handle_quality_check(args: argparse.Namespace) -> int:
-    from vibeflow.tooling.application.project_quality import handle_quality_check
-
-    return handle_quality_check(args)
-
-
 def _load_initial_input(path: Path) -> dict[str, object]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -226,6 +216,8 @@ def _add_runtime_options(parser: argparse.ArgumentParser) -> None:
                         help="seconds between status.json heartbeats (default: 60)")
     parser.add_argument("--status-file", default=None, help="fixed monitor JSON path (default: run_dir/status.json)")
     parser.add_argument("--runtime-profile", choices=("debug", "train"), default=None, help="runtime option preset")
+    parser.add_argument("--summary-keys", action=argparse.BooleanOptionalAction, default=None,
+                        help="include mapping keys in Python input and trace summaries")
     parser.add_argument("--trace", choices=("full", "boundary", "off"), default=None, help="runtime trace policy")
     parser.add_argument("--execution", choices=("plan", "block", "compiled"), default=None, help="runtime execution mode")
     parser.add_argument("--run-hooks", action=argparse.BooleanOptionalAction, default=None, help="enable or disable run-level runtime plugin hooks")
@@ -271,6 +263,8 @@ def _runtime_options_from_args(args: argparse.Namespace):
         )
     elif args.runtime_profile == "debug":
         values.update({"trace": "full", "run_hooks": True, "node_hooks": True, "nodeset_hooks": True, "block_hooks": True, "execution": "plan"})
+    if args.summary_keys is not None:
+        values["summary_keys"] = args.summary_keys
     if args.trace is not None:
         values["trace"] = args.trace
     if args.execution is not None:

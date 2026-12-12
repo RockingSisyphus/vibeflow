@@ -17,7 +17,6 @@ from vibeflow.core.findings import HealthFinding, HealthReport
 from vibeflow.core.workflows.entries import WorkflowEntryError
 from vibeflow.targets.python.project.registry import NodeRegistry, load_node_implementation
 from vibeflow.targets.python.project.plugins import LifecycleBinding, instantiate_lifecycle
-from vibeflow.targets.python.runtime.block_observation import graph_trace_failures
 from vibeflow.targets.python.runtime.preparation import PreparedPythonWorkflow, bind_python_workflow, select_python_entry
 from vibeflow.targets.python.runtime.run_resources import RuntimeResources
 from vibeflow.targets.python.sdk.loading import load_plugin, source_paths
@@ -45,7 +44,6 @@ class PythonBundle:
         self.prepared = PreparedPythonWorkflow(self.workflow,
             decode_native_graph(self.data['native_config'], relocate=relocate, node_types=self._node_types),
             self.data['globals'])
-        self._root_block_trace_available = not graph_trace_failures(self.workflow)[self.workflow.entry_block]
         self.roots = tuple(self.path / value for value in self.data['source_roots'])
         # Fixed, relocated declarations belong to the bundle, not each Runtime.
         self._node_records = tuple(self._prepare_node(record) for record in self.data['nodes'])
@@ -137,7 +135,6 @@ class PythonBundle:
             prepared = self._bind_config(prepared, registry, node_config_overrides, global_config)
         plan = bind_python_workflow(
             prepared, source_roots=self.roots, namespaces=self._source_namespaces,
-            root_block_trace_available=self._root_block_trace_available,
             source_hash_for_path=lambda path: self.metadata['files'][path.relative_to(self.path).as_posix()],
         )
         config_path = self.path / self.data['config_path']
@@ -151,7 +148,7 @@ class PythonBundle:
 
         resources = RuntimeResources(
             self.roots, tuple(item.descriptor for item in self._lifecycle_bindings), create_plugins,
-            lambda action: _checked_runtime_binding(action, health=self.health, run_dir=run_dir),
+            lambda action: _checked_runtime_binding(action, health_factory=lambda: self.health, run_dir=run_dir),
         )
         return PipelineRuntime(
             plan.graph, registry=registry, run_dir=run_dir, runtime_options=options,
@@ -219,11 +216,11 @@ class PythonBundle:
         directory = prepared_run_dir or prepare_run_dir(run_root, actual_id)
         effective = self.effective_options(runtime_options)
         with observe_run(directory, effective):
-            _write_json(directory / 'input_summary.json', summarize_mapping(dict(initial or {})))
+            _write_json(directory / 'input_summary.json', summarize_mapping(initial or {}, include_mapping_keys=effective.summary_keys))
             try:
                 prepared = select_python_entry(self.prepared, entry)
             except WorkflowEntryError as error:
-                health = workflow_entry_error_report(error, effective_policy=self.health.effective_policy)
+                health = workflow_entry_error_report(error, effective_policy=deepcopy(self.data["health"]["effective_policy"]))
                 raise _checked_run_refusal(actual_id, directory, health) from error
             health = self._run_health(selected=prepared.workflow.selected_entry, delegate_cli=delegate_cli)
             _write_json(directory / 'health_report.json', health.to_dict())

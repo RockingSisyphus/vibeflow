@@ -3,22 +3,44 @@
 window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,node,layoutBody,factsNodes,empty,showInfo})=>{
   let sequence=0;
   function arrows(group){
-    const defs=node("defs"),ids={};
-    for(const [kind,color] of [["flow","#37352f"],["parallel","#006d77"],["conditional","#623da2"],["possible","#9a5b12"],["data","#716c60"],["relation","#47453e"]]){
-      const id="arrow-"+(++sequence);ids[kind]=id;
-      const marker=node("marker",{id,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto"});
-      marker.append(node("path",{d:kind==="data"?"M1 1 L9 5 L1 9":"M0 0 L10 5 L0 10 Z",fill:kind==="data"?"none":color,stroke:color,"stroke-width":1.3}));defs.append(marker);
-    }
-    group.append(defs);return ids;
+    const defs=node("defs"),ids=new Map();
+    group.append(defs);
+    return style=>{
+      if(!style.arrow||style.arrow==="none")return null;
+      const key=JSON.stringify([style.arrow,style.stroke]);
+      if(!ids.has(key)){
+        const id="arrow-"+(++sequence),open=style.arrow==="open";
+        const marker=node("marker",{id,viewBox:"0 0 10 10",refX:9,refY:5,markerWidth:7,markerHeight:7,orient:"auto"});
+        marker.append(node("path",{d:open?"M1 1 L9 5 L1 9":"M0 0 L10 5 L0 10 Z",
+          fill:open?"none":style.stroke,stroke:style.stroke,"stroke-width":1.3}));
+        defs.append(marker);ids.set(key,id);
+      }
+      return ids.get(key);
+    };
   }
-  function connection(group,points,info,edgeId,markers,attributes={},arrow=true){
-    const d=points.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" ");
-    const path=node("path",{d,class:"edge-line edge-"+info.kind,
-      "data-edge-id":edgeId,"data-edge-kind":info.kind,...attributes});
-    if(arrow)path.setAttribute("marker-end",`url(#${markers[info.kind]})`);
-    if(info.kind==="data")path.setAttribute("stroke-dasharray","7 5");
-    group.append(path,node("path",{d,class:"edge-hit","data-edge-id":edgeId,"data-edge-kind":info.kind}));
-    const hint=node("title",Array.from(new Set([info.label,...info.lines])).join("\n"));path.append(hint);
+  function connection(group,points,info,edgeId,markers,attributes={}){
+    const d=points.map((p,i)=>(i?"L":"M")+p.x+" "+p.y).join(" "),style=info.style;
+    const path=node("path",{d,class:"edge-line","data-edge-id":edgeId,"data-edge-kind":info.kind||"",
+      stroke:style.stroke||"currentColor","stroke-width":style.width||2,"stroke-dasharray":(style.dash||[]).join(" "),...attributes});
+    const marker=markers(style);
+    if(marker)path.setAttribute("marker-end",`url(#${marker})`);
+    group.append(path,node("path",{d,class:"edge-hit","data-edge-id":edgeId,"data-edge-kind":info.kind||""}));
+    path.append(node("title",{},Array.from(new Set([info.label,...info.lines])).join("\n")));
+  }
+  function drawLabel(position, lines, info, edgeId) {
+    const {x, y, width, height} = position;
+    const group = node("g", {"data-edge-id":edgeId,"data-edge-kind":info.kind});
+    group.append(node("rect", {x,y,width,height,class:"edge-label-background",
+      fill:info.labelStyle?.fill||"#faf8f0",stroke:info.labelStyle?.stroke||"#d8d0be"}));
+    lines.forEach((line,index)=>group.append(node("text", {x:x+8,y:y+19+index*18,class:"edge-label",
+      fill:info.labelStyle?.text||"#4c473e"},line)));
+    return group;
+  }
+  function labelAt(point, info, edgeId) {
+    const lines = info.lines.flatMap(line=>VFShapes.wrap(line,300,12));
+    if (!lines.length) return null;
+    const width = Math.max(...lines.map(line=>VFShapes.width(line))) + 16;
+    return drawLabel({x:point.x+7,y:point.y-9,width,height:lines.length*18+12},lines,info,edgeId);
   }
   function drawBody(layout,offsetX=0,offsetY=0,plannedAncestor=false) {
     const group=node("svg",{width:layout.width,height:layout.height,viewBox:`0 0 ${layout.width} ${layout.height}`});
@@ -31,22 +53,21 @@ window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,n
       return {x:point.x+point.width/2,y:point.y+point.height/2};
     }
     layout.edges.forEach(edge=>{
-      const {from,to,info,labelLines,condition,arrow}=layout.routes.get(edge.id);
+      const {from,to,info,labelLines}=layout.routes.get(edge.id);
       const edgeId="edge-"+(++sequence);getEdgeFacts().set(edgeId,info);
       const attributes={"data-from":info.sourcePath,...(info.branches?
-        {"data-dispatch-when":info.facts.when}:{"data-to":info.targetPath})};
+        {"data-dispatch-when":info.facts.condition_text}:{"data-to":info.targetPath})};
       for(const section of edge.sections||[]){
         const points=[section.startPoint,...(section.bendPoints||[]),section.endPoint].map(p=>({...p}));
         points[0]=endpoint(from,points[1]);points[points.length-1]=endpoint(to,points[points.length-2]);
-        connection(group,points,info,edgeId,markers,attributes,arrow);
+        connection(group,points,info,edgeId,markers,attributes);
       }
       if(info.branches){
         const point=endpoint(to);
-        junctions.push(node("circle",{cx:point.x,cy:point.y,r:4,class:"dispatch-junction","data-edge-id":edgeId}));
+        junctions.push(node("circle",{cx:point.x,cy:point.y,r:info.facts.presentation.junction.radius,fill:info.facts.presentation.junction.fill,class:"edge-junction","data-edge-id":edgeId}));
       }
       const position=edge.labels?.[0];
-      if(position){const g=node("g",{"data-edge-id":edgeId,"data-edge-kind":info.kind});g.append(node("rect",{x:position.x,y:position.y,width:position.width,height:position.height,class:"edge-label-background"+(condition?" edge-label-conditioned":"")}));
-        labelLines.forEach((line,i)=>g.append(node("text",{x:position.x+8,y:position.y+19+i*18,class:"edge-label"},line)));labels.push(g);}
+      if(position)labels.push(drawLabel(position,labelLines,info,edgeId));
     });
     group.append(...junctions,...labels);
     for(const item of layout.values){
@@ -85,7 +106,27 @@ window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,n
     const body=data.bodies.workflow;if(!body)throw new Error("缺少流程数据");
     if(!factsNodes(body).length){empty(body.error||"当前 workflow 没有可显示节点。");return null;}
     const key=getEntry()?"entry:"+encodeURIComponent(getEntry()):"workflow";
-    const layout=await layoutBody(key);if(!isCurrent(token))return null;return drawBody(layout);
+    const layout=await layoutBody(key);if(!isCurrent(token))return null;
+    const group=drawBody(layout),markers=arrows(group);
+    const paths=new Map([...getVisible().values()].filter(item=>!item.facts.link_target)
+      .map(item=>[JSON.stringify(item.localPath),item]));
+    for(const facts of body.architecture.relations||[]){
+      const source=paths.get(JSON.stringify(facts.from)),target=paths.get(JSON.stringify(facts.to));
+      if(!source||!target)continue;
+      const info=VFModel.edgeInfo(facts),id="relation-"+(++sequence);
+      info.key=JSON.stringify([facts.edge_type,facts.from,facts.to]);
+      info.sourcePath=source.path;info.targetPath=target.path;
+      getEdgeFacts().set(id,info);
+      const left=info.routing==="left";
+      const start={x:left?source.x+12:source.x+source.width-12,y:source.y+source.header.height-8};
+      const end={x:left?target.x:target.x+target.width,y:target.y+target.height/2};
+      const bend=left?Math.min(start.x,end.x)-10:Math.max(start.x,end.x)+10;
+      connection(group,[start,{x:bend,y:start.y},{x:bend,y:end.y},end],info,id,markers,
+        {"data-from":source.path,"data-to":target.path});
+      const label=labelAt({x:bend,y:(start.y+end.y)/2},info,id);
+      if(label)group.append(label);
+    }
+    return group;
   }
   async function cards(values,relations,token) {
     if(!elk)throw new Error("离线 ELK 布局资源缺失。");
@@ -100,7 +141,8 @@ window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,n
       const facts=edges[Number(edge.id)],edgeId="relation-"+(++sequence),info=VFModel.edgeInfo(facts);info.key="relation/"+edge.id;getEdgeFacts().set(edgeId,info);
       const p=[s.startPoint,...(s.bendPoints||[]),s.endPoint];
       connection(group,p,info,edgeId,markers);
-      if(facts.relation){const point=p[Math.floor(p.length/2)];group.append(node("text",{x:point.x+7,y:point.y-7,class:"edge-label","data-edge-id":edgeId},facts.relation));}
+      const label=labelAt(p[Math.floor(p.length/2)],info,edgeId);
+      if(label)group.append(label);
     }
     for(const item of layout.children) {
       const facts=values.find(v=>v.id===item.id),g=node("g",{transform:`translate(${item.x},${item.y})`,"data-resource-id":facts.id});
@@ -125,7 +167,7 @@ window.VFViews=({getData,getEntry=()=>"",getVisible,getEdgeFacts,isCurrent,elk,n
       values.set(from,{id:from,kind:"workflow",path:link.from_workflow,workflow_root:link.from_root,workflow_path:link.from_workflow});values.set(to,{id:to,kind:"workflow",path:link.to_workflow,workflow_root:link.to_root,workflow_path:link.to_workflow});
     }
     if(!links.length){empty("没有显式 workflow 关联声明。");return null;}
-    const result=await cards([...values.values()],links.map(l=>({...l,from:l.from_root+":"+l.from_workflow,to:l.to_root+":"+l.to_workflow,relation:[l.kind,l.label||l.from_call_path].filter(Boolean).join(" · ")})),token);
+    const result=await cards([...values.values()],links.map(l=>({...l,from:l.from_root+":"+l.from_workflow,to:l.to_root+":"+l.to_workflow,relation:l.kind})),token);
     if(!isCurrent(token))return null;
     showInfo("显式 workflow 关联",{links,说明:"声明仅用于展示；不推断调度关系或真实父子运行。"});
     return result;

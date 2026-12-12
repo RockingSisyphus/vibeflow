@@ -1,10 +1,10 @@
 # 执行模型
 
-Core 提供语言无关的图结构与依赖。Block Compiler 按[当前 Workflow ABI](../../distribution/docs/user/rule-system-migration.md)生成普通工作流、Nodeset 与 Loop Block。Target 负责执行，Tooling 负责配置、质量检查与展示。
+Core 提供语言无关的图结构与依赖。Block Compiler 按[当前 Workflow ABI](../../distribution/docs/user/rule-system-migration.md)生成 workflow 与 nodeset 两种 Block。Loop 和 Concurrent 的执行策略通过调用上的 FlowKind 绑定链接的子图。Target 负责执行，Tooling 负责配置、检查入口和展示。
 
 所有执行节点通过正常边激活下游。就绪队列提交独立分支；节点完成真实清理后交付输出；`join_policy: all` 消费本轮所有前驱的完成信号再执行。分发节点通过 `config.max_concurrency` 设置自身直接调用的容量，默认 8，任一调用实际退出后补位。串行关系由依赖链表达。
 
-Python 的三个 `execution` 取值控制图级 Block 跟踪和插件钩子。`plan` 关闭图级 Block 跟踪，`block` 要求支持跟踪，`compiled` 在支持时启用跟踪。三种取值共用同一图调度器。JavaScript AOT 为事件循环生成调度代码。两个 Target 按所选入口从 BlockPlan 读取声明的调度和传递角色，并使用同一套输入投递和合流规则。详细配置与迁移见[普通图并发与汇合](graph-concurrency.md)。
+Python 的三个 `execution` 取值控制图级 Block 跟踪和插件钩子。`plan` 关闭图级 Block 跟踪，`block` 要求支持跟踪，`compiled` 在支持时启用跟踪。源码和 AOT 均按所选入口的计划判断当前调用是否支持跟踪。三种取值共用同一图调度器。JavaScript AOT 生成路线与就绪表供调度器执行。两个 Target 按所选入口读取 BlockPlan 中的边能力、条件和边处理函数绑定，遵循共同的输入投递和合流契约。实现细节见[普通图并发与汇合](graph-concurrency.md)和[边类型](edge-types.md)。
 
 Python 的同步调用和异步调用共用运行结果、业务退出、异常记录及 trace 收尾逻辑。各入口按自身执行模式获取租约、调度节点及调用插件，统一在最后释放租约并完成 trace 写入。
 

@@ -75,32 +75,27 @@
       {
         "from": "start",
         "to": "add_pair",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "add_pair",
         "to": "future_scale",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "future_scale",
         "to": "use_scaled",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "use_scaled",
         "to": "finalize",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "finalize",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

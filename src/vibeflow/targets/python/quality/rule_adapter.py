@@ -10,7 +10,7 @@ from vibeflow.targets.shared.rule_support.effect_records import EFFECT_POLICY_TY
 from vibeflow.core.rules import RuleGraphError, compile_ruleset, execute_rule_plan, rule_graph_error_finding
 from vibeflow.targets.python.quality.policy_parameters import complete_source_policy_plan, native_rule_bindings, native_rule_origins
 from vibeflow.core.rules.selection import resolve_node_selection
-from vibeflow.targets.python.quality.node_context import local_sources, bind_native_analysis
+from vibeflow.targets.python.quality.node_context import bind_native_analysis
 from vibeflow.core.rules.fingerprint import record_inputs_fingerprint, value_fingerprint
 
 
@@ -24,6 +24,7 @@ class PythonRuleReport:
     call_effect_policies: Mapping[tuple[str,str],tuple[Mapping[str,object],...]] = field(default_factory=dict)
     call_node_metrics: Mapping[tuple[str,str],Mapping[str,object]] = field(default_factory=dict)
     selections: tuple[Mapping[str,object], ...] = ()
+    call_sites: Mapping[str, tuple] = field(default_factory=dict)
 
 
 def rule_resources(registry, *, purity_policy=None, quality_policy=None):
@@ -156,11 +157,12 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
     if phase in {"static","run"}:
         registry.reset_effect_policies(node.definition_id for node in source_context.nodes)
     from vibeflow.core.rules.models import plain
+    sites = {}
     base_context = view.context(phase)
     for node in source_context.nodes:
         if selected_types is not None and node.definition_id not in selected_types:
             continue
-        local = None
+        local, sites[node.definition_id] = session.facts.node_sources(source_context, node)
         for owner, call_id in node.calls or (("source", node.definition_id),):
             call = source_context.call(owner, call_id)
             selection = resolve_node_selection(node.descriptor, call)
@@ -195,15 +197,13 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
                         object_id=node.definition_id, message="Node selections cannot use an effective_subtree Ruleset", failure_layer="rule"))
                     unavailable_types.add(node.definition_id)
                     continue
-                if local is None:
-                    local = local_sources(source_context, node)
-                updates = {"source_load_states":getattr(registry, "source_load_states", {}),
+                updates = {"call_sites": sites[node.definition_id], "source_load_states":getattr(registry, "source_load_states", {}),
                     **project_rule_facts(plan,source_context,project_fact_cache,handlers=handlers)}
                 prepared = session.view(registry,source_context,extra_facts={**(extra_facts or {}),
                     **{key:value for key,value in updates.items() if key not in (extra_facts or {})}})
                 prepared = prepared.derive({"node_source_context":local},
                     key=("node_source_context",session.snapshot(local)))
-                local_view = session.facts.store.capture({"source_context":local},
+                local_view = session.facts.store.capture({"source_context":local, "call_sites":sites[node.definition_id]},
                     key=("node",session.snapshot(local)),scope={"files":tuple(item.path for item in local.files)})
                 local_view = local_view.derive(project_rule_facts(plan,local,
                     session.project_facts_for(local_view),handlers=handlers))
@@ -311,7 +311,7 @@ def _execute_python_node_rules(registry, source_context, *, phase="static", puri
         handlers=handlers,phase=phase,purity_policy=purity_policy,session=session,entry_paths=entries)
     findings.extend(library_findings)
     executions.extend(library_executions)
-    report = PythonRuleReport(tuple(findings),tuple(executions),metrics,scopes,call_scopes,{key:tuple(value) for key,value in call_policies.items()},call_metrics, tuple(selections))
+    report = PythonRuleReport(tuple(findings),tuple(executions),metrics,scopes,call_scopes,{key:tuple(value) for key,value in call_policies.items()},call_metrics, tuple(selections), sites)
     if phase == "import" and not any(item.severity == "error" for item in findings):
         for node in source_context.nodes:
             if selected_types is None or node.definition_id in selected_types:

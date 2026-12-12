@@ -1,6 +1,7 @@
 """Load fixed JS/TS definitions through the existing Target worker."""
 
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 import weakref
@@ -23,6 +24,7 @@ class JavascriptPluginDefinition:
     load_states: Any
     session: Any
     declaration: Any = None
+    edge_bindings: tuple[str, ...] = ()
     _fixed_contributions: PluginContributions = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
@@ -35,6 +37,10 @@ class JavascriptPluginDefinition:
 
     def contributions(self, config=None):
         return self._fixed_contributions._with_config(config)
+
+    def bindings(self):
+        return {("edge_type", edge_type): {"bind": partial(self.session.bind_edge, edge_type)}
+                for edge_type in self.edge_bindings}
 
     def close(self):
         self.session.__exit__(None, None, None)
@@ -116,6 +122,7 @@ process.stdout.write(entry);
             raise
         raise JavascriptPluginError("PLUGIN.DECLARATION.LOAD", f"could not load fixed plugin {module}: {exc}", details=getattr(exc,"details",{})) from exc
     resources = []
+    edge_bindings = []
     for item in result["resources"]:
         location = item.get("origin", {})
         try:
@@ -125,6 +132,8 @@ process.stdout.write(entry);
             error.location = location
             raise
         resources.append((descriptor, location))
+        if item.get("edge_binding"):
+            edge_bindings.append(descriptor.id)
     resources = tuple(resources)
     states = business_source_states(result)
     for descriptor,_ in resources:
@@ -134,7 +143,7 @@ process.stdout.write(entry);
                     states[member.ref]="not_loaded"
     try:
         return JavascriptPluginDefinition(result["id"], resources, result.get("config_schema", {}),
-                                          result.get("config_defaults", {}), str(module), states, session, result.get("declaration", {}))
+                                          result.get("config_defaults", {}), str(module), states, session, result.get("declaration", {}), tuple(edge_bindings))
     except Exception as exc:
         session.__exit__(type(exc), exc, exc.__traceback__)
         raise

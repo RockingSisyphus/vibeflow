@@ -23,7 +23,7 @@
     getEntry:()=>entry,
     getVisible:()=>visible,getEdgeFacts:()=>edgeFacts,isCurrent:token=>token===generation,elk,node,layoutBody,factsNodes,empty,showInfo});
   const renderers = new Map([["flow", drawFlow], ["resources", drawResources], ["links", drawLinks]]);
-  const previewVersion = 9;
+  const previewVersion = 11;
   window.VibeFlowPreview = {
     record(value) {
       if(value.version!==previewVersion)return;
@@ -31,7 +31,7 @@
       if(!prior||(value.revision||0)>=(prior.revision||0))target.set(value.id,value);
     },
     project(value) {
-      if(value.version!==previewVersion||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v3")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
+      if(value.version!==previewVersion||value.architecture&&value.architecture.format!=="vibeflow.project-architecture.v4")value={roots:[],error:"旧版项目目录；运行 preview --workspace 重新生成。"};
       const target=document.currentScript?.previewRecords;if(target)target.project=value;else project=value;
     },
     snapshot(value) { if(value.version!==previewVersion)throw new Error("不支持此快照格式；请重新生成");snapshots.set(value.id,value); },
@@ -201,7 +201,7 @@
     const token=++generation;
     state=getState();visible=new Map();edgeFacts=new Map();$("scene").replaceChildren();empty("");
     const descriptor=data.views.find(v=>v.id===view), renderer=renderers.get(descriptor?.renderer);
-    $("legend").hidden=descriptor?.renderer!=="flow";
+    $("legend").hidden=true;
     $("entry").disabled=descriptor?.renderer!=="flow";
     $("collapse").disabled=descriptor?.renderer!=="flow";
     try {
@@ -209,6 +209,19 @@
       const result=await renderer(descriptor,token);
       if(token!==generation)return;
       if(result)$("scene").append(result);
+      if(descriptor?.renderer==="flow"){
+        const legend=$("legend"),entries=new Map();
+        for(const {label,style} of edgeFacts.values()){
+          if(label&&style.stroke)entries.set(JSON.stringify([label,style]),{label,style});
+        }
+        legend.replaceChildren(...[...entries.values()].map(({label,style})=>{
+          const sample=node("svg",{width:25,height:10,"aria-hidden":"true"});
+          sample.append(node("path",{d:"M 0 5 H 25",stroke:style.stroke,
+            "stroke-width":style.width,"stroke-dasharray":(style.dash||[]).join(" ")}));
+          const item=document.createElement("span");item.append(sample,label);return item;
+        }));
+        legend.hidden=!entries.size;
+      }
       if(anchor&&visible.has(anchor.path)) {
         const item=visible.get(anchor.path);state.x=anchor.x-(item.x+item.width/2)*state.k;
         state.y=anchor.y-(item.y+item.height/2)*state.k;

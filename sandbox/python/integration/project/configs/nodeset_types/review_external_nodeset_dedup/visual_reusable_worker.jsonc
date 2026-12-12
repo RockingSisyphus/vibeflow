@@ -46,14 +46,12 @@
       {
         "from": "worker_start",
         "to": "side_value",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "side_value",
         "to": "worker_end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

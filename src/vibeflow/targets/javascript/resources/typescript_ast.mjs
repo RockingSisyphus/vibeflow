@@ -212,7 +212,7 @@ export function isSdkDeclaration(ts, sourceFile, value) {
     if (bindings?.elements) for (const item of bindings.elements) imports.set(item.name.text, (item.propertyName || item.name).text);
     else if (bindings?.name) imports.set(bindings.name.text, "*");
   }
-  const names = new Set(["defineNode", "defineNodeType", "defineFlowKind", "defineRule", "defineRuleset", "definePlugin", "defineDataSchema", "defineBaseLib", "defineResource"]);
+  const names = new Set(["defineNode", "defineNodeType", "defineEdgeType", "defineFlowKind", "defineRule", "defineRuleset", "definePlugin", "defineDataSchema", "defineBaseLib", "defineResource"]);
   const identified = names.has(imports.get(expression.text)) ||
     (imports.get(expression.expression?.text) === "*" && names.has(expression.name?.text));
   // Constructor arguments remain ordinary expressions. Inline implementations

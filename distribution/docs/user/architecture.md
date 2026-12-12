@@ -31,6 +31,10 @@ python run.py review --config python_project/configs/main.jsonc
 
 `validate` 和源码运行直接使用当前 Config 和实现。登记的架构文档缺失或过期时，仍可检查和运行工作流。需要在交付前核对文档时，使用 `architecture --check`。
 
-Architecture 从外层节点记录 `link` 和解析后的 `invokes`。`nodeset_types` 保存 Nodeset 定义，`linked_nodes` 保存链接到单个 Node 时要展示的调用。HTML 据此显示各自的契约、规则与调用信息。
+## 看懂连边和链接调用
 
-有同源分流的图在 `dispatch_pairs` 记录 `[左边索引, 右边索引, 关系]`。索引从零开始，指向同一张图的 `edges`。关系可为 `exclusive`（互斥）、`parallel`（可同时触发）或 `possible`（可能同时触发）。边上的 `dispatch` 提供线条样式所需的概览，点开边可以查看各对关系。
+在架构文档的 `edges` 中，`edge_type` 标明这条边选用的类型，`from` 和 `to` 标明端点。`schedule` 表示它具备触发能力，`transfer` 表示它具备传递数据的能力。`transfers` 列出匹配的端口，`condition_text` 提供可读的条件说明。若插件转换了实例参数，`config` 保存有效参数，`declared_config` 保存原配置。
+
+要判断同源边能否在一轮一起触发，查看 `dispatch_pairs` 中的两个边索引及关系。索引从零开始，指向同一张图的 `edges`。常见关系为 `exclusive`（互斥）、`parallel`（可同时触发）和 `possible`（可能同时触发）。在 HTML 点开边可直接查看这些关系。
+
+遇到带 `link` 的调用时，可在 HTML 展开它，选择里面的 Node 或 Nodeset 查看自己的契约。Concurrent 的蓝色管理线指向回调可管理的任务。[查看审核图](local-preview.md#浏览流程与资源)

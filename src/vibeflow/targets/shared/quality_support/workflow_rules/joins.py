@@ -2,22 +2,19 @@
 from itertools import combinations
 from typing import Mapping
 from vibeflow.core.flow import JOIN_POLICY_ALL
+from vibeflow.core.readiness import incoming_routes
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding
 
 def append_join_policy_health(graph, compiled, state, *, paths, owner: str = "pipeline") -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
-    schedule_edges = tuple(compiled.schedule_edges)
-    transfer_edges = tuple(compiled.transfer_edges)
-    incoming_edges: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
-    transfer_incoming: dict[str, list[object]] = {node.id: [] for node in graph.nodes}
-    for edge in schedule_edges:
-        incoming_edges.setdefault(edge.target, []).append(edge)
-    for edge in transfer_edges:
-        transfer_incoming.setdefault(edge.target, []).append(edge)
+    schedule_incoming = incoming_routes(compiled.schedule_edges)
+    transfer_incoming = incoming_routes(compiled.transfer_edges)
     for node in graph.nodes:
+        edges = schedule_incoming.get(node.id, ())
         if node.join_policy == JOIN_POLICY_ALL:
             dispatch = compiled.dispatches.get(node.id)
-            predecessors = {edge.source for edge in incoming_edges.get(node.id, ())}
+            predecessors = {edge.source for edge in edges}
+            transfers = transfer_incoming.get(node.id, ())
             if len(predecessors) > 1 and dispatch is not None and not dispatch.exclusive:
                 successors = {edge.target for edge in dispatch.edge_kinds}
                 state.warnings.append(_data_finding(
@@ -26,26 +23,17 @@ def append_join_policy_health(graph, compiled, state, *, paths, owner: str = "pi
                     node=node.id, details={"owner": owner,
                         "predecessors": sorted(predecessors), "successors": sorted(successors),
                         "suggestion": "Consider a separate dispatch node if the two stages are hard to distinguish."}))
-            _append_all_join_edge_class_findings(
-                node,
-                incoming_edges.get(node.id, ()),
-                transfer_incoming.get(node.id, ()),
-                nodes_by_name,
-                state,
-                owner=owner,
-            )
-            _append_exclusive_all_join(
-                node,
-                incoming_edges.get(node.id, ()),
-                transfer_incoming.get(node.id, ()),
-                nodes_by_name,
-                paths,
-                state,
-                owner=owner,
-            )
+            if len(predecessors) == 1:
+                state.warnings.append(_data_finding(
+                    "GRAPH.JOIN.REDUNDANT_ALL", node.id,
+                    f"node '{node.id}' has join_policy='all' but only one scheduling predecessor",
+                    node=node.id, details={**_incoming_details(node, edges, transfers, nodes_by_name, owner),
+                        "suggestion": "The default any_active join is sufficient for one scheduling predecessor. "
+                                      "Required inputs still wait for data on transfer edges."},
+                ))
+            _append_exclusive_all_join(node, edges, transfers, nodes_by_name, paths, state, owner=owner)
             continue
-        edges = incoming_edges.get(node.id, [])
-        if not edges or not any(edge.when for edge in edges) or not any(not edge.when for edge in edges):
+        if not edges or not any(edge.condition is not None for edge in edges) or not any(edge.condition is None for edge in edges):
             continue
         for requirement in node.requires:
             unconditional = _incoming_sources_providing_type(edges, nodes_by_name, requirement.type, conditional=False)
@@ -54,7 +42,7 @@ def append_join_policy_health(graph, compiled, state, *, paths, owner: str = "pi
                 continue
             relevant = [edge for edge in edges if edge.transfer and edge.source in {*unconditional, *conditional}]
             if all(left.source == right.source or paths.exclusive(left, right)
-                   for left in relevant if left.when for right in relevant if not right.when):
+                   for left in relevant if left.condition is not None for right in relevant if right.condition is None):
                 continue
             state.errors.append(
                 _data_finding(
@@ -81,8 +69,8 @@ def _incoming_details(node, schedule_incoming, transfer_incoming, nodes_by_name,
         "node": node.id,
         "join_policy": node.join_policy,
         "required_types": sorted({requirement.type for requirement in node.requires}),
-        "schedule_incoming": [_edge_summary(edge) for edge in schedule_incoming],
-        "transfer_incoming": [_edge_summary(edge) for edge in transfer_incoming],
+        "schedule_incoming": [edge.to_dict() for edge in schedule_incoming],
+        "transfer_incoming": [edge.to_dict() for edge in transfer_incoming],
         "candidate_providers": [
             {
                 "node": source.id,
@@ -105,7 +93,7 @@ def _append_exclusive_all_join(node, schedule_incoming, transfer_incoming, nodes
             evidence.append({
                 "left_predecessor": left,
                 "right_predecessor": right,
-                "condition_pairs": [[_edge_summary(first), _edge_summary(second)] for first, second in conflicts],
+                "condition_pairs": [[first.to_dict(), second.to_dict()] for first, second in conflicts],
             })
     if evidence:
         state.errors.append(_data_finding(
@@ -119,68 +107,15 @@ def _append_exclusive_all_join(node, schedule_incoming, transfer_incoming, nodes
         ))
 
 
-def _append_all_join_edge_class_findings(node, schedule_incoming, transfer_incoming, nodes_by_name, state, *, owner: str) -> None:
-    schedule_pairs = {edge.pair for edge in schedule_incoming}
-    transfer_only = [edge for edge in transfer_incoming if edge.pair not in schedule_pairs]
-    predecessor_count = len(schedule_pairs)
-    if predecessor_count > 1 or (predecessor_count == 0 and not transfer_only):
-        return
-    base_details = {
-        **_incoming_details(node, schedule_incoming, transfer_incoming, nodes_by_name, owner),
-        "transfer_only_incoming": [_edge_summary(edge) for edge in transfer_only],
-    }
-    if predecessor_count < 2 and transfer_only:
-        state.errors.append(
-            _data_finding(
-                "GRAPH.JOIN.ALL_DEPENDS_ON_TRANSFER_ONLY",
-                node.id,
-                (
-                    f"node '{node.id}' declares join_policy='all', but only {predecessor_count} "
-                    "incoming edge participates in scheduling; transfer-only edges never activate the join"
-                ),
-                node=node.id,
-                severity="error",
-                details={
-                    **base_details,
-                    "suggestion": (
-                        "Keep join_policy='all' only for at least two real parallel schedule branches. "
-                        "For a sequential chain, remove 'all' and keep payload shortcuts as valid data-bypass edges."
-                    ),
-                },
-            )
-        )
-        return
-    if predecessor_count == 1:
-        state.warnings.append(
-            _data_finding(
-                "GRAPH.JOIN.REDUNDANT_ALL",
-                node.id,
-                f"node '{node.id}' has join_policy='all' but only one scheduling predecessor",
-                node=node.id,
-                details={
-                    **base_details,
-                    "suggestion": "Remove join_policy='all'. The default any_active join is sufficient for one scheduling predecessor.",
-                },
-            )
-        )
-
-
-def _incoming_sources_providing_type(edges: list[object], nodes_by_name: Mapping[str, object], data_type: str, *, conditional: bool) -> list[str]:
+def _incoming_sources_providing_type(edges, nodes_by_name: Mapping[str, object], data_type: str, *, conditional: bool) -> list[str]:
     sources: list[str] = []
     for edge in edges:
-        if not edge.transfer or bool(edge.when) != conditional:
+        if not edge.transfer or (edge.condition is not None) != conditional:
             continue
         source = nodes_by_name.get(edge.source)
         if source is None:
             continue
-        if any(provider.type == data_type for provider in getattr(source, "provides", ())):
+        if any(provider.type == data_type and edge.transfers_output(provider.key)
+               for provider in getattr(source, "provides", ())):
             sources.append(str(edge.source))
     return sorted(set(sources))
-
-def _edge_summary(edge) -> dict[str, object]:
-    return {
-        "source": str(getattr(edge, "source", "")),
-        "target": str(getattr(edge, "target", "")),
-        "when": str(getattr(edge, "when", "")),
-    }
-

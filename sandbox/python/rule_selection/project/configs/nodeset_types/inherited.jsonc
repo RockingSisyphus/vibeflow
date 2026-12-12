@@ -32,14 +32,12 @@
       {
         "from": "start",
         "to": "local",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "local",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ]
   }

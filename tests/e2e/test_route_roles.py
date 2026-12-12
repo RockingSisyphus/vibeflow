@@ -1,13 +1,14 @@
 """Workflows with independent control and data routes in source and AOT."""
 
 import json
+from copy import deepcopy
 from pathlib import Path
 import sys
 
 import pytest
 
 from .host_projects import register
-from .support import ROOT, cli, command, findings, route, serve, write
+from .support import ROOT, cli, command, example, findings, route, serve, write
 
 
 def _call(name, definition=None, **fields):
@@ -89,10 +90,13 @@ export const plugin = definePlugin({id: "route.schema", resources: [
 
 @pytest.mark.parametrize("language", ["python", "javascript"])
 @pytest.mark.parametrize(("wire", "code", "location"), [
-    (["produce", "consume"], "EDGE_PAIR", "pipeline.edges[5]"),
-    ({"from": "produce", "to": "consume", "transfer": True}, "EDGE_SCHEDULE", "pipeline.edges[5].schedule"),
-    ({"from": "produce", "to": "consume", "schedule": True}, "EDGE_TRANSFER", "pipeline.edges[5].transfer"),
-    (route("produce", "consume", schedule=False, transfer=False), "EDGE_ROLES", "pipeline.edges[5]"),
+    (["produce", "consume"], "CONFIG.SCHEMA.EDGE_PAIR", "pipeline.edges[5]"),
+    ({"from": "produce", "to": "consume"}, "CONFIG.SCHEMA.EDGE_TYPE", "pipeline.edges[5].edge_type"),
+    ({"from": "produce", "to": "consume", "schedule": True, "transfer": True},
+     "CONFIG.SCHEMA.EDGE_TYPE", "pipeline.edges[5].edge_type"),
+    ({"from": "produce", "to": "consume", "edge_type": "vibeflow.edge.transfer", "when": "flag == true"},
+     "CONFIG.SCHEMA.EDGE_FIELD", "pipeline.edges[5].when"),
+    ({"from": "produce", "to": "consume", "edge_type": "uninstalled.edge"}, "CONFIG.EDGE_TYPE.UNKNOWN", "pipeline.edges[5].edge_type"),
 ])
 def test_ambiguous_routes_are_rejected_before_build(tmp_path, toolchain, language, wire, code, location):
     root = tmp_path / "example"
@@ -104,7 +108,7 @@ def test_ambiguous_routes_are_rejected_before_build(tmp_path, toolchain, languag
     bundle = tmp_path / "bundle"
     for action, options in (("validate", ["--json"]), ("build", ["--out-dir", bundle, *target])):
         result = cli(tmp_path, action, *args, *options, success=False)
-        assert result.returncode == 1 and f"CONFIG.SCHEMA.{code}" in result.stdout
+        assert result.returncode == 1 and code in result.stdout
         assert location in result.stdout
     assert not bundle.exists()
 
@@ -119,6 +123,142 @@ def _conditional_graph(config, wire):
                   _control("consume", "end"), wire],
         "outputs": [{"type": "route.doubled", "as": "answer", "cardinality": "optional_one", "display_name": "Answer"}],
     })
+
+
+@pytest.mark.parametrize("host", ["python", "python-bundle", "node", "browser"])
+def test_edge_type_plugin_selects_actions_and_publishes_its_style(tmp_path, toolchain, browser_runtime, host):
+    language = "python" if host.startswith("python") else "javascript"
+    work = example(tmp_path / "source", f"{language}/comprehensive_math",
+                   toolchain if language == "javascript" else None)
+    root = work / "project"
+    workspace = work / "vibeflow_config.jsonc"
+    path = root / "configs/custom_edge.jsonc"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    assert _run_project(tmp_path, host, workspace, path, "sync", browser_runtime,
+                        initial={"x": 3}, expected_event="math_edge_observed") == {"answer": 7}
+    config["pipeline"]["edges"][2]["config"]["limit"] = 8
+    skipped = write(path.with_name("custom_edge_skipped.jsonc"), config)
+    assert _run_project(tmp_path, host, workspace, skipped, "sync", browser_runtime,
+                        initial={"x": 3}, expected_event="math_edge_observed") == {}
+
+    preview = tmp_path / "preview"
+    cli(tmp_path, "review", "--workspace", workspace, "--config", path, "--preview-root", preview)
+    document = json.loads("\n".join((root / "CUSTOM_EDGE_ARCHITECTURE.jsonc").read_text(encoding="utf-8").splitlines()[2:]))
+    edge = next(item for item in document["workflow"]["edges"] if item["edge_type"] == "math.edge.threshold")
+    assert edge["dispatch"] == "possible"
+    assert edge["config"] == {"limit": 7}
+    assert edge["declared_config"] == {"limit": 6, "margin": 1}
+    assert edge["transfers"] == [{"provider": "scaled", "requirement": "math.scaled"}]
+    command("node", ROOT / "tests/e2e/browser/edge_type.cjs", browser_runtime / "package.json",
+            preview / "vibeflow-preview.html", cwd=tmp_path)
+
+    config["plugins"].pop()
+    write(path, config)
+    rejected = cli(tmp_path, "validate", "--workspace", workspace, "--config", path, "--json", success=False)
+    assert rejected.returncode == 1 and "CONFIG.EDGE_TYPE.UNKNOWN" in rejected.stdout
+    assert "pipeline.edges[2].edge_type" in rejected.stdout
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+@pytest.mark.parametrize("placement", ["handler", "import"])
+def test_edge_handler_files_follow_plugin_package_ownership(tmp_path, toolchain, language, placement):
+    work = example(tmp_path / "source", f"{language}/comprehensive_math",
+                   toolchain if language == "javascript" else None)
+    root = work / "project"
+    package = root / "plugins/edge_limits"
+    suffix = "py" if language == "python" else "mjs"
+    handler = package / f"handler.{suffix}"
+    outside = root / f"common_edge.{suffix}"
+    if placement == "handler":
+        handler.rename(outside)
+        plugin = package / f"plugin.{suffix}"
+        write(plugin, plugin.read_text(encoding="utf-8").replace(handler.name, "../../" + outside.name))
+        code = "PLUGIN.PACKAGE.OWNERSHIP"
+    elif language == "python":
+        write(outside, "def passes_limit(value, limit):\n    return value > limit\n")
+        write(handler, "from common_edge import passes_limit\n\n" + handler.read_text(encoding="utf-8").replace(
+            'edge.values["scaled"] > edge.config["limit"]', 'passes_limit(edge.values["scaled"], edge.config["limit"])'))
+        code = "PLUGIN.PACKAGE.IMPORT"
+    else:
+        write(outside, "export const passesLimit = (value, limit) => value > limit;\n")
+        write(handler, 'import {passesLimit} from "../../common_edge.mjs";\n\n' + handler.read_text(encoding="utf-8").replace(
+            "edge.values.scaled > edge.config.limit", "passesLimit(edge.values.scaled, edge.config.limit)"))
+        code = "PLUGIN.PACKAGE.IMPORT"
+
+    report = cli(work, "validate", "--workspace", work / "vibeflow_config.jsonc",
+                 "--config", root / "configs/custom_edge.jsonc", "--json", success=False)
+    assert report.returncode == 1
+    assert any(item["code"] == code and item["severity"] == "error" and
+               Path(item["source_location"]["path"]) == outside for item in findings(report)), report.stdout
+
+
+@pytest.mark.parametrize(("language", "host"), [("python", "python"), ("javascript", "node")])
+def test_workflow_rules_report_only_actual_scheduling_and_data_requirements(tmp_path, toolchain, language, host):
+    work = example(tmp_path / "source", f"{language}/comprehensive_math",
+                   toolchain if language == "javascript" else None)
+    workspace = work / "vibeflow_config.jsonc"
+    baseline = work / "project/configs/custom_edge.jsonc"
+    original = json.loads(baseline.read_text(encoding="utf-8"))
+
+    def variant(name, config):
+        return write(baseline.with_name(name + ".jsonc"), config)
+
+    def validate(config, *, success):
+        outcome = cli(work, "validate", "--workspace", workspace, "--config", config,
+                      "--json", success=success)
+        assert outcome.returncode == (0 if success else 1), outcome.stdout
+        report = json.loads(outcome.stdout)
+        if language == "javascript" and not success:
+            return report["diagnostics"]
+        return [*report.get("errors", ()), *report.get("warnings", ())]
+
+    changed = deepcopy(original)
+    changed["pipeline"]["edges"][2]["config"]["outputs"] = []
+    problems = validate(variant("configured_without_output", changed), success=False)
+    missing, = [item for item in problems if item["severity"] == "error"]
+    assert missing["code"] == "GRAPH.DATA.MISSING_DIRECT_PROVIDER"
+    assert missing["details"]["required_type"] == "math.scaled"
+
+    changed["pipeline"]["edges"][2]["config"]["outputs"] = "scaled"
+    problems = validate(variant("invalid_output_config", changed), success=False)
+    assert any(item["code"] == "CONFIG.EDGE_TYPE.CONFIG" and "edges[2].config.outputs" in item["message"]
+               for item in problems)
+
+    changed = deepcopy(original)
+    changed["pipeline"]["edges"][2] = route("produce", "consume", schedule=False)
+    problems = validate(variant("data_without_trigger", changed), success=False)
+    assert {item["code"] for item in problems if item["severity"] == "error"} == {"GRAPH.FLOW.UNREACHABLE_FROM_START"}
+    assert not any(item["code"].startswith("GRAPH.MAINLINE.") for item in problems)
+
+    changed["pipeline"]["edges"][2] = _control("produce", "consume")
+    problems = validate(variant("trigger_without_data", changed), success=False)
+    missing, = [item for item in problems if item["severity"] == "error"]
+    assert missing["code"] == "GRAPH.DATA.MISSING_DIRECT_PROVIDER"
+    assert missing["details"]["node"] == "consume" and missing["details"]["required_type"] == "math.scaled"
+
+    changed["pipeline"]["edges"][2] = route("produce", "consume", schedule=False)
+    changed["pipeline"]["edges"].append(_control("start", "consume"))
+    changed["pipeline"]["edges"].append(route("produce", "end", schedule=False))
+    changed["pipeline"]["nodes"][2]["join_policy"] = "all"
+    wired = variant("all_with_separate_input", changed)
+    notices = validate(wired, success=True)
+    redundant, = [item for item in notices if item["code"] == "GRAPH.JOIN.REDUNDANT_ALL"]
+    assert [edge["from"] for edge in redundant["details"]["schedule_incoming"]] == ["start"]
+    assert [edge["from"] for edge in redundant["details"]["transfer_incoming"]] == ["produce"]
+    empty, = [item for item in notices if item["code"] == "GRAPH.DATA.NO_PAYLOAD_BYPASS"]
+    assert empty["severity"] == "warning" and empty["details"]["edge"]["edge_type"] == "vibeflow.edge.transfer"
+    assert _run_project(tmp_path, host, workspace, wired, "sync", None, initial={"x": 3}) == {"answer": 7}
+
+    changed["pipeline"] = {
+        "nodes": [original["pipeline"]["nodes"][0], {
+            "id": "offset", "definition_id": "math.offset", "display_name": "Offset",
+            "description": "Use zero when no offset is provided.",
+        }, original["pipeline"]["nodes"][-1]],
+        "edges": [_control("start", "offset"), _control("offset", "end")],
+        "outputs": [{"type": "math.offset_value", "as": "answer", "display_name": "Answer", "cardinality": "exactly_one"}],
+    }
+    optional = variant("optional_input_without_source", changed)
+    assert _run_project(tmp_path, host, workspace, optional, "sync", None) == {"answer": 0}
 
 
 @pytest.mark.parametrize("language", ["python", "javascript"])
@@ -200,15 +340,15 @@ def test_quoted_comparison_tokens_do_not_change_edge_conditions(tmp_path, toolch
     ]
     for name, operator, literal, expected in cases:
         complement = "!=" if operator == "==" else "=="
-        guarded[0]["when"] = f"flag {operator} {literal}"
-        guarded[1]["when"] = f"flag {complement} {literal}"
+        guarded[0]["config"]["when"] = f"flag {operator} {literal}"
+        guarded[1]["config"]["when"] = f"flag {complement} {literal}"
         path = write(root / f"{name}.jsonc", config)
         assert _run_project(tmp_path, host, workspace, path, "sync", None) == expected
 
-    guarded[0]["when"] = """flag == "ready" != "waiting" """
+    guarded[0]["config"]["when"] = """flag == "ready" != "waiting" """
     invalid = write(root / "chained.jsonc", config)
     rejected = cli(tmp_path, "validate", "--workspace", workspace, "--config", invalid, "--json", success=False)
-    assert rejected.returncode == 1 and "CONFIG.SCHEMA.EDGE_WHEN" in rejected.stdout
+    assert rejected.returncode == 1 and "CONFIG.EDGE_TYPE.CONFIG" in rejected.stdout
 
 
 @pytest.mark.parametrize("mode", ["sync", "async"])
@@ -259,7 +399,7 @@ def test_all_join_counts_compatible_arrivals_from_distinct_predecessors(tmp_path
     for problem in problems:
         pair, = problem["details"]["exclusive_branch_pairs"]
         assert {pair["left_predecessor"], pair["right_predecessor"]} == {"choose", "review"}
-        assert {edge["when"] for edge in pair["condition_pairs"][0]} == {direct["when"], indirect["when"]}
+        assert {edge["condition_text"] for edge in pair["condition_pairs"][0]} == {direct["config"]["when"], indirect["config"]["when"]}
 
     write(path, {**config, "rulesets": []})
     request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode})
@@ -278,7 +418,7 @@ def test_all_join_counts_compatible_arrivals_from_distinct_predecessors(tmp_path
     assert result.returncode == 1 and failure["code"] == "VF_END_NOT_REACHED"
     assert "waiting calls: join" in failure["message"]
 
-    edges.append({**direct, "when": indirect["when"]})
+    edges.append({**direct, "config": indirect["config"]})
     write(path, config)
     assert _run_project(tmp_path, host, workspace, path, mode, None) == {}
 
@@ -308,9 +448,9 @@ def test_nested_all_join_preserves_the_required_branch_condition(tmp_path, toolc
     for problem in problems:
         assert problem["details"]["node"] == "collect"
         pair, = problem["details"]["exclusive_branch_pairs"]
-        assert {edge["when"] for edge in pair["condition_pairs"][0]} == {left["when"], right["when"]}
+        assert {edge["condition_text"] for edge in pair["condition_pairs"][0]} == {left["config"]["when"], right["config"]["when"]}
 
-    edges.append({**left, "when": right["when"]})
+    edges.append({**left, "config": right["config"]})
     write(path, config)
     host = "python" if language == "python" else "node"
     assert _run_project(tmp_path, host, workspace, path, "sync", None) == {}
@@ -375,8 +515,9 @@ def test_registered_architecture_freshness_is_checked_explicitly(tmp_path, toolc
             write(path, config)
 
 
-def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fails=False):
+def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fails=False, initial=None, expected_event=None):
     python = host.startswith("python")
+    initial = {} if initial is None else initial
     args = ["--workspace", workspace, "--config", path]
     cli(tmp_path, "validate", *args, "--json")
     bundle = tmp_path / f"{path.stem}-bundle"
@@ -384,7 +525,7 @@ def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fail
         target = [] if python else ["--target", host, "--profile", "single-esm"]
         built = json.loads(cli(tmp_path, "build", *args, "--out-dir", bundle, *target).stdout)
     if python:
-        request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode,
+        request = write(tmp_path / "request.json", {"workspace": str(workspace), "mode": mode, "initial": initial,
             "runtime_options": {"execution": "compiled" if host == "python-bundle" else "plan"}})
         result = command(sys.executable, "-B", ROOT / "tests/e2e/applications/python_run.py",
             "bundle" if host == "python-bundle" else "source", bundle if host == "python-bundle" else path,
@@ -393,6 +534,11 @@ def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fail
             assert result.returncode == 1, result.stdout
             return json.loads(next(line[8:] for line in result.stdout.splitlines() if line.startswith("FAILURE ")))["message"]
         report = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))
+        if expected_event is not None:
+            trace = Path(report["run_dir"]) / "runtime_trace.jsonl"
+            observed, = [event for line in trace.read_text(encoding="utf-8").splitlines()
+                         if (event := json.loads(line))["kind"] == expected_event]
+            assert observed["node"] == "produce" and observed["details"]["target"] == "end"
         return report["outputs"]
 
     invoke = "runWorkflowAsync" if mode == "async" else "runWorkflow"
@@ -400,7 +546,12 @@ def _run_project(tmp_path, host, workspace, path, mode, browser_runtime, *, fail
     application = f'''import {{ {invoke} }} from "./{entry}";
 async function run() {{
   try {{
-    return {{outputs: await {invoke}({{}})}};
+    const expected = {json.dumps(expected_event)};
+    const events = [];
+    const options = expected === null ? undefined : {{trace: "full", onTrace(event) {{
+      if (event.kind === expected) events.push({{source: event.source, target: event.target}});
+    }}}};
+    return {{outputs: await {invoke}({json.dumps(initial)}, options), events}};
   }} catch (error) {{
     return {{error: error.message}};
   }}
@@ -430,4 +581,6 @@ document.querySelector("#run").onclick = async () => {{
         assert "error" in first, first
         return first["error"]
     assert "outputs" in first, first
+    if expected_event is not None:
+        assert first["events"] == [{"source": "produce", "target": "end"}]
     return first["outputs"]

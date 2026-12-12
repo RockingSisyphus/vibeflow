@@ -5,7 +5,6 @@ from dataclasses import replace
 from pathlib import Path
 
 from vibeflow.core.findings import Finding, HealthFinding
-from vibeflow.targets.python.project.plugins import PluginRegistry
 from vibeflow.targets.python.project.policy import default_effective_policy
 from vibeflow.tooling.application.python.project.types import WorkspaceEnvironment
 from vibeflow.tooling.project.workspace_model import WorkspaceConfig, WorkspaceRoot
@@ -17,21 +16,15 @@ def build_workspace_environment(workspace: WorkspaceConfig, config_path=None, *,
     from vibeflow.tooling.project.preparation import ProjectPreparation
     root = workspace.root_for_path(Path(config_path).resolve())
     preparation = preparation or ProjectPreparation(workspace, root=root, workflow=config_path)
-    prepared = preparation.workflow_resources(config_path)
+    preparation.workflow_resources(config_path)
     governance = governance or preparation.review()
     prepared = preparation.workflow_resources(config_path)
     registry = build_workspace_node_registry(workspace, config_path=config_path, prepared_resources=prepared)
     from vibeflow.tooling.application.python.project.resource_bindings import bind_python_resources, PythonResources
     available_resources = (bind_python_resources(registry, prepared.resource_use)
                            if prepared.resource_use is not None else PythonResources())
-    return WorkspaceEnvironment(registry=registry, plugin_registry=PluginRegistry(),
-        resources=available_resources, available_resources=available_resources,
+    return WorkspaceEnvironment(registry=registry, available_resources=available_resources,
         effective_policy=default_effective_policy(), findings=governance.findings, preparation=preparation)
-
-
-def load_workspace_resources(workspace: WorkspaceConfig, config_path=None):
-    environment = build_workspace_environment(workspace, config_path)
-    return environment.resources, environment.findings
 
 
 def annotate_findings(findings, *, root: WorkspaceRoot, source_path: Path) -> tuple[HealthFinding, ...]:
@@ -60,6 +53,5 @@ __all__ = [
     "build_workspace_environment",
     "build_workspace_node_registry",
     "load_workspace_config",
-    "load_workspace_resources",
     "with_health_source",
 ]

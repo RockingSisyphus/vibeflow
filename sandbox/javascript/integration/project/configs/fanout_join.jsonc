@@ -45,32 +45,27 @@
       {
         "from": "start",
         "to": "add_one",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "start",
         "to": "subtract_one",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "add_one",
         "to": "join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "subtract_one",
         "to": "join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "join",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

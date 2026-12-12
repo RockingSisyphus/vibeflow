@@ -90,70 +90,59 @@
       {
         "from": "start",
         "to": "add_pair",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "start",
         "to": "compare",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "add_pair",
         "to": "scale",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "scale",
         "to": "compare",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "scale",
         "to": "left_adjust",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "scale",
         "to": "right_adjust",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "compare",
         "to": "left_adjust",
-        "when": "route.branch == 'left'",
-        "schedule": true,
-        "transfer": false
+        "config": {"when": "route.branch == 'left'"},
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "compare",
         "to": "right_adjust",
-        "when": "route.branch == 'right'",
-        "schedule": true,
-        "transfer": false
+        "config": {"when": "route.branch == 'right'"},
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "left_adjust",
         "to": "consume_branch",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "right_adjust",
         "to": "consume_branch",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "consume_branch",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

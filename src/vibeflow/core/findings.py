@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field, fields, is_dataclass
-from typing import Mapping
+from collections.abc import Mapping
 
 
 def _plain(value: object) -> object:
     """Serialize immutable fact containers without importing the Rule engine."""
+    if value is None or type(value) in (str, int, bool, float):
+        return value
     if isinstance(value, Mapping):
         return {str(key): _plain(item) for key, item in value.items()}
     if isinstance(value, (tuple, list)):

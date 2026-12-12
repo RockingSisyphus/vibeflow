@@ -17,9 +17,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def route(source, target, *, schedule=True, transfer=True, when=""):
-    edge = {"from": source, "to": target, "schedule": schedule, "transfer": transfer}
+    kind = {(True, True): "schedule_transfer", (True, False): "schedule", (False, True): "transfer"}
+    edge = {"from": source, "to": target, "edge_type": f"vibeflow.edge.{kind[schedule, transfer]}"}
     if when:
-        edge["when"] = when
+        edge["config"] = {"when": when}
     return edge
 
 

@@ -34,12 +34,12 @@ def _entry_findings(findings, entry):
 
 
 def _flow(context, inputs, params):
-    from vibeflow.targets.shared.quality_support.workflow_rules.flow import _flowchart_health_facts
+    from vibeflow.targets.shared.quality_support.workflow_rules.flow import append_flowchart_health
     from vibeflow.targets.shared.quality_support.workflow_rules.flow_data import append_data_contract_warnings
     findings = []
     graph, compiled = context.require("graph"), context.require("compiled")
     state = _Findings()
-    _flowchart_health_facts(graph, compiled, state, owner=context.facts.get("owner", "pipeline"),
+    append_flowchart_health(graph, compiled, state, owner=context.facts.get("owner", "pipeline"),
         entry_starts={item.start for item in graph.entries.values()} if graph.entries else None)
     findings.extend((*state.errors, *state.warnings))
     for graph, compiled, entry, paths in context.require("entry_branch_analysis")():
@@ -66,8 +66,18 @@ def _duplicates(context, inputs, params):
         call_definitions=context.facts.get("call_definitions"), node_similarities=context.facts.get("node_similarities")))
 
 
-def _planned(context, inputs, params):
+def planned_event_analysis(graph, *, owner, definition):
+    """One lazy event stream per responsible graph, independent of Rule selection."""
     from vibeflow.targets.shared.quality_support.workflow_rules.planned import current_graph_planned_events
-    events = current_graph_planned_events(context.require("graph"), owner=context.facts.get("owner", "pipeline"), definition=context.facts.get("definition"))
+
+    @cache
+    def events():
+        return current_graph_planned_events(graph, owner=owner, definition=definition)
+
+    return events
+
+
+def _planned(context, inputs, params):
+    events = context.require("planned_event_analysis")()
     return RuleResult({"events": RuleRecord("vibeflow.planned_events.v1", events)},
                       tuple(item for item in events if isinstance(item, Finding)))

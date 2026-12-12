@@ -417,10 +417,9 @@ function outputEnvelopes(node, outputs) {
   );
 }
 
-function deliverStatic(envelopes, state, targetId, acceptedTypes) {
-  const accepted = new Set(acceptedTypes);
+function deliverStatic(envelopes, state, targetId, accepted) {
   for (const envelope of envelopes) {
-    if (!accepted.has(envelope.type)) continue;
+    if (!accepted.has(envelope.key)) continue;
     state.inboxes[targetId] = state.inboxes[targetId].filter(
       (item) => !(item.key === envelope.key
         && item.type === envelope.type

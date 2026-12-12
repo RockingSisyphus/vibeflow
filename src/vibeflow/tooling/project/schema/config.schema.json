@@ -806,8 +806,7 @@
         "required": [
           "from",
           "to",
-          "schedule",
-          "transfer"
+          "edge_type"
         ],
         "properties": {
           "from": {
@@ -818,27 +817,15 @@
             "type": "string",
             "minLength": 1
           },
-          "when": {
-            "type": "string"
+          "edge_type": {
+            "type": "string",
+            "minLength": 1
           },
-          "schedule": {
-            "type": "boolean"
-          },
-          "transfer": {
-            "type": "boolean"
+          "config": {
+            "type": "object"
           }
         },
-        "additionalProperties": false,
-        "not": {
-          "properties": {
-            "schedule": {
-              "const": false
-            },
-            "transfer": {
-              "const": false
-            }
-          }
-        }
+        "additionalProperties": false
       }
     }
   }

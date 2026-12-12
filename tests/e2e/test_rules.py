@@ -151,3 +151,38 @@ def test_selected_phase_and_actual_business_execution(rule_project,tmp_path):
         output=json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith("RESULT ")))["output"]
         assert {item["phase"] for item in audit(work)}=={"import"}
     assert output=={"result":7}
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_workflow_review_record_matches_summary(tmp_path, toolchain, language):
+    js = language == "javascript"
+    work = example(tmp_path / "source", language + "/minimal", toolchain if js else None)
+    config = "greeting.jsonc" if js else "config_with_imports.jsonc"
+    report = json.loads(cli(work, "validate", "--workspace", work / "vibeflow_config.jsonc",
+                            "--config", work / "project/configs" / config, "--json").stdout)
+    checks = report["rule_checks"]["subjects"]["workflow:"] if js else report["info"]["rule_executions"]
+    results, = (check["results"] for check in checks if "review" in check["results"])
+    record = results["review"]["records"]["review"]
+    assert record == {"type_id": "vibeflow.workflow_review.v1", "value": {"mainline": {}}}
+    assert results["summary"]["records"]["workflow_review"] == record
+
+
+def test_python_review_checks_stub_without_selecting_planned(tmp_path):
+    work = example(tmp_path / "source", "python/integration")
+    config = work / "project/configs/pass_planned_python_stub_arithmetic.jsonc"
+    data = json.loads(config.read_text(encoding="utf-8"))
+    write(work / "project/plugins/review/plugin.py", '''from vibeflow.targets.python.sdk import Plugin, ruleset
+review = ruleset(id="example.review_only",
+    calls=[{"id": "analysis", "rule_id": "vibeflow.workflow.analysis"},
+           {"id": "review", "rule_id": "vibeflow.workflow.review"}],
+    relations=[{"source": "review", "target": "analysis", "kind": "requires", "bindings": {"analysis": "graphs"}}],
+    entrypoints={"static": ["review"]})
+plugin = Plugin(id="example.review", resources=[review])
+''')
+    data["plugins"].append({"source": {"kind": "file", "ref": "plugins/review/plugin.py"}})
+    data["rulesets"] = ["example.review_only"]
+    write(config, data)
+    result = cli(work, "validate", "--workspace", work / "vibeflow_config.jsonc", "--config", config, "--json")
+    planned = [(item["code"], item["object_id"]) for item in json.loads(result.stdout)["warnings"]
+               if item["code"].startswith("GRAPH.PLANNED.")]
+    assert planned == [("GRAPH.PLANNED.PYTHON_STUB_DEV_ONLY", "planned_scale")]

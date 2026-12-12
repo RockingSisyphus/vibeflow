@@ -186,6 +186,7 @@ class DriverRuleResult:
     sources: tuple[Mapping[str, Any], ...]
     local_sources: tuple[Mapping[str, Any], ...] = ()
     local_quality: Mapping[str, Any] | None = None
+    call_sites: tuple[Mapping[str, Any], ...] = ()
 
 
 def run_rule_check_driver(
@@ -203,7 +204,7 @@ def run_rule_check_driver(
         raise AotToolchainError("VF_PROTOCOL", "source Rule driver returned invalid results")
     info = AuditToolchainInfo(str(probe.get("node", "")), str(probe.get("typescript", "")))
     _validate_audit_versions(info)
-    return DriverRuleResult(info, tuple(findings), tuple(sources), tuple(result.get("local_sources", ())), result.get("local_quality"))
+    return DriverRuleResult(info, tuple(findings), tuple(sources), tuple(result.get("local_sources", ())), result.get("local_quality"), tuple(result.get("call_sites", ())))
 
 
 def run_quality_facts_driver(
@@ -266,6 +267,11 @@ def _run_driver(
     *,
     node_command: str,
 ) -> Mapping[str, Any]:
+    from vibeflow.targets.javascript.build.driver_session import current_scope
+    active = current_scope()
+    if active is not None:
+        payload = active.request(request, node_command)
+        return _driver_result(payload, 0)
     request_text = json.dumps(
         dict(request),
         ensure_ascii=False,
@@ -273,11 +279,6 @@ def _run_driver(
         separators=(",", ":"),
         allow_nan=False,
     )
-    from vibeflow.targets.javascript.build.driver_session import current_scope
-    active = current_scope()
-    if active is not None:
-        payload = active.request(request, node_command)
-        return _driver_result(payload, 0)
     with tempfile.NamedTemporaryFile(
         mode="w",
         encoding="utf-8",

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Mapping
 
 from vibeflow.block_compiler import WorkflowPlan, compile_graph_plan
+from vibeflow.block_compiler.model import SourceRef
 from vibeflow.block_compiler.compiler import _block_id
 from vibeflow.core.compiler import CoreCompilations
 from vibeflow.core.config.binding import bind_graph_config
@@ -33,7 +34,7 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
                             for_execution=False, allow_planned_stub=False,
                             core_compilations: CoreCompilations | None = None):
     from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
-    from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources
+    from vibeflow.targets.python.runtime.flow_plugins import check_flow_sources, resolve_runtime_source
 
     try:
         overrides = normalize_node_config_overrides(node_config_overrides or {})
@@ -112,6 +113,17 @@ def prepare_python_workflow(compilation: CoreCompilation, *, registry, global_co
     require_executable_planned_calls(workflow, allow_stub=allow_planned_stub)
     module_origins = {source.locator.ref: source.environment_path for source in flow_sources.values()
                       if source.environment_path is not None}
+    roots = tuple(Path(path).resolve() for path in getattr(registry, "source_roots", ()) or (graph.project_root,))
+    edge_sources = {}
+    for block in workflow.blocks:
+        for route in block.routes:
+            if route.runtime not in edge_sources:
+                source = resolve_runtime_source(route.runtime, roots)
+                edge_sources[route.runtime] = SourceRef(**source.locator.to_dict())
+                if source.environment_path is not None:
+                    module_origins[source.locator.ref] = source.environment_path
+    workflow = replace(workflow, blocks=tuple(replace(block, routes=tuple(
+        replace(route, runtime=edge_sources[route.runtime]) for route in block.routes)) for block in workflow.blocks))
     return PreparedPythonWorkflow(workflow, graph, globals_by_block, module_origins)
 
 
@@ -127,8 +139,7 @@ def select_python_entry(prepared, entry=None):
     return replace(prepared, workflow=workflow, graph=graph)
 
 
-def bind_python_workflow(prepared, *, source_roots=(), namespaces=None, source_hash_for_path=None,
-                         root_block_trace_available=True):
+def bind_python_workflow(prepared, *, source_roots=(), namespaces=None, source_hash_for_path=None):
     """Bind executable facts and the native inputs specific to Python."""
     from vibeflow.core.readiness import incoming_routes
     from vibeflow.targets.python.runtime.block_observation import graph_trace_failures
@@ -144,6 +155,7 @@ def bind_python_workflow(prepared, *, source_roots=(), namespaces=None, source_h
         reference for block in workflow.blocks for call in block.nodes
         for reference in (call.flow_runtime, call.composite_runtime) if reference is not None
     )
+    references.update(dict.fromkeys(route.runtime for block in workflow.blocks for route in block.routes))
     runtimes = {reference: bind_flow_runtime(reference, roots=roots, namespaces=namespaces)
                 for reference in references}
 
@@ -187,11 +199,9 @@ def bind_python_workflow(prepared, *, source_roots=(), namespaces=None, source_h
                 workflow_operations=call.workflow_operations.to_value(), completion=call.completion,
                 planned_stub_module=stub_module, planned_stub_path=stub_path, planned_stub_hash=stub_hash,
             )
-        reason = trace_failures[block_id]
-        if block_id == workflow.entry_block and not root_block_trace_available and not reason:
-            reason = "graph_block_not_available"
         return ExecutionPlan(
-            graph=graph, block=block, workflow_plan=workflow, frames=frames, block_trace_failure=reason,
+            graph=graph, block=block, workflow_plan=workflow, frames=frames, block_trace_failure=trace_failures[block_id],
+            edge_handlers={route.runtime: runtimes[route.runtime] for route in block.routes},
             contains_execution_locks=bool(block.execution_lock) or any(
                 not frame.is_planned and (frame.execution_lock or (
                     frame.subplan and frame.subplan.contains_execution_locks
@@ -213,6 +223,9 @@ def bind_node_instances(plan, registry):
                 for name in ("link_inputs", "link_outputs"):
                     if not callable(getattr(node, name, None)):
                         raise PipelineRuntimeError(f"node '{frame.id}' must implement {name}")
-            frame = replace(frame, node=node, accepts_context=len(signature(node.run_pure).parameters) == 3)
+            # A subclass must opt in again: it may override run_pure with blocking work.
+            dispatch = vars(type(node)).get("__vibeflow_async_dispatch__", "thread")
+            frame = replace(frame, node=node, accepts_context=len(signature(node.run_pure).parameters) == 3,
+                            async_dispatch=dispatch)
         frames[frame.id] = frame
     return replace(plan, frames=frames)

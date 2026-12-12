@@ -79,10 +79,10 @@
       }
     ],
     "edges": [
-      {"from": "start", "to": "outer_a", "schedule": true, "transfer": true},
-      {"from": "outer_a", "to": "outer_b", "schedule": true, "transfer": true},
-      {"from": "outer_b", "to": "loop", "schedule": true, "transfer": true},
-      {"from": "loop", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "outer_a", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "outer_a", "to": "outer_b", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "outer_b", "to": "loop", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "loop", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ]
   }
 }

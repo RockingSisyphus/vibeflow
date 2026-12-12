@@ -56,7 +56,7 @@ workflow 保留 JSONC 和原生连边，下面是插件选择与 Node 调用片�
 
 默认值支持 JSON 数组、对象及其嵌套组合。SDK 保存只读声明；`run_pure` 每次调用收到原生 `list/dict` 参数副本。默认值和调用点覆盖分别复制，修改本次参数不会影响保存的默认值、调用者的容器或后续运行。
 
-`run_pure` 可以由源码范围内的父类提供。默认规则按 Python 的方法解析顺序检查实际生效的方法，包括其签名和副作用；诊断指向方法所在文件。跨文件父类需按资源归属要求显式登记。节点的出边可用 `when` 引用该调用产生的输出键，例如 `flow.backend`。
+`run_pure` 可以由源码范围内的父类提供。默认规则按 Python 的方法解析顺序检查实际生效的方法，包括其签名和副作用；诊断指向方法所在文件。跨文件父类需按资源归属要求显式登记。节点的出边可用 `config.when` 引用该调用产生的输出键，例如 `flow.backend`。
 
 纯路径运算可以使用 `from pathlib import PurePath`、`PurePosixPath` 或 `PureWindowsPath`，支持导入别名。默认副作用规则继续检查 Path 的实际 IO 和网络调用；已取得源码的项目 helper 根据函数体检查，reset/close 等名称本身不授予或取消权限。
 
@@ -99,15 +99,29 @@ python -m vibeflow build --workspace vibeflow_config.jsonc --config python_proje
 python python_project/build/aot/run.py run --input python_project/probe_input.json --runtime-profile train
 ```
 
-所属项目选择 Python target，默认 profile 为 `python-package`。输出目录包含匹配的 VibeFlow 框架、共同计划、Python 绑定、预编译块记录和项目实现。整目录可移到另一台机器；目标环境提供 Python 3.11+ 及业务依赖，例如 PyTorch、CUDA。运行使用产物中已准备的计划与实现，无需原 workspace。不适合块执行的图继续使用已准备结构动态调度。
+所属项目选择 Python target，默认 profile 为 `python-package`。将生成的目录整体部署，目标环境提供 Python 3.11+ 和业务依赖。产物使用构建时准备好的工作流，可移到原工作区之外运行。
 
 Node、插件及支撑代码按原包路径保留，包内资源随包收集。根目录数据、动态导入所需文件可用重复的 `--include assets --include extra_module.py` 添加，路径相对 workflow 所属 root。外部数据和 checkpoint 由调用者提供。框架拥有的定位会重定位；业务配置中的普通路径字符串不改写，相对路径继续以调用者工作目录为准。
-
-
-
 搬迁后也可从 bundle 自带的框架导入 API：将 `<bundle>/_framework` 加入 Python 模块搜索路径，再调用 `load_bundle()`。构建返回的 `PythonBuildResult.health` 保留静态审查的 PASS/CONCERNS；运行沿用 CheckedRunResult/CheckedRunError 和执行报告。
 
 同一 bundle 可创建独立 runtime。`create_runtime()` 准备结构，首次执行时先创建运行时插件，再绑定 Node。复用 runtime 会保留 Node 实例，每次执行重新创建和释放运行时插件。普通运行输入和运行时全局值保留对象引用，普通 Node 配置生成独立容器。编译插件在构建时运行。源码和 AOT 的 `execution` 选项含义相同，`plan` 关闭图级 Block 跟踪和对应钩子，`block` 要求支持，`compiled` 在支持时启用。
+
+### 连续处理多批输入
+
+重复执行已构建的固定工作流时，可以在同一进程加载一次 bundle 并复用 runtime。以下示例中的 `batches` 是按工作流输入合同组织的一系列字典。
+
+```python
+from vibeflow.tooling.application.python import load_bundle
+
+bundle = load_bundle("python_project/build/aot")
+runtime = bundle.create_runtime(run_dir="runs/batch", runtime_options={"summary_keys": False})
+with runtime.session():
+    for inputs in batches:
+        outputs = runtime.run(inputs).public_outputs()
+        # 在这里使用本批输出
+```
+
+异步图在同一个 `with` 中依次使用 `await runtime.run_async(inputs)`。会话共享日志和状态心跳，每批重建执行状态与运行时插件，Node 实例延续原有复用行为。只在 Node 允许跨批复用时使用。同一 runtime 要等上一批结束才能再次调用。失败或取消后退出会话，再按需开启下一次。需要每批独立的运行目录、健康检查报告和追踪时，逐批调用 `bundle.run()` 或 `bundle.run_async()`。
 
 声明 delegated CLI 合同的图可运行：
 
@@ -117,23 +131,25 @@ python candidate-bundle/run.py delegate-cli -- --help
 
 业务标准流与退出码使用 delegated CLI 协议，框架诊断写入 run 日志。构建保留静态审查的 CONCERNS 和 planned stub 开发标记。`--replace` 仅替换仍归本工具所有的完整构建目录。
 
-构建元数据的共同头保存工作流、ABI、入口和文件，`target_metadata` 保存该语言的 profile、工具链与绑定定位。
-
-Python AOT 的当前格式见[版本表](rule-system-migration.md)。原生配置保存一份根图和一张 Nodeset 定义表，调用块通过类型引用共用定义，参数分别绑定到各自路径。旧格式的包可用自带的 `run.py` 或配套框架运行。改用新版 `load_bundle()` 时，请重新构建到新目录。`--replace` 用于同格式的完整构建目录。
+旧格式的 bundle 可用自带的 `run.py` 运行。改用新版 `load_bundle()` 时，请按[迁移说明](rule-system-migration.md)重新构建到新目录。
 
 ## 原生异步入口与生命周期
 
 `pipeline.entry_mode: "async"` 使用 `PipelineRuntime.run_async()`、`PythonBundle.run_async()`、`run_checked_async()` 或 `run_workspace_checked_async()`；后两者也从 `vibeflow.tooling.application.python` 导出。同步入口保留 `run()`，传错模式会报 `VF_ENTRY_MODE_MISMATCH`。仅顶层 CLI 创建事件循环，应用直接 await SDK 入口。
 
-SDK `@node` 根据实际 `run_pure` 是否为 async def 声明 completion；延迟实现使用显式 completion，源码检查核对其一致性。异步图的协程节点在宿主循环执行，普通节点在框架拥有的线程执行；取消仍等待实际 finally、操作清理和线程退出。
+SDK `@node` 根据实际 `run_pure` 是否为 async def 声明 completion；延迟实现使用显式 completion，源码检查核对其一致性。异步图的协程节点在宿主循环执行。直接用 `@node` 声明的同步 `run_pure` 可以按节点设置 `async_dispatch`。源码和新构建的 Python AOT 使用同一配置。
+
+| 选项 | 异步工作流如何运行这个同步节点 | 适用条件 |
+| --- | --- | --- |
+| `"thread"`（默认） | 每次调用独立线程，等待线程退出 | 需要每次独立的线程环境，或不确定是否会阻塞 |
+| `"pool"` | 在一次根工作流调用中复用有限的工作线程，结束前回收 | 允许排队和复用线程，不依赖线程局部状态清空，也无需等待同池的其他节点才能结束 |
+| `"inline"` | 直接在事件循环线程执行 | 只做极短、不会阻塞的计算，例如读取字段。执行期间会延迟其他协程和取消请求 |
+
+例如把 `async_dispatch="pool"` 加到现有的 `@node(...)` 参数中。取消会等待已经开始的同步代码退出和资源清理。协程实现和延迟绑定声明沿用默认写法，普通同步工作流的执行方式不变。
 
 运行期异步 Hook/dispose 用独立生命周期资源显式声明：`@lifecycle(id="project.runtime", type="runtime", completion="suspend")`，工厂仍是普通同步函数，返回的实例可定义 async Hook 和 async dispose，再将该资源加入 `Plugin(resources=[...])`。编译期扩展保持同步。未声明 suspend 的方法误返回协程时明确拒绝；部分工厂失败也等待已创建实例释放。
 
 节点直接使用宿主循环；不在节点内创建事件循环。自行创建的 asyncio 任务应由 async TaskGroup 管理，或在 finally 中取消并 await 实际退出。官方协作实例的独立生命周期与这些节点内部任务不同，见[Workflow 协作](workflow-coordination.md)。
-
-## 内核扩展接口迁移
-
-Python 实际绑定由 `ExecutionPlan / NodeFrame` 保存，执行计划的 `block_id` 对应可移植 Block。重复的 `PythonBindingPlan`、`PythonCallBinding`、`PythonBindingError` 和 `ExecutionPlan.binding_plan / python_bindings` 已删除；直接使用这些内核扩展接口的代码应迁移到实际执行帧，不保留兼容副本。普通 Node SDK、Bundle 运行接口及 Workflow/AOT 文件格式不受这项清理影响。
 
 ## 相关文档
 

@@ -1,4 +1,4 @@
-"""Resolve selected FlowKind runtime sources for JavaScript."""
+"""Resolve selected FlowKind and EdgeType runtime sources for JavaScript."""
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -9,11 +9,27 @@ from vibeflow.targets.javascript.frontend.errors import AotPlanError
 FlowRuntimeSources = Mapping[SourceRef, tuple[str, str]]
 
 
+def runtime_audit_fields(plan: WorkflowPlan, sources: FlowRuntimeSources) -> dict:
+    scopes = {call.flow_runtime for block in plan.blocks for call in block.nodes if call.flow_runtime is not None}
+    return {
+        "flowRuntimeExports": [
+            {"module": module, "export": exported, "scope": source in scopes}
+            for source, (module, exported) in sources.items()
+        ],
+        "flowRuntimeAsyncCleanup": plan.entry_mode == "async",
+    }
+
+
 def resolve_flow_runtimes(
     plan: WorkflowPlan, *, project_root: str | Path, package_file: Callable[[str, str], Path],
 ) -> FlowRuntimeSources:
     modules: dict[SourceRef, tuple[str, str]] = {}
     for block in plan.blocks:
+        for route in block.routes:
+            if route.runtime not in modules:
+                location = ".".join((*block.path, f"{route.source} -> {route.target}"))
+                path = _runtime_module(route.runtime, project_root, location, package_file)
+                modules[route.runtime] = (str(path), route.runtime.export)
         for node in block.nodes:
             location = ".".join((*block.path, node.id))
             for source in (node.flow_runtime, node.composite_runtime):

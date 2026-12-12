@@ -41,9 +41,9 @@
       }
     ],
     "edges": [
-      {"from": "a_start", "to": "left", "schedule": true, "transfer": true},
-      {"from": "left", "to": "right", "schedule": true, "transfer": true},
-      {"from": "right", "to": "a_end", "schedule": true, "transfer": true}
+      {"from": "a_start", "to": "left", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "left", "to": "right", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "right", "to": "a_end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ]
   }
 }

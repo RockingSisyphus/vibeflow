@@ -8,10 +8,10 @@
       { "id": "end", "definition_id": "sandbox.terminal", "display_name": "End", "description": "Ends after finishing the call." }
     ],
     "edges": [
-      { "from": "start", "to": "receive_event", "schedule": true, "transfer": true },
-      { "from": "receive_event", "to": "finish_call", "when": "route == 'done'", "schedule": true, "transfer": true },
-      { "from": "receive_event", "to": "finish_call", "when": "route == 'failed'", "schedule": true, "transfer": true },
-      { "from": "finish_call", "to": "end", "schedule": true, "transfer": true }
+      { "from": "start", "to": "receive_event", "edge_type": "vibeflow.edge.schedule_transfer" },
+      { "from": "receive_event", "to": "finish_call", "config": {"when": "route == 'done'"}, "edge_type": "vibeflow.edge.schedule_transfer" },
+      { "from": "receive_event", "to": "finish_call", "config": {"when": "route == 'failed'"}, "edge_type": "vibeflow.edge.schedule_transfer" },
+      { "from": "finish_call", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer" }
     ],
     "outputs": [{ "type": "sandbox.math.result", "cardinality": "exactly_one", "display_name": "Final result", "as": "result" }]
   },

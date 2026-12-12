@@ -31,8 +31,8 @@ Config 描述工作流中的调用实例、公共输入输出、资源选择和�
       }
     ],
     "edges": [
-      {"from": "start", "to": "process", "schedule": true, "transfer": true},
-      {"from": "process", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "process", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "process", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {"type": "payload.response", "cardinality": "exactly_one", "display_name": "Public response"}
@@ -59,37 +59,38 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 ## 控制与数据
 
-`pipeline.edges` 声明节点之间的每条调度和数据连接。每条边必须填写 `from`、`to` 和两个布尔字段 `schedule`、`transfer`。下面三条边依次声明两种角色、仅传递和仅调度。
+`pipeline.edges` 声明节点之间的每条调度和数据连接。填写 `from`、`to` 和已注册的 `edge_type`。下面三条边依次声明调度并传输、仅传输和仅调度。
 
 ```jsonc
-{"from": "parse", "to": "validate", "schedule": true, "transfer": true}
-{"from": "metadata", "to": "save", "schedule": false, "transfer": true}
-{"from": "trigger", "to": "save", "schedule": true, "transfer": false}
+{"from": "parse", "to": "validate", "edge_type": "vibeflow.edge.schedule_transfer"}
+{"from": "metadata", "to": "save", "edge_type": "vibeflow.edge.transfer"}
+{"from": "trigger", "to": "save", "edge_type": "vibeflow.edge.schedule"}
 ```
 
-`schedule: true` 激活下游调用，`transfer: true` 把源节点的匹配类型数据投递给该目标。至少一个字段为 `true`。跨分支给下游送辅助数据时，使用 `schedule: false, transfer: true`。选中分支的调度边负责触发目标。
+调度能力激活下游调用，传输能力把源节点的匹配类型数据投递给该目标。跨分支给下游送辅助数据时，使用 `vibeflow.edge.transfer`。选中分支的调度边负责触发目标。项目可以通过插件注册自己的 EdgeType。[插件与集成](plugins-and-integrations.md#定义边类型)
 
 已触发的调用等必需数据到齐才执行。默认合流规则与 `join_policy: "any_active"` 相同，由任一已激活的入调度边触发。并行分支需要等全部调度前驱时，在汇合调用写 `join_policy: "all"`。当调度条件已满足、再无工作能投递数据时，缺少必需输入会使工作流失败。工作流公共输入另由 `pipeline.inputs` 声明。
 
 分支并发额度与汇合方式见[普通图并发](graph-concurrency.md)。
 
-只有起点、终点、`when`、`schedule`、`transfer` 全部相同的重复声明会合并。同一对节点可以声明多条路线，每条路线分别按自己的条件和角色生效。同一次输出即使匹配多条路线，也只会向同一目标触发一次、投递同一份 envelope 一次。
+边可用 `config` 给它的处理函数传入该次连线的参数。只有起点、终点、`edge_type` 和 `config` 都相同的重复声明会合并。同一对节点可以声明多条路线，每条路线分别按自己的条件和能力生效。同一次输出即使匹配多条路线，也只会向同一目标触发一次、投递同一份 envelope 一次。
 
 ## 条件边
 
-节点可以在任意出边上填写 `when`。条件读取源节点本次调用的输入或输出。条件命中后，边按声明执行调度、数据传递或两者。省略 `when` 时，该边在源节点完成后直接生效。
+三种标准边都支持 `config.when`。每条边在自己的 Config 中填写条件，普通节点也可以发出条件边。条件读取源节点本次收到的输入项 key 或本次返回的输出 key。使用独立的键名表达分支值，例如 `flow.route`。源节点完成后，命中条件的边执行调度、数据传递或两者；省略条件时直接执行该边。
 
 ```jsonc
-{"from": "route", "to": "accept", "when": "flow.route == 'accept'", "schedule": true, "transfer": true}
+{"from": "route", "to": "accept", "edge_type": "vibeflow.edge.schedule_transfer", "config": {"when": "flow.route == 'accept'"}}
 ```
 
-`when` 使用一次 `==` 或 `!=` 比较，右侧为布尔值或引号包围的字符串。字符串内的比较符按原文匹配，例如 `status == 'pending != ready'`。分支值由业务实现与项目测试负责。VibeFlow 检查条件语法及调度路径的可达性。同一节点的多条调度边可以同时命中，按各条边的条件决定实际执行哪些分支。
+`when` 使用一次 `==` 或 `!=` 比较，右侧用 `true`、`false` 或引号包围的字符串。字符串内的比较符按原文匹配，例如 `status == 'pending != ready'`。需要按数字大小选分支时，可以在节点里计算一个布尔输出，再让边使用 `ready == true`；插件也可以定义自己的边参数和行为。每条出边独立判断，同一个条件可以让多条边同时生效。[条件分组与汇合](graph-concurrency.md)
 
-## 可执行结构示例
+## 连边示例
 
-以下片段展示三种数据连接方式，其中 `guide.*` 业务 Node 从 nodes/ 声明发现。顺序主线可以用额外 transfer edge 把早期数据送到后续调用：
+下面的 Config 片段演示如何连边。将 `guide.*` 替换为项目中已定义的节点 ID，按业务填写端口契约。要直接运行完整示例，可使用[发行包自带的项目](quickstart.md)。
 
-<!-- vibeflow-executable-example: sequential-bypass -->
+顺序主线可以用额外的传输边把早期数据送到后续调用。
+
 ```jsonc
 {
   "pipeline": {
@@ -102,12 +103,12 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
       {"id":"end","definition_id":"guide.end","display_name":"End","description":"Ends after the response.","similar_to":{"node":"start","relationship":"copy","reason":"Both terminal calls intentionally use the same empty lifecycle implementation."}}
     ],
     "edges": [
-      {"from": "start", "to": "source", "schedule": true, "transfer": true},
-      {"from": "source", "to": "normalize", "schedule": true, "transfer": true},
-      {"from": "normalize", "to": "combine", "schedule": true, "transfer": true},
-      {"from": "source", "to": "combine", "schedule": false, "transfer": true},
-      {"from": "combine", "to": "output", "schedule": true, "transfer": true},
-      {"from": "output", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "source", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "source", "to": "normalize", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "normalize", "to": "combine", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "source", "to": "combine", "edge_type": "vibeflow.edge.transfer"},
+      {"from": "combine", "to": "output", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "output", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs":[{"type":"response.value","cardinality":"exactly_one","display_name":"Response"}]
   }
@@ -116,7 +117,6 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 真正的并行 fan-out 在汇合点使用 `join_policy: "all"`：
 
-<!-- vibeflow-executable-example: parallel-all-join -->
 ```jsonc
 {
   "pipeline": {
@@ -129,12 +129,12 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
       {"id":"end","definition_id":"guide.end","display_name":"End","description":"Ends after the response.","similar_to":{"node":"start","relationship":"copy","reason":"Both terminal calls intentionally use the same empty lifecycle implementation."}}
     ],
     "edges": [
-      {"from": "start", "to": "left", "schedule": true, "transfer": true},
-      {"from": "start", "to": "right", "schedule": true, "transfer": true},
-      {"from": "left", "to": "merge", "schedule": true, "transfer": true},
-      {"from": "right", "to": "merge", "schedule": true, "transfer": true},
-      {"from": "merge", "to": "output", "schedule": true, "transfer": true},
-      {"from": "output", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "left", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "start", "to": "right", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "left", "to": "merge", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "right", "to": "merge", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "merge", "to": "output", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "output", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs":[{"type":"response.value","cardinality":"exactly_one","display_name":"Response"}]
   }
@@ -143,7 +143,6 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
 
 输入 I/O、语义处理和 typed output I/O 使用不同 contract：
 
-<!-- vibeflow-executable-example: typed-io-boundaries -->
 ```jsonc
 {
   "pipeline": {
@@ -156,10 +155,10 @@ Python Runtime 与 JavaScript/TypeScript AOT 使用同一公共输入契约。�
       {"id":"end","definition_id":"guide.end","display_name":"End","description":"Ends after the response.","similar_to":{"node":"start","relationship":"copy","reason":"Both terminal calls intentionally use the same empty lifecycle implementation."}}
     ],
     "edges": [
-      {"from": "start", "to": "input", "schedule": true, "transfer": true},
-      {"from": "input", "to": "semantic", "schedule": true, "transfer": true},
-      {"from": "semantic", "to": "output", "schedule": true, "transfer": true},
-      {"from": "output", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "input", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "input", "to": "semantic", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "semantic", "to": "output", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "output", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs":[{"type":"response.number","cardinality":"exactly_one","display_name":"Response Number"}]
   }

@@ -1,7 +1,11 @@
 """Native asynchronous engine."""
 from __future__ import annotations
+
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any, Mapping
+
+from vibeflow.coordination.async_support import finish_cleanup, owned_thread
 from vibeflow.targets.python.runtime.block_observation import execute_graph_async
 from vibeflow.core.contracts import RunResult
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError
@@ -11,7 +15,41 @@ from .completion import suspended
 from .errors import preserve_failure
 from .run_execution import RunExecution
 
+# One lazy executor per root invocation. Child graphs inherit its context.
+_workers = ContextVar("vibeflow_workers")
+
+
+class _Workers:
+    def __init__(self):
+        self.pool = None
+
+    def executor(self):
+        if self.pool is None:
+            from concurrent.futures import ThreadPoolExecutor
+            self.pool = ThreadPoolExecutor(thread_name_prefix="vibeflow-worker")
+        return self.pool
+
+
+@asynccontextmanager
+async def _worker_scope():
+    workers = _Workers()
+    token = _workers.set(workers)
+    primary = None
+    try:
+        yield
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        _workers.reset(token)
+        if workers.pool is not None:
+            with preserve_failure(primary):
+                await finish_cleanup(owned_thread(workers.pool.shutdown, name="vibeflow-worker-shutdown"))
+
+
 class AsyncPipelineRuntime:
+    def _worker_pool(self):
+        return _workers.get().executor()
 
     async def run_async(self, initial: Mapping[str, Any] | None = None, *, signal=None) -> RunResult:
         self._assert_entry_mode("async")
@@ -56,11 +94,16 @@ class AsyncPipelineRuntime:
                 try:
                     run.start()
                     if self._owns_run:
-                        await self._call_runtime_plugins_async("before_run", dict(run.inputs))
+                        if self._hook_plan.before_run:
+                            await self._call_runtime_plugins_async("before_run", dict(run.inputs))
                         self._signal.throw_if_aborted()
-                    await execute_graph_async(self, run.state, supervisor=supervisor)
-                    run.publish_outputs()
                     if self._owns_run:
+                        async with _worker_scope():
+                            await execute_graph_async(self, run.state, supervisor=supervisor)
+                    else:
+                        await execute_graph_async(self, run.state, supervisor=supervisor)
+                    run.publish_outputs()
+                    if self._owns_run and self._hook_plan.after_run:
                         await self._call_runtime_plugins_async("after_run", *run.after_run_args())
                 except BaseException as error:
                     failure = run.record_error(error)

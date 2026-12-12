@@ -108,6 +108,9 @@ export const loop=defineNode({id:"fixture.loop",node_type:"vibeflow.type.loop",c
 
 def test_real_workflow_navigation_preserves_each_reading_position(tmp_path,browser_runtime):
     output=prepare(ROOT / "sandbox/python/workflow_cooperation_math",tmp_path,"python")
+    write(tmp_path / "project/vibeflow_project.jsonc", {"project_target": "python",
+        "preview": {"workflow_links": [{"from_workflow": "configs/./a.jsonc", "to_root": "cooperation",
+            "to_workflow": "configs/c.jsonc", "kind": "reference", "label": "公式参考"}]}})
     ids={}
     for name in ("b","a","b","c"):
         label="old_b" if name=="b" and "old_b" not in ids else name
@@ -116,6 +119,19 @@ def test_real_workflow_navigation_preserves_each_reading_position(tmp_path,brows
         candidates=[record for record in records(tmp_path) if record["workflow"]["path"]==f"configs/{name}.jsonc"]
         ids[label]=max(candidates,key=lambda record:record["created_at"])["id"]
     assert len(set(ids.values()))==4,ids
+    catalog = tmp_path / "vibeflow-preview/snapshots" / ids["a"]
+    document = json.loads("\n".join(line for line in (catalog / "architecture.jsonc").read_text(encoding="utf-8").splitlines()
+                                    if not line.startswith("//")))
+    snapshot = json.loads((catalog / "snapshot.js").read_text(encoding="utf-8").removeprefix("VibeFlowPreview.snapshot(").removesuffix(");\n"))
+    declared, = document["workspace_relations"]
+    assert declared["from_workflow"] == "configs/a.jsonc" and declared["presentation"]["label"] == "公式参考"
+    call, = [link for link in document["workflow_relations"] if link["kind"] == "call"]
+    assert call["from_call_path"] == "call" and call["to_workflow"] == "configs/b.jsonc"
+    assert call["edge_type"] == declared["edge_type"] == "vibeflow.edge.workflow_relation"
+    assert snapshot["links"].count(declared) == 1 and call in snapshot["links"]
+    assert any(link["from_workflow"] == "configs/b.jsonc" and link["to_workflow"] == "configs/c.jsonc"
+               and link["kind"] == "invoke_sync" for link in snapshot["links"])
+    cli(tmp_path, "preview", "--workspace", tmp_path / "vibeflow_config.jsonc")
     result=command("node",ROOT / "tests/e2e/browser/workflow-reading.cjs",browser_runtime / "package.json",
         tmp_path / "vibeflow-preview.html",json.dumps(ids),cwd=tmp_path)
     assert json.loads(result.stdout)["history"] is True

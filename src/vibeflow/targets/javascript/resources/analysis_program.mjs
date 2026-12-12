@@ -32,8 +32,13 @@ class NativeAnalysis {
     // view on a cache miss, using the same native compiler process.
     if (previous) update.fileChanges = {invalidateAll: true};
     this.snapshot = this.api.updateSnapshot(update);
+    const closedConfig = this.configPath;
     this.configPath = configPath;
     previous?.dispose();
+    // Only the analysis driver's private directory survives between checks.
+    if (closedConfig && path.dirname(closedConfig) === this.configRoot) {
+      await rm(closedConfig, {force: true});
+    }
 
     const project = this.snapshot.getProject(configPath);
     if (!project) {
@@ -89,14 +94,15 @@ export class AnalysisSession {
     await native?.dispose();
   }
 
-  async dispose() {
+  reset() {
     this.current = null;
-    try {
-      await this.releaseNative();
-    } finally {
-      this.functions.clear();
-      this.callGraphs.clear();
-    }
+    this.functions.clear();
+    this.callGraphs.clear();
+  }
+
+  async dispose() {
+    this.reset();
+    await this.releaseNative();
   }
 }
 

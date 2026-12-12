@@ -68,21 +68,55 @@ function activateStaticRoutes(block, index, outputs, inputs) {
   const values = conditionValues(inputs, outputs ?? {});
   const envelopes = outputs === null ? [] : outputEnvelopes(node, outputs);
   for (const envelope of envelopes) recordCandidate(state, envelope);
-  for (const [, edge, , condition] of routes) {
-    if (edge !== null && condition !== null) state.activeEdges.delete(edge);
+  for (const [, edge, condition, , contract] of routes) {
+    if (edge !== null && (condition !== null || contract.optionalTrigger)) state.activeEdges.delete(edge);
   }
   const targets = new Set();
   const transfers = new Map();
-  for (const [target, edge, accepts, condition] of routes) {
+  for (const [target, edge, condition, handler, contract] of routes) {
     if (block.checks[target] === undefined) continue;
     if (condition !== null && !conditionMatches(condition, values)) continue;
     const targetId = block.nodes[target][0].id;
-    if (edge !== null) {
+    const available = envelopes.filter(item => contract.outputs.includes(item.key)).map(item => item.key);
+    let decision;
+    try {
+      decision = immediatePluginResult(handler(Object.freeze({source: node.id, target: targetId,
+        available: Object.freeze(available), values: Object.freeze({...values}),
+        config: deepFreeze(contract.config)})), "EdgeType must decide immediately");
+      if (!decision || typeof decision !== "object" || Array.isArray(decision)
+          || Object.keys(decision).some(key => !["trigger", "outputs", "events"].includes(key))) {
+        throw new TypeError("return an immediate decision containing trigger, outputs or events");
+      }
+      const {trigger = false, outputs: delivered = [], events = []} = decision;
+      if (typeof trigger !== "boolean") throw new TypeError("trigger must be a boolean");
+      if (trigger && edge === null) throw new TypeError("trigger was not declared in produces");
+      if (!trigger && edge !== null && !contract.optionalTrigger) {
+        throw new TypeError("the declared trigger may only be omitted when optional");
+      }
+      if (!Array.isArray(delivered) || delivered.some(key => !available.includes(key))) {
+        throw new TypeError("outputs must name available outputs declared by the edge");
+      }
+      if (contract.mustDeliver && new Set(delivered).size !== available.length) {
+        throw new TypeError("the declared output delivery may only be omitted when optional");
+      }
+      if (!Array.isArray(events) || events.some(name => !contract.events.includes(name))) {
+        throw new TypeError("events must be declared in produces");
+      }
+      decision = {trigger, delivered, events};
+    } catch (cause) {
+      throw vfError("VF_EDGE_RUNTIME", `edge '${node.id} -> ${targetId}' handler failed: ${cause.message}`,
+        state.workflow, {nodePath: nodePath(state, node.id), cause});
+    }
+    if (decision.trigger) {
       state.activeEdges.add(edge);
       targets.add(target);
       emitTrace(state.root, "edge_activated", {source: node.id, target: targetId, path: state.path});
     }
-    if (accepts !== null) transfers.set(targetId, accepts);
+    if (decision.delivered.length) {
+      if (!transfers.has(targetId)) transfers.set(targetId, new Set());
+      for (const key of decision.delivered) transfers.get(targetId).add(key);
+    }
+    for (const event of decision.events) emitTrace(state.root, event, {source: node.id, target: targetId, path: state.path});
   }
   for (const [targetId, accepts] of transfers) {
     deliverStatic(envelopes, state, targetId, accepts);

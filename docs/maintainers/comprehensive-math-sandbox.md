@@ -51,6 +51,12 @@ Node 的 gain=2、shift=1、amount=1 默认值被 config 的 `inner.affine` 和 
 
 通过正常 CLI 构建后，由普通应用的队列输入 x，检查收到和发出的实际消息、history 与最终输出。六组独立预期在两个语言工程分别执行，另有源码修改后 warning 消失的对照。一次数字正确不能代替其他场景、清理或浏览器验收。
 
+## 自定义边怎样定义
+
+两端的 `project/configs/custom_edge.jsonc` 复用仿射和减法节点。`plugins/edge_limits` 注册 `math.edge.threshold`，把 `2(x + 1)` 传给减法节点，并在它超过本次连线的 `config.limit` 时启动减法。输入 `x = 3` 且阈值为 7 时输出 7，阈值改为 8 时减法跳过，正常结束且无 `answer`。`tests/e2e/test_route_roles.py` 验证 Python 源码和构建产物、Node.js 和 Chromium，检查审核图的边样式，并覆盖未选该插件时的配置诊断。
+
+同一插件的 `math.edge.observed_transfer` 同时声明可选传输和事件。它接到结束节点时没有可投递的载荷，仍在运行 trace 里记录 `math_edge_observed`。测试从正常的 Python trace 或 JS 应用的 `onTrace` 验证事件。此外，两端都验证可选输入可保持为空、单调度前驱的 `all` 可等待独立传输、缺少调度路径和缺少必需输入分别报告各自的错误。
+
 ## 自定义规则怎样定义
 
 入口是各项目 `code_plugin.py` / `code_plugin.ts`，把 `math.min_t`、`math.t_advice`、`math.source_rules` 和 Node 一起注册。square 显式选择该 Ruleset；Core 调度 Rule 并把其 finding 合并到报告。

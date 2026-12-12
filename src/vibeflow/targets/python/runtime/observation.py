@@ -82,7 +82,8 @@ class RunObservation:
         self._stop = Event()
         self._wake = Event()
         self._info = []
-        self._state = "starting"
+        # Only a transition published by this run can be deduplicated.
+        self._state = None
         self._error = None
         self._closed = False
         self._heartbeat_error = None
@@ -182,9 +183,17 @@ class RunObservation:
             finish_actions(stream.close for stream in (self._business, self._kernel) if stream is not None)
 
     @contextmanager
+    def activate(self):
+        """Only attribute output to the owner while its actual call is running."""
+        token = _CURRENT.set(self)
+        try:
+            yield self
+        finally:
+            _CURRENT.reset(token)
+
+    @contextmanager
     def scope(self):
         self.open()
-        token = _CURRENT.set(self)
         primary = None
         try:
             with _console_streams():
@@ -204,7 +213,6 @@ class RunObservation:
                 primary = exc
                 raise
         finally:
-            _CURRENT.reset(token)
             with preserve_failure(primary):
                 self.close()
 
@@ -216,7 +224,7 @@ def observe_run(run_dir, options):
         yield observer
         return
     with RunObservation(run_dir, interval=options.status_interval,
-                        status_file=options.status_file).scope() as observer:
+                        status_file=options.status_file).scope() as observer, observer.activate():
         yield observer
 
 

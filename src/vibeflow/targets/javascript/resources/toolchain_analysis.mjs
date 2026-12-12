@@ -1,7 +1,8 @@
+import {sourceCalls} from "./typescript_calls.mjs";
 import path from "node:path";
 import {analysisProgram} from "./analysis_program.mjs";
 import {sdkTypes} from "./sdk_loader.mjs";
-import {diagnosticText, isSdkDeclaration, unwrapExpression} from "./typescript_ast.mjs";
+import {diagnosticText, implementationDeclaration, isSdkDeclaration, unwrapExpression} from "./typescript_ast.mjs";
 import {
   auditExternalImports,
   auditParsedSource,
@@ -170,7 +171,26 @@ export async function auditContracts(ts, request, {
     if (request.command === "rule-check") {
       const localSources = request.publicNodeView ? publicSourceViews(ts, sourceFiles, checker, project, policy, rootFiles, request.ruleSubjectId) : [];
       const localQuality = request.publicNodeView ? collectQualityFacts(ts, program, checker, project, localSources.map(source=>source.parsed), {...request,qualityRoot:request.qualityRoot || request.packageRoot,qualityFiles:localSources.map(source=>source.path)}, session) : null;
+      const callSites = [];
+      if (!topics.size) {
+        const views = request.publicNodeView ? localSources.map(item=>item.parsed)
+          : sourceFiles.filter(item=>rootFiles.has(path.resolve(item.fileName)));
+        for (const file of views) {
+          // The public projection retains a standalone run function but can omit
+          // the defineNode binding. Resolve identity before scanning the projection.
+          const original = program.getSourceFile(file.fileName) || file;
+          const implementations = selectedOwners.filter(owner=>path.resolve(owner.path) === path.resolve(file.fileName))
+            .map(owner=>implementationDeclaration(ts,original,owner.export || "run")).filter(Boolean);
+          const {sites} = sourceCalls(ts,file,implementations,module=>{
+            const spec = importSpecifiers(ts,file).find(item=>item.value === module);
+            const resolved = spec && resolvedImportFile(ts,checker,project,spec,file.fileName);
+            return resolved && program.getSourceFile(resolved);
+          });
+          callSites.push(...sites);
+        }
+      }
       return {
+        call_sites:callSites,
         local_quality: localQuality,
         findings: findings.map(finding => ({ ...finding, owner: finding.owner || ownerFor(ts, finding.file, policy) })),
         local_sources: localSources,

@@ -50,26 +50,23 @@
       }
     ],
     "edges": [
-      {"from": "receive_start_application", "to": "receive", "schedule": true, "transfer": true},
+      {"from": "receive_start_application", "to": "receive", "edge_type": "vibeflow.edge.schedule_transfer"},
       {
         "from": "receive",
         "to": "calculate",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "calculate",
         "to": "send",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
-      {"from": "send", "to": "send_end", "schedule": true, "transfer": true},
-      {"from": "receive_start", "to": "receive_start_application", "schedule": true, "transfer": true},
+      {"from": "send", "to": "send_end", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "receive_start", "to": "receive_start_application", "edge_type": "vibeflow.edge.schedule_transfer"},
       {
         "from": "receive_start_application",
         "to": "send",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       }
     ],
     "outputs": [

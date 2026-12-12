@@ -27,6 +27,8 @@ Python 和 JavaScript Target 分别维护 `rules/`、`rulesets/`；Python SDK �
 - Target 的 `quality/` 提供事实、上下文、执行组织和报告，具体规则判断归 `rules/`。
 - `targets/shared/quality_support/` 和 `rule_support/` 提供共用算法、事实数据、Record 契约与装配辅助。共同采用的图、源码和 project/root 治理 Rule 声明及 Workflow 默认组合由共享层维护。
 
+普通节点和特殊节点都由所属 Target 通过插件注册。Core 提供 `NodeType` 和 `FlowKind` 的契约，按当前 Target 和项目启用的插件绑定并调用相应实现。用户可以通过插件扩展可用类型和行为。Python 与 JavaScript 可以独立调整同名节点的声明、约束和执行方式。即使 `process`、`terminal`、`workflow` 的实现目前相同，也应保留各自的定义。审查重复代码时，先确认两端是否明确承诺共同维护同一行为。
+
 `tooling/project/` 按清单、resources 准备与 governance 编排组织项目准备；模型不执行文件 IO。完整项目审查生成 PROJECT_ARCHITECTURE.jsonc，workflow 架构登记由 architecture_registration 单独处理。
 
 CLI 的结果范围与内置检查说明由 `tooling/application/result_scope.py` 维护，不进入 Core。

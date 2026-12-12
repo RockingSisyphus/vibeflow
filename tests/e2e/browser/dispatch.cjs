@@ -14,17 +14,17 @@ const puppeteer = createRequire(manifest)('puppeteer');
     const page = await browser.newPage();
     await page.setViewport({width: 1500, height: 1000});
     const expectations = [
-      ['conditional', '互斥分流'],
-      ['parallel', '并发分发'],
-      ['possible', '可能同时触发'],
-      ['conditional', '条件：choice == true'],
+      ['#623da2', '互斥分流'],
+      ['#006d77', '并发分发'],
+      ['#9a5b12', '可能同时触发'],
+      ['#623da2', '条件：choice == true'],
     ];
     for (const [index, [kind, label]] of expectations.entries()) {
       await page.goto(pathToFileURL(entries[index]).href);
       const edge = '.edge-line[data-from="choose"][data-to="side"]';
       await page.waitForSelector(edge);
       const id = await page.$eval(edge, (element, kind) => {
-        if (!element.classList.contains('edge-' + kind)) return null;
+        if (element.getAttribute('stroke') !== kind) return null;
         return element.dataset.edgeId;
       }, kind);
       assert.ok(id, 'expected ' + kind + ' styling on the route');
@@ -46,7 +46,7 @@ const puppeteer = createRequire(manifest)('puppeteer');
     await page.waitForSelector('#entry option[value="main"]');
     await page.select('#entry', 'main');
     await page.waitForSelector('[data-call-path="other_start"]', {hidden: true});
-    const side = '.edge-line.edge-parallel[data-from="choose"][data-to="side"]';
+    const side = '.edge-line[stroke="#006d77"][data-from="choose"][data-to="side"]';
     await page.waitForSelector(side);
     const sideId = await page.$eval(side, element => element.dataset.edgeId);
     await page.click('#fit');

@@ -13,7 +13,6 @@ from pathlib import Path
 import sys
 from typing import Sequence
 
-from vibeflow.targets.shared.project_target import PROJECT_TARGET_CHOICES, PROJECT_TARGET_LABEL, PROJECT_TARGETS
 from vibeflow.tooling.application.project_targets import target_application
 from vibeflow.tooling.project.architecture_types import WorkspaceConfigError
 from vibeflow.tooling.project.diagnostic_sink import core_diagnostic_sink
@@ -26,7 +25,6 @@ from vibeflow.tooling.project.workspace_loader import (
 
 
 _PYTHON_ONLY_COMMANDS = frozenset({"inspect-node", "run", "delegate-cli"})
-_JAVASCRIPT_ONLY_COMMANDS = frozenset()
 _WORKSPACE_DISCOVERY_COMMANDS = frozenset(
     {"run", "validate", "inspect-config", "inspect-node", "export-architecture"}
 )
@@ -37,7 +35,6 @@ _SHARED_COMMANDS = frozenset(
         "inspect-config",
         "export-architecture",
         "review",
-        "quality-check",
     }
 )
 
@@ -65,17 +62,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "workflow-details":
         from vibeflow.tooling.application.workflow_details import main as details_main
         return details_main(raw_args[1:])
-    if command not in (
-        _PYTHON_ONLY_COMMANDS | _JAVASCRIPT_ONLY_COMMANDS | _SHARED_COMMANDS
-    ):
+    if command not in _PYTHON_ONLY_COMMANDS | _SHARED_COMMANDS:
         parser = build_parser()
         parser.error(f"unknown command: {command}")
         return 2
 
     if command in _SHARED_COMMANDS and _is_command_help(raw_args):
         return _show_shared_command_help(command)
-    if _is_target_specific_help(command, raw_args):
-        return _dispatch_target_help(command, raw_args)
+    if command in _PYTHON_ONLY_COMMANDS and _is_command_help(raw_args):
+        return target_application("python", "cli").main(raw_args)
 
     try:
         # Read workspace metadata once for routing and application preparation.
@@ -91,15 +86,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command in {"run", "delegate-cli"}:
             _observe_startup_failure(raw_args, f"{command} requires Python Target; configured Target is {target}")
         return _target_mismatch(command, expected="python", actual=target)
-    if command in _JAVASCRIPT_ONLY_COMMANDS and target != "javascript":
-        return _target_mismatch(
-            command,
-            expected="javascript",
-            actual=target or "undeclared",
-        )
-
     if target == "mixed":
-        return _dispatch_mixed_workspace(command, raw_args)
+        return _print_error("CLI.PROJECT_TARGET.MISMATCH", f"{command} must resolve to exactly one project root")
 
     return target_application(target, "cli").main(raw_args, workspace=workspace)
 
@@ -141,8 +129,6 @@ def build_parser() -> argparse.ArgumentParser:
 def _command_target(command: str, args: list[str]):
     workspace_value = _option_value(args, "--workspace")
     config_value = _option_value(args, "--config")
-    path_value = _option_value(args, "--path")
-    explicit_target = _option_value(args, "--project-target")
 
     workspace = None
     if workspace_value:
@@ -150,14 +136,14 @@ def _command_target(command: str, args: list[str]):
     elif command in _WORKSPACE_DISCOVERY_COMMANDS and config_value:
         workspace = load_project_workspace(config_value)
     if workspace is not None:
-        selected_path = config_value or path_value
-        if selected_path:
-            root = workspace.root_for_path(Path(selected_path).expanduser().resolve())
+        if config_value:
+            config_path = Path(config_value).expanduser().resolve()
+            root = workspace.root_for_path(config_path)
             if root is None:
                 raise WorkspaceConfigError(
                     "WORKSPACE.CONFIG.OUTSIDE_ROOT",
-                    f"path is not under any workspace root: {Path(selected_path).expanduser().resolve()}",
-                    {"path": str(Path(selected_path).expanduser().resolve())},
+                    f"path is not under any workspace root: {config_path}",
+                    {"path": str(config_path)},
                 )
             return root.project_target, workspace
         targets = {root.project_target for root in workspace.roots}
@@ -165,42 +151,15 @@ def _command_target(command: str, args: list[str]):
             return next(iter(targets)), workspace
         return "mixed", workspace
 
-    module_value = _option_value(args, "--module")
-    discovery_path = path_value or config_value or module_value
-    if command == "quality-check" and not discovery_path:
-        discovery_path = "."
+    discovery_path = config_value or _option_value(args, "--module")
     if discovery_path:
         project_config = find_project_config(discovery_path)
         if project_config is not None:
-            discovered_target = load_project_target(project_config)
-            if explicit_target and explicit_target != discovered_target:
-                raise WorkspaceConfigError(
-                    "CLI.PROJECT_TARGET.MISMATCH",
-                    "--project-target conflicts with the owning project config",
-                    {
-                        "path": str(project_config),
-                        "expected": discovered_target,
-                        "actual": explicit_target,
-                    },
-                )
-            return discovered_target, None
-    if explicit_target and command == "quality-check":
-        if explicit_target not in PROJECT_TARGETS:
-            raise WorkspaceConfigError(
-                "WORKSPACE.PROJECT_TARGET.INVALID",
-                f"--project-target must be exactly {PROJECT_TARGET_LABEL}",
-                {"field": "--project-target", "value": explicit_target},
-            )
-        return explicit_target, None
+            return load_project_target(project_config), None
     subject = discovery_path or "."
-    message = (
-        "quality-check --path outside a VibeFlow root requires --project-target"
-        if command == "quality-check" and path_value
-        else "command path is not owned by a vibeflow_project.jsonc with project_target"
-    )
     raise WorkspaceConfigError(
         "WORKSPACE.PROJECT_TARGET.MISSING",
-        message,
+        "command path is not owned by a vibeflow_project.jsonc with project_target",
         {
             "path": str(Path(subject).expanduser().resolve()),
             "field": "project_target",
@@ -220,16 +179,6 @@ def _option_value(args: list[str], name: str) -> str:
     return value
 
 
-def _dispatch_mixed_workspace(command: str, args: list[str]) -> int:
-    return _print_error("CLI.PROJECT_TARGET.MISMATCH", f"{command} must resolve to exactly one project root")
-
-
-def _is_target_specific_help(command: str, args: list[str]) -> bool:
-    return command in (
-        _PYTHON_ONLY_COMMANDS | _JAVASCRIPT_ONLY_COMMANDS
-    ) and _is_command_help(args)
-
-
 def _is_command_help(args: list[str]) -> bool:
     kernel_args = args[: args.index("--")] if "--" in args else args
     return any(item in {"-h", "--help"} for item in kernel_args[1:])
@@ -242,7 +191,6 @@ def _show_shared_command_help(command: str) -> int:
         "inspect-config": "inspect a workflow configuration",
         "export-architecture": "export a workflow architecture document",
         "review": "review a workflow",
-        "quality-check": "check project architecture and maintainability",
     }
     parser = argparse.ArgumentParser(
         prog=f"vibeflow {command}",
@@ -255,6 +203,8 @@ def _show_shared_command_help(command: str) -> int:
     parser.add_argument("--workspace", help="workspace vibeflow_config.jsonc")
     if command == "build":
         parser.add_argument("--out-dir", required=True, help="bundle output directory")
+        parser.add_argument("--also", action="append", nargs=2, metavar=("CONFIG", "OUT_DIR"),
+                            help="additional JavaScript workflow and its output directory (repeatable)")
         parser.add_argument("--profile", help="python-package; JS esm-module/single-esm/web-app")
         parser.add_argument("--include", action="append", help="Python project resource to include (repeatable)")
         parser.add_argument("--replace", action="store_true")
@@ -264,39 +214,18 @@ def _show_shared_command_help(command: str) -> int:
         parser.add_argument("--html", help="web-app HTML template")
         parser.add_argument("--app-entry", help="web-app source entry")
         parser.add_argument("--workflow-id", help="JavaScript public workflow identifier")
-    if command == "quality-check":
-        parser.add_argument("--path", help="project root or source path")
-        parser.add_argument("--config", help="workflow JSONC path")
-        parser.add_argument(
-            "--project-target",
-            choices=PROJECT_TARGET_CHOICES,
-            help="required for a path outside a configured project root",
-        )
+    parser.add_argument("--config", required=True, help="workflow JSONC path")
+    if command == "review":
+        parser.add_argument("--preview-root", help="override offline preview directory")
+    if command == "validate":
         parser.add_argument("--json", action="store_true")
-    else:
-        parser.add_argument("--config", required=True, help="workflow JSONC path")
-        if command == "review":
-            parser.add_argument("--preview-root", help="override offline preview directory")
-        if command == "validate":
-            parser.add_argument("--json", action="store_true")
-        if command.startswith("export-"):
-            parser.add_argument("--output", help="output file")
-        if command == "export-architecture":
-            mode = parser.add_mutually_exclusive_group()
-            mode.add_argument("--check", action="store_true")
-            mode.add_argument("--preview-data", action="store_true", help="export architecture and offline node details as JSON")
+    if command == "export-architecture":
+        parser.add_argument("--output", help="output file")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--check", action="store_true")
+        mode.add_argument("--preview-data", action="store_true", help="export architecture and offline node details as JSON")
     parser.print_help()
     return 0
-
-
-def _dispatch_target_help(command: str, args: list[str]) -> int:
-    if command in _JAVASCRIPT_ONLY_COMMANDS:
-        from vibeflow.tooling.application.javascript.cli import main as target_main
-
-        return target_main(args)
-    from vibeflow.tooling.application.python.cli import main as target_main
-
-    return target_main(args)
 
 
 def _target_mismatch(command: str, *, expected: str, actual: str) -> int:

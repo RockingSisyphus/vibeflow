@@ -10,7 +10,7 @@ from uuid import uuid4
 from vibeflow.tooling.file_io import atomic_write
 
 
-PREVIEW_VERSION = 9
+PREVIEW_VERSION = 11
 
 
 def script_call(method, value):

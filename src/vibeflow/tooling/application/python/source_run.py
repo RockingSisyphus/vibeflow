@@ -44,7 +44,7 @@ class _SourceRun:
         _write_json(self.run_dir / "health_report.json", self.health.to_dict())
 
     def _checked_binding(self, action):
-        return _checked_runtime_binding(action, health=self.health, run_dir=self.run_dir)
+        return _checked_runtime_binding(action, health_factory=lambda: self.health, run_dir=self.run_dir)
 
     @contextmanager
     def runtime(self, *, delegate_cli, workflow_session, workflow_instance_id):
@@ -96,7 +96,7 @@ def _prepare_run(config_path, *, workspace, initial, run_root, run_id,
         expected = (Path(run_root) if run_root is not None else Path("runs")) / run_id
         if run_dir != expected or not run_dir.is_dir():
             raise ValueError("_prepared_run_dir must be the already claimed directory for this checked run")
-    _write_json(run_dir / "input_summary.json", summarize_mapping(dict(initial or {})))
+    _write_json(run_dir / "input_summary.json", summarize_mapping(initial or {}, include_mapping_keys=runtime_options.summary_keys))
     env = _environment_or_report(workspace, Path(config_path), preparation=preparation)
     if isinstance(env, HealthReport):
         raise _checked_run_refusal(run_id, run_dir, env)
@@ -117,7 +117,7 @@ def _prepare_run(config_path, *, workspace, initial, run_root, run_id,
         try:
             execution = _checked_runtime_binding(lambda: prepare_python_workflow(
                 prepared.compilation, registry=env.registry, global_config=prepared.resources.global_config,
-                for_execution=True, allow_planned_stub=options.allow_planned_stub), health=health, run_dir=run_dir)
+                for_execution=True, allow_planned_stub=options.allow_planned_stub), health_factory=lambda: health, run_dir=run_dir)
         except PlannedExecutionError as error:
             failed = replace(health, status="FAIL", errors=(*health.errors, error.finding))
             write_preflight_artifacts(run_dir, presentation, failed)

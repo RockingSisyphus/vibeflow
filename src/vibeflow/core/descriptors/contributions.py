@@ -16,6 +16,7 @@ from vibeflow.core.descriptors.ownership import ResourceOwner
 PLUGIN_ABI = "vibeflow.plugin.v6"
 RESOURCE_GROUPS = {
     "flow_kind": "flow_kinds",
+    "edge_type": "edge_types",
     "node_type": "node_types",
     "node": "nodes", "rule": "rules", "ruleset": "rulesets",
     "data_schema": "schemas", "base_lib": "base_libs",
@@ -29,12 +30,13 @@ def resource_kind(descriptor: Any) -> str:
     from vibeflow.core.rules.models import RuleDescriptor, RulesetDescriptor
     from vibeflow.core.descriptors.source_bundle import PluginDeclarationDescriptor
     from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
+    from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
     from vibeflow.core.flow_kinds import FlowKindDescriptor
     if isinstance(descriptor, FlowKindDescriptor):
         return "flow_kind"
     if isinstance(descriptor, NodeTypeDescriptor):
         return "node_type"
-    types = ((NodeDescriptor, "node"), (RuleDescriptor, "rule"), (RulesetDescriptor, "ruleset"),
+    types = ((EdgeTypeDescriptor, "edge_type"), (NodeDescriptor, "node"), (RuleDescriptor, "rule"), (RulesetDescriptor, "ruleset"),
              (DataSchemaDescriptor, "data_schema"), (BaseLibDescriptor, "base_lib"),
              (PluginDescriptor, "plugin"), (PluginDeclarationDescriptor, "plugin_declaration"))
     for descriptor_type, kind in types:

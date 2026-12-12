@@ -15,7 +15,7 @@ def normalize_resource(declaration, implementation, *, directory, root, workspac
     return normalize(declaration, implementation, root=directory, source_roots=(root.path, workspace.root)).descriptor
 
 
-def source_analysis(workspace, root, workflows, *, node_command, syntax_cache):
+def source_analysis(workspace, root, *, node_command, syntax_cache):
     from vibeflow.tooling.application.python.project.source_files import collect_root_source_facts
     facts = collect_root_source_facts(root.path, parse_cache=syntax_cache)
     from vibeflow.tooling.project.source_governance import private_root_imports
@@ -74,3 +74,20 @@ def governance_handlers(catalogs, rules, *, target_root, node_command):
                 callback = getattr(callback, member)
         handlers[rule.id] = callback
     yield handlers
+
+
+def host_sources(workspace, root, files, *, node_command, syntax_cache):
+    from os.path import relpath
+    from vibeflow.targets.python.quality.call_sites import source_calls
+    from vibeflow.targets.python.quality.parse_cache import parse_python_source
+    from vibeflow.targets.python.quality.source import PythonSource, analyze_python_source
+    records, metrics, findings = {}, [], []
+    for path in files:
+        relative = Path(relpath(path, workspace.root)).as_posix()
+        source = PythonSource(path.stem, relative, str(path), path.read_text(encoding="utf-8"))
+        result = analyze_python_source(source, _parse_cache=syntax_cache)
+        metrics.append(result.file)
+        findings.extend(result.findings)
+        tree = None if result.findings else parse_python_source(path, source.text, syntax_cache)
+        records[path] = {**source_calls(str(path), tree), "imports": {}}
+    return records, tuple(metrics), tuple(findings)

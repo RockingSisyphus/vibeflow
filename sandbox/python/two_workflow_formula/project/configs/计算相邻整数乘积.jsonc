@@ -12,9 +12,9 @@
       }
     ],
     "edges": [
-      {"from": "start", "to": "add_one", "schedule": true, "transfer": true},
-      {"from": "add_one", "to": "multiply", "schedule": true, "transfer": true},
-      {"from": "multiply", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "add_one", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "add_one", "to": "multiply", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "multiply", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [{"type": "formula.product", "as": "product", "display_name": "相邻整数乘积", "cardinality": "exactly_one"}]
   }

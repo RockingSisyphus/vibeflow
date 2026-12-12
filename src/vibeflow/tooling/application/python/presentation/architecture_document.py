@@ -5,13 +5,11 @@ from vibeflow.core.rules.models import plain
 from pathlib import Path
 from typing import Mapping
 
-from vibeflow.core.compiler import CompiledGraph
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.flow import GraphConfig, NodeCallSpec, STATUS_PLANNED
 from vibeflow.core.flow_kinds import flow_kind_id
 from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.tooling.presentation.node_presentation import registry_descriptor, resolve_presentation
-from vibeflow.tooling.application.python.presentation.helpers import compile_for_render
 from vibeflow.tooling.application.python.presentation.review_model import (
     nodeset_for_node,
     node_review_metadata,
@@ -19,23 +17,10 @@ from vibeflow.tooling.application.python.presentation.review_model import (
 )
 
 
-def build_architecture_document(
-    graph: GraphConfig,
-    *,
-    compiled: CompiledGraph | None = None,
-    registry: object | None = None,
-    resources: object | None = None,
-    prepared=None,
-) -> dict[str, object]:
-    from vibeflow.tooling.application.python.presentation.prepared import prepare_python_presentation
-
-    prepared = prepared or prepare_python_presentation(graph, compiled=compiled, registry=registry, resources=resources)
-    return prepared.architecture()
-
-
 def build_architecture_facts(prepared) -> dict[str, object]:
     graph, actual_compiled = prepared.graph, prepared.compiled
     registry, resources = prepared.registry, prepared.resources
+    selected = getattr(registry, "prepared_resources", None)
     roots = _root_paths(graph)
     from vibeflow.tooling.architecture.workflow import ArchitectureInputs, build_workflow_architecture
     payload = build_workflow_architecture(ArchitectureInputs(
@@ -43,8 +28,9 @@ def build_architecture_facts(prepared) -> dict[str, object]:
         descriptor=lambda key: registry_descriptor(registry, key),
         compile_graph=prepared.graph_for,
         node_definitions=_node_definitions_document(graph, registry=registry, roots=roots),
-        node_types=registry.prepared_resources.catalogs.node_types.to_dict() if getattr(registry, "prepared_resources", None) else {},
-        workspace_path=prepared.workspace.path if prepared.workspace is not None else None,
+        node_types=selected.catalogs.node_types.to_dict() if selected else {},
+        catalogs=selected.catalogs if selected else None,
+        workspace=prepared.workspace,
         global_config=getattr(resources, "global_config", None),
         operations=prepared.operations, edge_facts=prepared.edge_facts_for))
     if getattr(registry, "prepared_resources", None) is not None and prepared.source_config_available:
@@ -60,21 +46,6 @@ def build_architecture_facts(prepared) -> dict[str, object]:
     from vibeflow.tooling.presentation.portable_paths import portable_paths
     known_roots = {str(root_id):str(path) for path,root_id in getattr(registry,"source_root_ids",{}).items()}
     return portable_paths(payload, roots={**roots, **known_roots}, primary_root=graph.root_path)
-
-
-def render_architecture_document(
-    graph: GraphConfig,
-    *,
-    compiled: CompiledGraph | None = None,
-    registry: object | None = None,
-    resources: object | None = None,
-    prepared=None,
-) -> str:
-    payload = build_architecture_document(graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared)
-    return render_architecture_payload(payload)
-
-
-from vibeflow.tooling.architecture.documents import render_architecture_payload
 
 
 def _node_definitions_document(

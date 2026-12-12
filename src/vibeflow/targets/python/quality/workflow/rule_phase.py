@@ -12,16 +12,12 @@ from vibeflow.targets.python.quality.rule_adapter import rule_resources, graph_e
 from vibeflow.targets.shared.rule_support.workflow import graph_subject_facts, graph_task_facts
 
 
-from vibeflow.core.rules.planning import GraphRuleSubject as WorkflowInvocation, graph_rule_subjects, graph_rule_tasks, scoped_graph
-
-
-def workflow_invocations(graph):
-    return graph_rule_subjects(graph)
+from vibeflow.core.rules.planning import plan_graph_rules, scoped_graph
 
 
 def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
     phase="static", purity_policy=None, quality_policy=None,
-    global_config=None, compiled=None, source_report=None,
+    global_config=None, compiled=None, source_report=None, bindings=None,
     implementation_facts=None, compilations=None):
     """Import has declaration/source facts; compiled facts exist only afterwards."""
     from vibeflow.targets.python.project.compiler import GraphCompiler, GraphCompileError
@@ -43,11 +39,10 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
     store = session.facts.store if session is not None else FactStore("python",opaque_types=(PythonSourceContext,))
     graph_cache = session.source_cache(phase) if session is not None else {}
     registry_queries = None
-    invocations = workflow_invocations(graph)
-    from vibeflow.core.rules.planning import graph_rule_selections
+    choices, tasks = plan_graph_rules(graph, rulesets, global_config=global_config)
+    owners = tuple(item.owner for item, _ in choices)
     state.rule_selections.extend({"kind":"graph", "owner":item.owner, "call_path":item.call_path, "declaration_only":item.declaration_only, "phase":phase, "selection":choice.to_dict()}
-        for item,choice in graph_rule_selections(graph, rulesets, global_config=global_config))
-    tasks = graph_rule_tasks(graph, rulesets, global_config=global_config)
+        for item,choice in choices)
     compiled_cache = {(): compiled} if compiled is not None else {}
     def compiled_for(item):
         if compiled is None:
@@ -70,14 +65,15 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
         return compiled_cache[key]
     if compiled is not None:
         # Native declaration compilation is independent of selected Rule tasks.
-        for item in invocations:
+        for item, _ in choices:
             compiled_for(item)
     def graph_facts(task, item):
         current = scoped_graph(task, item)
         measured = {spec.id: source_report.call_node_metrics[(item.owner, "/".join((*item.call_path, spec.id)))]
             for spec in current.nodes if source_report is not None
             and (item.owner, "/".join((*item.call_path, spec.id))) in source_report.call_node_metrics}
-        return {**graph_subject_facts(item, current, measured),
+        return {**graph_subject_facts(item, current, measured, bindings=bindings,
+                sites=source_report.call_sites if source_report else {}),
             "global_config": item.global_config, "overrides": item.overrides,
             **({"compiled":compiled_for(item)} if compiled is not None else {})}
     for task in tasks:
@@ -125,7 +121,7 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
                 session.implementation_identity(plan,handlers) if session is not None else tuple((key,id(value)) for key,value in handlers.items()))
             result = execute_rule_plan(plan, view.context(phase,
                 subject=subject,
-                scope={"level": "graph", "workflow": owner, "workflows": tuple(item.owner for item in invocations),
+                scope={"level": "graph", "workflow": owner, "workflows": owners,
                     "files": tuple(item.path for item in source_context.files) if source_context is not None else (),
                     "call_path":path, "graph_scope":task.graph_scope, "graph_paths":tuple(item.call_path for item in task.subjects),
                     "boundaries":task.boundaries},
@@ -151,4 +147,4 @@ def execute_workflow_rules(graph, state, *, registry=None, source_context=None,
             _append_findings(state, exc.findings)
 
 
-__all__ = ["WorkflowInvocation", "workflow_invocations", "execute_workflow_rules"]
+__all__ = ["execute_workflow_rules"]

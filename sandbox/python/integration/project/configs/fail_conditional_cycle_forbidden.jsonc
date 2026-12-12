@@ -53,40 +53,34 @@
       {
         "from": "start",
         "to": "input",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "input",
         "to": "increment",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "increment",
         "to": "done",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "done",
         "to": "copy",
-        "when": "loop.done == false",
-        "schedule": true,
-        "transfer": true
+        "config": {"when": "loop.done == false"},
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "done",
         "to": "end",
-        "when": "loop.done == true",
-        "schedule": true,
-        "transfer": true
+        "config": {"when": "loop.done == true"},
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "copy",
         "to": "increment",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

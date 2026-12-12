@@ -4,12 +4,12 @@ from os.path import relpath
 from vibeflow.core.rules.models import plain
 from vibeflow.core.project_layout import DIRECTORY_PURPOSES
 from vibeflow.core.config.binding import bind_graph_config
-from vibeflow.core.workflows.references import action_references
 from .documents import render_architecture_payload
+from .edge_presentation import project_relations
 from vibeflow.tooling.file_io import atomic_write
 
 
-PROJECT_ARCHITECTURE_FORMAT = "vibeflow.project-architecture.v3"
+PROJECT_ARCHITECTURE_FORMAT = "vibeflow.project-architecture.v4"
 
 
 def workflow_identity(config, workspace, *, target="python", name=None):
@@ -64,12 +64,8 @@ def project_architecture(inventory, *, resources=(), directory_purposes=(), work
             if prepared:
                 bound = prepared.call_config or bind_graph_config(prepared.graph, prepared.catalogs.nodes.get,
                     global_config=data.get("global_config", {}), include_drafts=True)
-                for call_path, actions in bound.operations.items():
-                    for action in actions:
-                        for ref in action_references(action):
-                            item["relations"].append({"call_path": list(call_path), "operation": action["operation"],
-                                "workflow": ref, "expected": action["operation"] in {"send", "receive"},
-                                **({"planned": True} if action.get("planned") else {})})
+                item["relations"] = project_relations(prepared.catalogs, "workflow", workflow=item,
+                    operations=bound.operations)
                 if bound.findings:
                     item["diagnostics"] = [{"call_path": finding.details["call_path"],
                         "code": finding.code, "message": finding.message} for finding in bound.findings]
@@ -83,6 +79,7 @@ def project_architecture(inventory, *, resources=(), directory_purposes=(), work
     from vibeflow.tooling.presentation.portable_paths import portable_paths
     resources=portable_paths(resources, roots={"@project":workspace.root}, primary_root=workspace.root)
     return {"format":PROJECT_ARCHITECTURE_FORMAT, "purpose":workspace.purpose,
+        "external_workflow_entries":plain(workspace.workflow_hosts.get("entries", ())),
         "inventory_complete":inventory.complete, "directories":directories, "roots":roots, "resources":resources,
         "diagnostics":[{"root":issue.root_id,"path":relative(issue.path),"code":issue.code,"message":issue.message} for issue in inventory.issues]}
 

@@ -1,6 +1,6 @@
 # Plugin 与宿主 API
 
-Plugin 是一个原子资源包，可以贡献 FlowKind、NodeType、Rule、Ruleset、DataSchema、私有 BaseLib 及可选 compiler/runtime 扩展。默认项目治理要求业务 Node 在所属 `nodes/` 中独立声明，Plugin 贡献 FlowKind 和 NodeType。自定义治理的例外见[项目治理](project-governance.md#plugin-的默认整包规则)。内置和插件资源共用目录。NodeType 引用一个 FlowKind ID，并声明默认局部规则和外观。业务 Node 声明契约、实现及涉及的 Workflow 操作。
+Plugin 按整包选择，可以贡献 FlowKind、NodeType、EdgeType、Rule、Ruleset、DataSchema、私有 BaseLib，以及编译和运行扩展。NodeType 引用 FlowKind，并声明默认局部规则和外观。业务 Node 在所属 `nodes/` 中声明契约、实现及 Workflow 操作。包的目录和作用域见[项目治理](project-governance.md#plugin-的默认整包规则)。
 
 ## 声明与选择
 
@@ -71,7 +71,7 @@ plugin = Plugin(id="layout", resources=[boundary, boundary_type])
 | 回调 | 输入和结果 |
 | --- | --- |
 | `validate_node(declaration)` | 检查当前工作流引用的业务 Node 声明或 planned 调用。可用 `FlowNodeValidationError` 指定诊断码和字段，CLI 会附上声明的源码位置或调用的配置文件 |
-| `analyze_graph(context)` | 每个有效图中对该类型调用一次。收到本类型的调用、图的所有边及调度边，返回 `FlowTopology` 标记自己的入口和出口。插件可直接检查调度边的 `when` |
+| `analyze_graph(context)` | 每个有效图中对该类型调用一次。收到本类型的调用、图的所有边及调度边，返回 `FlowTopology` 标记自己的入口和出口。插件可读取调度边的 `condition` 和 `condition_text` |
 | `plan_execution(context)` | 收到实际调用路径、生效的锁和入口模式。带 `link` 的调用还可读取 `linked_topology`，其中包含子图实际可执行的入口和出口。返回 `FlowExecution`，可声明 Target 能力要求、检查结果和节点执行作用域的 `SourceLocator` |
 | `bind_composite(call, child, descriptor)` | 收到使用 `link` 的调用、已绑定子图和外层节点声明，返回 `CompositeBinding`。在同一份 `FlowCompiler` 中注册 `composite_runtime` |
 
@@ -89,6 +89,103 @@ JavaScript Target 通过同一套 `SourceLocator` 模块绑定加载普通节点
 
 Python 的失败观察由根运行在插件清理与执行锁释放后统一调用。清理阶段首次失败也会触发观察。回调收到登记处的节点上下文，追踪使用登记时的完整调用路径。Python bundle 内已打包的外部作用域模块按包内位置加载。
 
+## 定义边类型
+
+在插件的 `resources` 中加入 Python 的 `edge_type(...)` 或 JavaScript 的 `defineEdgeType(...)`。为可执行的边填写 `runtime` 处理函数和它能执行的 `produces` 动作。把处理函数及私有支撑文件放在同一插件目录中。下面的边只把源节点的 `total` 输出传给有匹配输入的目标。
+
+```python
+# plugins/wires/plugin.py
+from vibeflow.targets.python.sdk import Plugin, edge_type
+
+plugin = Plugin(id="example.wires", resources=(edge_type(
+    id="example.edge.number", display_name="送计算数据",
+    produces=({"fact": "target.input", "outputs": ["total"]},),
+    runtime={"kind": "file", "ref": "handler.py", "export": "decide"},
+    presentation={"line": {"stroke": "#b41572", "width": 4, "dash": [3, 2], "arrow": "open"}},
+),))
+```
+
+在同目录的 `handler.py` 中定义处理函数。
+
+```python
+def decide(edge):
+    return {"outputs": edge.available}
+```
+
+JavaScript 项目可以用下列声明和处理函数。
+
+```js
+// plugins/wires/plugin.mjs
+import {defineEdgeType, definePlugin} from "@vibeflow/plugin";
+
+export const plugin = definePlugin({id: "example.wires", resources: [defineEdgeType({
+  id: "example.edge.number",
+  display_name: "送计算数据",
+  produces: [{fact: "target.input", outputs: ["total"]}],
+  runtime: {kind: "file", ref: "handler.mjs", export: "decide"},
+  presentation: {line: {stroke: "#b41572", width: 4, dash: [3, 2], arrow: "open"}},
+})]});
+```
+
+```js
+// plugins/wires/handler.mjs
+export function decide(edge) {
+  return {outputs: edge.available};
+}
+```
+
+在 Workflow 顶层的 `plugins` 中选择相应文件，例如 `{"source": {"kind": "file", "ref": "plugins/wires/plugin.py"}}`。JavaScript 将文件改为 `plugins/wires/plugin.mjs`。在 `pipeline.edges` 中使用类型 ID。
+
+```jsonc
+{"from": "calculate", "to": "report", "edge_type": "example.edge.number"}
+```
+
+此例需要另有调度路径触发 `report`。源调用完成且有效条件命中时，处理函数立即返回本次决定。它通过 `source` 和 `target` 取得端点 ID，通过 `available` 取得可以递交的输出键，通过 `values` 读取本次输入项和输出的值，通过 `config` 取得该次连线的有效参数。
+
+- `target.trigger` 允许用 `trigger: true` 请求启动下游。声明后，只有设为 `optional: true` 才能省略本次触发。
+- `target.input` 允许向目标传递数据。返回 `outputs` 指定 `available` 里的键。`produces` 中省略 `outputs` 时，允许传输已产生且与目标输入类型匹配的各项输出。只有设为 `optional: true` 才能从 `available` 中选择一部分。
+- `event.名称` 表示可记录这个事件。返回 `events` 指定本次要记录的名称。事件不提供下游启动信号或输入。
+
+EdgeType 用 `config_schema` 声明参数、用 `config_defaults` 提供默认值。使用者把参数写在该条边的 `config` 内。可选的 `bind(config)` 接收已合并并通过 Schema 检查的只读参数。Python 将函数传给 `edge_type(bind=...)`，JavaScript 在 `defineEdgeType({bind, ...})` 中登记函数。它立即返回一个对象，可提供以下字段。
+
+- `config` 为运行处理函数接收的有效参数。
+- `produces` 为该条边的有效行为声明。省略它时使用类型声明中的 `produces`。
+- `condition` 为可选条件对象，包含 `key`、`operator`（`==` 或 `!=`）和布尔值或字符串 `literal`。可用 `condition_text` 提供给审核者看的条件说明。
+
+标准边接收 `config.when`。自定义边可选择自己的参数名，并在 `bind` 中返回 `condition`，让条件同时参与图分析和运行。也可以在运行处理函数里检查实际值并决定是否触发，这时把 `target.trigger` 声明为可选，让检查知道这条路线可能不触发。
+
+例如，让一条传输边只传配置选择的输出。
+
+```python
+def bind(config):
+    return {"produces": [{"fact": "target.input", "outputs": config["outputs"]}]}
+
+selected_edge = edge_type(
+    id="example.edge.selected",
+    config_schema={"type": "object", "properties": {
+        "outputs": {"type": "array", "items": {"type": "string"}},
+    }},
+    config_defaults={"outputs": ["total"]},
+    bind=bind,
+    runtime={"kind": "file", "ref": "handler.py", "export": "decide"},
+)
+```
+
+上例的调用可以写 `"config": {"outputs": ["subtotal"]}`；省略它时使用默认的 `total`。相同处理函数仍可返回 `edge.available`，其中已经按这条边的有效输出列表筛选。要确认实例最终使用哪些参数，可以在审核图中选中该边。
+
+`presentation.line` 设置颜色、线宽、虚线和箭头。用 `show_label`、`show_condition` 和 `data_limit` 控制线上信息。打开 `show_condition` 后，可用 `condition_label` 设置标签的 `fill`、`stroke` 和 `text`。用 `variants` 的 `match` 按边的实际情况覆盖样式。
+
+需要合并同源出线时，在类型的 `presentation.shared_outlet` 里填写样式（`label`、`line`、`junction`）、`match` 和 `group_by`。`match` 选择参与的边，`group_by` 指定组内要相同的事实，可以使用下表中的字段。同组至少连接两个不同的目标，并使用同一份共享出线样式。
+
+| 可用事实 | 含义 |
+| --- | --- |
+| `conditional` | 这条边是否有便携条件 |
+| `condition` | 归一后的 `key`、`operator` 和 `literal` |
+| `dispatch` | 分流分类，可为 `exclusive`、`parallel`、`possible` 或空值 |
+| `join` | 这条调度边是否进入多前驱的 `all` 汇合 |
+
+标准调度边用 `group_by: ["condition"]` 将同源同条件的并发边画在一组。这里读的是 `bind` 得出的有效条件。插件即使把业务参数叫作 `where`，也可以让 `bind` 把它转换成 `condition`，然后继续按 `condition` 分组。需要检查某一种边自己的用法时，可在同一个插件里贡献图级 Rule。
+
 ## 原生加载与生命周期
 
 准备层加载 SDK 声明、校验归属与配置，再执行所选检查和实现绑定。声明模块会按语言机制初始化，应在此阶段仅定义资源；运行实例交给生命周期工厂创建。延迟实现经所选 import 检查后绑定。
@@ -99,7 +196,7 @@ Plugin 可提供 compiler/runtime 工厂，每个适用操作创建独立实例�
 
 JS 生命周期插件在 Node.js 和浏览器上的实现使用同一个 `completion` 声明。运行插件的工厂直接返回实例。需要在钩子中等待时，插件声明 `completion: "suspend"`，调用它的 workflow 使用异步入口。校验和构建都会检查该契约。
 
-JavaScript 编译期和运行期的钩子作为插件实例的方法调用，可以用 `this` 保存本次实例的状态。编译钩子收到的 `compiled.flow_kinds` 以调用 ID 为键、以 FlowKind ID 为值，`compiled.flow_topology` 提供入口和出口，`compiled.flow_requirements` 提供调用路径上的 Target 能力要求。条件分流可读取 `compiled.edges` 中的 `schedule` 和 `when`。Python 编译对象的对应信息位于 `flow_kinds`、`flow_topology`、`edges` 和 `execution_domains`。运行期的停止信号在完成钩子和 `dispose` 期间保持有效，停止结果在清理实际结束后返回。
+JavaScript 编译期和运行期的钩子作为插件实例的方法调用，可以用 `this` 保存本次实例的状态。编译钩子收到的 `compiled.flow_kinds` 以调用 ID 为键、以 FlowKind ID 为值，`compiled.flow_topology` 提供入口和出口，`compiled.flow_requirements` 提供调用路径上的 Target 能力要求。条件分流可读取 `compiled.edges` 中的 `schedule` 和 `condition`。Python 编译对象的对应信息位于 `flow_kinds`、`flow_topology`、`edges` 和 `execution_domains`。运行期的停止信号在完成钩子和 `dispose` 期间保持有效，停止结果在清理实际结束后返回。
 
 声明 `immediate` 的钩子返回 Promise 会报告插件契约错误。异步运行在报告结果前等这次钩子实际退出，并保留它的拒绝原因。
 

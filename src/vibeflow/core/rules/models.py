@@ -10,7 +10,8 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from copy import copy
 from math import isfinite
 from types import MappingProxyType
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from vibeflow.core.descriptors.models import RuleImplementationDescriptor, ResourceImplementationConflict
 from vibeflow.core.findings import Finding
@@ -18,6 +19,8 @@ from vibeflow.core.findings import Finding
 
 def readonly(value: Any, _memo: dict[int, Any] | None = None) -> Any:
     """Freeze a shared graph while retaining opaque Target services as supplied."""
+    if value is None or type(value) in (str, int, bool, float):
+        return value
     memo = {} if _memo is None else _memo
     if id(value) in memo:
         return memo[id(value)]
@@ -281,7 +284,7 @@ class RuleResult:
         if not all(isinstance(item, Finding) for item in findings):
             raise ValueError("rule result findings must contain Finding")
         object.__setattr__(self, "records", MappingProxyType(records))
-        object.__setattr__(self, "findings", tuple(readonly(item) for item in findings))
+        object.__setattr__(self, "findings", readonly(findings))
 
     def to_dict(self) -> dict[str, object]:
         return {"state": self.state, "records": {key: value.to_dict() for key, value in self.records.items()},

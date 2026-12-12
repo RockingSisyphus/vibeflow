@@ -42,33 +42,28 @@
       {
         "from": "start",
         "to": "left_value",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "start",
         "to": "alt_value",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "left_value",
         "to": "join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "alt_value",
         "to": "join",
-        "when": "flow.use_alt == true",
-        "schedule": true,
-        "transfer": true
+        "config": {"when": "flow.use_alt == true"},
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "join",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       }
     ],
     "outputs": [

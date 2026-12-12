@@ -81,16 +81,16 @@ def python_build_inputs(registry, used, resource_use, native_plan, *, flow_modul
             pending.remove(descriptor)
             implementation("base_lib", descriptor, registry.resource_roots[("base_libs", descriptor.id)].path)
     for block in native_plan.workflow_plan.blocks:
-        for call in block.nodes:
-            for runtime in (call.flow_runtime, call.composite_runtime):
-                if runtime is None:
-                    continue
-                if runtime.kind == "file":
-                    path = Path(runtime.ref).resolve()
-                    root = next(root for root in roots if path.is_relative_to(root))
-                    source(path, root)
-                else:
-                    modules[runtime.ref] = flow_module_origins[runtime.ref]
+        runtimes = (reference for call in block.nodes for reference in (call.flow_runtime, call.composite_runtime))
+        for runtime in (*runtimes, *(route.runtime for route in block.routes)):
+            if runtime is None:
+                continue
+            if runtime.kind == "file":
+                path = Path(runtime.ref).resolve()
+                root = next(root for root in roots if path.is_relative_to(root))
+                source(path, root)
+            else:
+                modules[runtime.ref] = flow_module_origins[runtime.ref]
     stack = [native_plan]
     while stack:
         for frame in stack.pop().frames.values():

@@ -36,8 +36,13 @@ def analyze_dispatches(schedule_edges: tuple[EdgeSpec, ...]) -> dict[str, Dispat
 
     dispatches = {}
     for source, routes in groups.items():
-        pairs = tuple((left, right, condition_overlap(left.condition, right.condition))
+        pairs = tuple((left, right, _overlap(left, right))
                       for left, right in combinations(routes, 2) if left.target != right.target)
         if pairs:
             dispatches[source] = Dispatch(pairs)
     return dispatches
+
+
+def _overlap(left, right):
+    kind = condition_overlap(left.condition, right.condition)
+    return POSSIBLE if kind == PARALLEL and (left.optional_trigger or right.optional_trigger) else kind

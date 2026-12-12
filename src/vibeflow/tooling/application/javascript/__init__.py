@@ -6,6 +6,7 @@ from importlib import import_module
 
 
 _EXPORTS = {
+    "development_session": ("vibeflow.targets.javascript.build.driver_session", "development_session"),
     "ProjectBuildError": (
         "vibeflow.tooling.application.javascript.build",
         "ProjectBuildError",

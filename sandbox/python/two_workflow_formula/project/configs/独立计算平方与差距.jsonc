@@ -15,8 +15,8 @@
       }
     ],
     "edges": [
-      {"from": "start", "to": "score", "schedule": true, "transfer": true},
-      {"from": "score", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "score", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "score", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {"type": "formula.square_gap", "as": "square_gap", "display_name": "平方与差距项", "cardinality": "exactly_one"}

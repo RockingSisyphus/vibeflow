@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from vibeflow.tooling.application.python.reports import (
     _workspace_error_report,
@@ -27,14 +28,12 @@ from vibeflow.tooling.project.config_schema import (
     ConfigSchemaError,
 )
 from vibeflow.tooling.project.resources import ResourcePreparationError
-from vibeflow.tooling.application.python.project.resource_bindings import PythonResources
 
 from vibeflow.tooling.application.python.project.core import (
     annotate_findings,
     build_workspace_environment,
     build_workspace_node_registry,
     load_workspace_config,
-    load_workspace_resources,
 )
 from vibeflow.tooling.application.python.project.types import WorkspaceEnvironment
 from vibeflow.tooling.project.architecture_types import ArchitectureDocumentSpec, WorkspaceConfigError
@@ -45,6 +44,9 @@ from vibeflow.tooling.project.workspace_model import (
     WorkspaceRoot,
 )
 from vibeflow.targets.python.project.check_session import current_python_check, python_check_scope as _python_check_scope
+
+if TYPE_CHECKING:
+    from vibeflow.tooling.application.python.presentation.prepared import PreparedPythonPresentation
 
 
 def validate_workspace_config_path(path: Path, *, workspace: WorkspaceConfig, environment=None) -> HealthReport:
@@ -58,35 +60,23 @@ def validate_workspace_config_path(path: Path, *, workspace: WorkspaceConfig, en
         return _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace)
 
 
-def load_workspace_graph_for_export(
+def load_workspace_presentation(
     path: Path,
     *,
     workspace: WorkspaceConfig,
-    validate_health: bool = False,
-    _include_presentation: bool = False,
-    preparation=None, governance=None,
-) -> tuple[object, object, object, PythonResources, HealthReport | None]:
-    result = _load_workspace_graph_for_presentation(path, workspace=workspace, validate_health=validate_health, preparation=preparation, governance=governance)
-    return result if _include_presentation else result[:5]
-
-
-def _load_workspace_graph_for_presentation(path, *, workspace, validate_health, preparation=None, governance=None):
-    env = _environment_or_report(workspace, path, preparation=preparation, governance=governance)
+    preparation=None,
+) -> tuple[PreparedPythonPresentation | None, HealthReport]:
+    env = _environment_or_report(workspace, path, preparation=preparation)
     if isinstance(env, HealthReport):
-        return None, None, None, PythonResources(), env, env, None
+        return None, env
     with _python_check_scope(env.registry):
         prepared = _prepare_workspace_graph(path, workspace=workspace, env=env)
         if isinstance(prepared, HealthReport):
-            return None, None, None, PythonResources(), prepared, prepared, None
-        graph, compiled, resources = prepared.graph, prepared.compiled, prepared.resources
+            return None, prepared
         health = _validate_prepared_workspace_graph(prepared, env=env, workspace=workspace)
-        if validate_health and health.status in {"FAIL", "ERROR"}:
-            return None, None, None, PythonResources(), health, health, None
-        presentation = None
-        if health.status not in {"FAIL", "ERROR"}:
-            presentation = prepared.presentation_for(env.registry, workspace=workspace)
-            graph, compiled = presentation.graph, presentation.compiled
-        return graph, compiled, env.registry, resources, None, health, presentation
+        if health.status in {"FAIL", "ERROR"}:
+            return None, health
+        return prepared.presentation_for(env.registry, workspace=workspace), health
 
 
 def _validate_prepared_workspace_graph(
@@ -114,7 +104,7 @@ def _validate_prepared_workspace_graph(
     session = current_python_check(env.registry)
     compilation = session.checked_compilation(graph)
     entry = compiled.execution_entry
-    if entry is None and compilation is not None and env.preparation is not None:
+    if entry is None and compilation is not None:
         checked = session.checked_call_config(compilation.workflow.graph, "", resources.global_config)
         if checked is not None:
             env.preparation.remember_call_config(document.path, checked.config)
@@ -209,13 +199,7 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
         return _workspace_error_report("PLUGIN.FACTORY.LOAD", str(exc), config_path, env.effective_policy)
     from vibeflow.targets.python.project.plugins import plugin_lifetime
     with source_paths(env.registry.source_roots), plugin_lifetime(plugin_registry, plugin_type="compiler"):
-        resources = env.resources
-        resources = replace(
-            resources,
-            base_libs=_with_effective_resource_source(resources.base_libs, root=root, source_path=config_path),
-            plugins=_with_effective_resource_source(resources.plugins, root=root, source_path=config_path),
-
-        )
+        resources = env.available_resources
         effective_policy = env.effective_policy
         env.registry.configure_rule_defaults(purity_policy=effective_policy.to_purity_policy())
         warnings = tuple(finding for finding in dedupe_findings(preflight_findings) if finding.severity == "warning")
@@ -228,32 +212,20 @@ def _prepare_workspace_graph(path: Path, *, workspace: WorkspaceConfig, env: Wor
             )
             graph = compilation.workflow.graph
             compiled = compilation.compiled_graph
-            if env.preparation is not None:
-                review = env.preparation.review_graph(config_path, graph)
-                errors = tuple(item for item in review.findings if item.severity == "error")
-                if errors:
-                    return HealthReport(status="FAIL", errors=errors, warnings=warnings,
-                                        effective_policy=effective_policy.to_dict())
+            reviewed, findings = env.preparation.review_graph(config_path, graph)
+            errors = tuple(item for item in findings if item.severity == "error")
+            if errors:
+                return HealthReport(status="FAIL", errors=errors, warnings=warnings,
+                                    effective_policy=effective_policy.to_dict())
+            if reviewed.resource_use is not resources.resource_use:
                 from vibeflow.tooling.application.python.project.resource_bindings import bind_python_resources
-                resources = bind_python_resources(env.registry, env.preparation.resource_use(config_path))
+                resources = bind_python_resources(env.registry, reviewed.resource_use)
         except GraphConfigError as exc:
             return graph_config_error_report(exc, path=config_path, effective_policy=effective_policy.to_dict())
         except GraphCompileError as exc:
             return fail_report(exc.rule_id, str(exc), "pipeline", "pipeline", "topology",
                 effective_policy=effective_policy.to_dict(), details=exc.details)
         return PreparedWorkspaceGraph(document, graph, compilation, resources, plugin_registry, effective_policy, warnings)
-
-
-def _with_effective_resource_source(resources, *, root: WorkspaceRoot, source_path: Path) -> tuple[object, ...]:
-    return tuple(
-        replace(
-            resource,
-            root_id=getattr(resource, "root_id", "") or root.id,
-            root_path=getattr(resource, "root_path", "") or str(root.path),
-            source_path=getattr(resource, "source_path", "") or str(source_path),
-        )
-        for resource in resources
-    )
 
 
 def _environment_or_report(workspace: WorkspaceConfig, config_path=None, *, preparation=None, governance=None) -> WorkspaceEnvironment | HealthReport:
@@ -296,7 +268,6 @@ __all__ = [
     "build_workspace_environment",
     "build_workspace_node_registry",
     "load_workspace_config",
-    "load_workspace_graph_for_export",
-    "load_workspace_resources",
+    "load_workspace_presentation",
     "validate_workspace_config_path",
 ]

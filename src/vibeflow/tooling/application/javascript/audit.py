@@ -15,7 +15,7 @@ from vibeflow.core import (
 )
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.descriptors import (
-    DescriptorCatalogs, PluginSelectionError, resolve_plugin_selections, review_plugin_selections,
+    DescriptorCatalogs, PluginReviewRecord, PluginSelectionError, resolve_plugin_selections,
 )
 from vibeflow.core.flow_kinds import flow_kind_id
 from vibeflow.core.flow import GraphConfig
@@ -31,6 +31,7 @@ from vibeflow.targets.javascript.build.toolchain import (
 )
 from vibeflow.targets.javascript.quality.rules import JavascriptRuleReport
 from vibeflow.targets.javascript.frontend.errors import ProjectBuildError
+from vibeflow.targets.javascript.frontend.flow_runtime import runtime_audit_fields
 from vibeflow.tooling.project.config_loader import ConfigDocument
 from vibeflow.targets.javascript.frontend.plugin_descriptors import (
     JavascriptPluginError, javascript_plugin_completion,
@@ -106,35 +107,40 @@ def audit_javascript_project(
         project.preparation.remember_call_config(document.path, calls.configs)
     import_policy, source_files = project.imports(node_ids=used_node_ids, plugin_ids=plugin_ids,
         allowed_external=set(project.options["external_packages"]))
+    rule_report = check_workflow_rules(project, graph, rule_report,
+        compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions, bindings=calls.configs,
+        quality_policy=quality_policy, evaluate_sources=request.audit_sources)
+    plan, runtime_sources = calls.prepare_plan()
+
     toolchain: AuditToolchainInfo | None = None
-    if request.audit_sources and source_files:
+    audited_sources = source_files if request.audit_sources else ()
+    typecheck_files = list(dict.fromkeys((*audited_sources, *(module for module, _ in runtime_sources.values()))))
+    if typecheck_files:
         try:
             audited = run_audit_driver(
                 {
-                    "typecheckFiles": list(source_files),
-                    "importPolicy": driver_import_policy(import_policy),
+                    "typecheckFiles": typecheck_files,
+                    "importPolicy": driver_import_policy(import_policy) if audited_sources else {},
+                    **runtime_audit_fields(plan, runtime_sources),
                 },
                 package_root=project.package_root,
                 node_command=request.node_command,
             )
-            toolchain = audited.toolchain
+            if audited_sources:
+                toolchain = audited.toolchain
         except AotToolchainError as exc:
             raise ProjectBuildError(
                 exc.code,
                 str(exc),
                 diagnostics=exc.diagnostics,
             ) from exc
-    rule_report = check_workflow_rules(project, graph, rule_report,
-        compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions,
-        quality_policy=quality_policy, evaluate_sources=request.audit_sources)
-    plan, _ = calls.prepare_plan(package_root=project.package_root, node_command=project.node_command)
     architecture = build_architecture_facts(
         graph,
         compiled=compiled,
         compiled_nodeset_types=calls.compiled_definitions,
         catalogs=catalogs,
         used_node_ids=used_node_ids,
-        workspace_path=workspace.path,
+        workspace=workspace,
         project_root=root.path, resource_use=prepared.resource_use, roots={item.id:item.path for item in workspace.roots},
         rule_report=rule_report,
         global_config=global_config,
@@ -199,16 +205,15 @@ def inspect_payload(result: JavascriptAuditResult) -> dict[str, object]:
 def _plugin_records(project, *, entry_mode):
     catalog = project.catalogs.plugins
     try:
-        selections = project.plugin_selections()
-        records = review_plugin_selections(selections, catalog=catalog)
-        active = resolve_plugin_selections(selections, catalog=catalog, target=None).active
-        for item in active:
+        resolution = resolve_plugin_selections(project.plugin_selections(), catalog=catalog, target=None)
+        for item in resolution.active:
             javascript_plugin_completion(item.descriptor, entry_mode=entry_mode)
     except PluginSelectionError as error:
         raise ProjectBuildError("VF_AOT_CONTRACT_INVALID", str(error)) from error
     except JavascriptPluginError as error:
         raise ProjectBuildError(error.code, error.message) from error
-    return tuple(record.to_dict() for record in records), tuple(item.id for item in active)
+    records = tuple(PluginReviewRecord.from_resolved(item).to_dict() for item in resolution.declared)
+    return records, tuple(item.id for item in resolution.active)
 
 
 __all__ = [

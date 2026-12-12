@@ -1,6 +1,6 @@
 # JavaScript/TypeScript 资源与 AOT
 
-各 AOT 交付 profile 共用同一套生成逻辑。产物复用重复的静态契约和调度代码，构建时确定工作流、路由以及 Node 的 ESM 绑定。
+用 JS/TS 编写工作流节点，再为 Node.js 或浏览器构建可部署的 JavaScript 产物。
 
 ## 业务 Node 与类型
 
@@ -43,7 +43,7 @@ workflow 显式启用：
 
 JS/TS 分析要求项目能解析 TypeScript 7（`>=7 <8`）。构建还需要项目可解析的 esbuild。发行样例的 `npm ci` 会按随包锁文件安装这些依赖。
 
-发行包和 wheel 包含 SDK 运行文件及类型声明。VibeFlow worker、分析器和构建器统一解析 `@vibeflow/plugin`。发行模板的 `tsconfig.json` 将 TypeScript 的 `paths["@vibeflow/plugin"]` 指向 `../kernel/javascript/sdk.d.ts`。这些文件由内核的同一 SDK 复制生成，受到发行清单保护。wheel 用户可以通过 `importlib.resources.files("vibeflow.targets.javascript.resources")` 定位同一文件。无需另装一个同名 npm SDK。
+在项目源码中从 `@vibeflow/plugin` 导入 SDK，由 VibeFlow 解析该模块。发行模板的 `tsconfig.json` 已将编辑器的 `paths["@vibeflow/plugin"]` 指向随包提供的 `../kernel/javascript/sdk.d.ts`，无需另外安装同名 npm 包。
 
 Node 返回的普通对象以 `provides` 的 key 为键。`completion: "immediate"` 直接返回对象。`"suspend"` 返回 Promise，并要求 workflow 的 `pipeline.entry_mode: "async"`。同一 Node 的 Node.js 和浏览器实现使用相同的 `completion` 声明。运行时依据声明检查返回值，再处理该节点的输出。并发使用普通节点、显式分支边和独立的 all 汇合节点，见[普通图并发](graph-concurrency.md)。
 
@@ -53,6 +53,22 @@ python run.py validate --config javascript_project/configs/main.jsonc
 python run.py build --config javascript_project/configs/main.jsonc --target node --profile esm-module --out-dir javascript_project/build/node
 ```
 
+## 批量构建
+
+同一工作区内有多个 JavaScript 工作流时，可以重复使用 `--also CONFIG OUT_DIR`。
+
+```bash
+python run.py build --target node --profile esm-module \
+  --config javascript_project/configs/main.jsonc --out-dir javascript_project/build/main \
+  --also javascript_project/configs/second.jsonc javascript_project/build/second
+```
+
+每份配置独立检查并写入自己的输出目录。平台、profile 和其他构建选项共用。`--workflow-id` 用于 `--config` 对应的首个工作流，后续工作流使用各自生成的 ID。
+
+结果 JSON 的 `builds` 按构建顺序列出每份配置的状态和产物。遇到首个失败时，命令返回退出码 1，保留此前已发布的产物。单个工作流继续返回原有的结果结构。
+
+## 使用构建产物
+
 同步 workflow 导出 `runWorkflow(inputs, options)`；异步导出 `runWorkflowAsync(inputs, options)`。例如：
 
 ```js
@@ -60,7 +76,7 @@ import {runWorkflow} from "./build/node/workflow.js";
 const result = runWorkflow({request: {message: "hello"}});
 ```
 
-Browser/Node 平台由 `build --target` 选择。Rule 始终在 Node worker 环境检查，业务平台只是规则上下文资料。浏览器产物保留执行所需的 Node、helper 和 runtime hook，不打包 Rule 或 compiler hook 的专用 Node 依赖。需要不同执行环境时可以分模块，每个资源仍可与自己的实现放在一起。
+用 `build --target node` 或 `build --target browser` 选择运行平台。面向浏览器发布时，业务节点和运行钩子应使用浏览器可用的 API。Rule 与编译钩子在构建时执行，可使用 Node.js 依赖。需要不同环境时，将构建期和运行期实现放在各自的模块中。
 
 项目的 TypeScript、ESLint 和业务测试分别验证类型、编码约定和业务结果。插件入口的初始化与延迟实现的检查时机见[加载与检查](plugins-and-integrations.md#原生加载与生命周期)。
 

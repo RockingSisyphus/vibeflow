@@ -83,10 +83,9 @@ Linux CI 使用 Python 3.11、Node 22/24 跑完整入口；Windows 使用 Python
 
 ```bash
 python repo_check/run.py --profile all
-python tools/audit_retired_architecture.py
 ```
 
-前者检查目录、依赖方向、Target 隔离、生成物、文档链接及发行源；后者检查已退役架构引用。用户项目仍通过正常产品质量命令检查。
+仓库自检覆盖目录、依赖方向、Target 隔离、生成物、文档链接及发行源。用户项目通过产品质量命令检查。
 
 [项目分析工具](../../tools/project_analysis/README.md)属于按需维护工作。需要排查技术债时，可运行 `python tools/analyze_project.py`，并结合可复验的行为或产物判断候选。
 
@@ -100,4 +99,4 @@ python tools/audit_retired_architecture.py
 - 示例按公开 SDK 与实际 schema 编写，加载边界在相关操作处说明；
 - 优先描述操作及结果，必要限制准确定位到适用场景。退役计划和报告删除，历史溯源使用 Git。
 
-修改文档后运行文档一致性与可执行示例测试，再按[发行装配](release.md)构建两个包。检查生成 AGENTS 的阅读入口、复制后的链接和公开示例，分别核对内容正确性与包内字节一致性。
+修改文档后检查本次涉及的链接、公开命令和示例。改动随包手册时，可按[发行装配](release.md)在仓库外构建两个 profile，核对生成的 AGENTS、包内链接与手册原稿。已构建的正式版本 ZIP 保留当时的内容。

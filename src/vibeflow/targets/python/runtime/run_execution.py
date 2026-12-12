@@ -17,14 +17,17 @@ class RunExecution:
 
     def __enter__(self):
         runtime = self.runtime
-        if self.owns_trace:
-            runtime._trace_path_prefix = ()
-            runtime._trace_sink = RuntimeTraceSink(runtime._trace_file_path())
-            runtime._trace_sink.open()
         runtime._reset_run_state()
+        self.state = runtime._new_state(self.inputs)
+        if self.owns_trace:
+            # An unsuccessful __enter__ gets no __exit__. Publish the sink
+            # only once it is open so the runtime can be reused after failure.
+            sink = RuntimeTraceSink(runtime._trace_file_path())
+            sink.open()
+            runtime._trace_path_prefix = ()
+            runtime._trace_sink = sink
         if runtime._owns_run:
             runtime._flow_scopes = FlowRunState(runtime._record_runtime_event)
-        self.state = runtime._new_state(self.inputs)
         return self
 
     def __exit__(self, exc_type, exc, traceback):

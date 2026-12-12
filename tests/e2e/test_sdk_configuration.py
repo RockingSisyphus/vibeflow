@@ -29,7 +29,7 @@ def test_sdk_defaults_reach_actual_node_as_native_values(tmp_path,schema,value):
 
 @pytest.mark.parametrize("old_form,code,field", [
     ("call", "CONFIG.SCHEMA.CALL_CONFIG_LOCATION", "pipeline.nodes[1].config"),
-    ("edge", "CONFIG.SCHEMA.EDGE_ENDPOINT_REMOVED", "pipeline.edges[0].source"),
+    ("edge", "CONFIG.SCHEMA.EDGE_FIELD", "pipeline.edges[0].source"),
     ("scope", "CONFIG.SCHEMA.GLOBAL_CONFIG", "global_config.config"),
 ])
 def test_removed_config_forms_point_to_the_current_spelling(tmp_path, old_form, code, field):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from vibeflow.core.rules.models import plain
 from vibeflow.core.rules.selection import resolve_node_selection, selection_data
-from vibeflow.core.rules.planning import graph_rule_selections, graph_rule_tasks
+from vibeflow.core.rules.planning import plan_graph_rules
 
 import argparse
 from dataclasses import replace
@@ -49,8 +49,7 @@ def prepared_rule_plans(loaded, workspace, *, node_path="", phase="static"):
             plan = complete_rule_plan(plan, purity_policy, handlers=handlers)
         return plan.to_dict()
     graph = loaded.graph
-    graph_choices = graph_rule_selections(graph, rulesets)
-    tasks = graph_rule_tasks(graph, rulesets)
+    graph_choices, tasks = plan_graph_rules(graph, rulesets)
     specs = {"/".join((*subject.call_path, spec.id)): spec for subject, _ in graph_choices
         if not subject.declaration_only for spec in subject.graph.nodes}
     calls = [(path, plain(spec)) for path, spec in specs.items()]
@@ -89,10 +88,7 @@ def prepared_rule_plans(loaded, workspace, *, node_path="", phase="static"):
         path = "/".join(subject.call_path)
         if node_path and not subject.declaration_only and not node_path.startswith(path + "/"):
             continue
-        # Subject instances come from separate Core enumerations; compare their
-        # full call identity, including independent declaration checks.
-        local_tasks = [task for task in tasks if (task.subject.owner, task.subject.call_path, task.subject.declaration_only)
-            == (subject.owner, subject.call_path, subject.declaration_only)]
+        local_tasks = [task for task in tasks if task.subject is subject]
         scopes.append({"call": subject.owner if subject.declaration_only else path,
             "selection": choice.to_dict(), "rulesets": selection_data(choice.references),
             "plans": [compiled_plan(task.reference) for task in local_tasks],

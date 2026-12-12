@@ -31,7 +31,7 @@
 <button id="minus" aria-label="缩小">−</button><input id="zoom" aria-label="缩放百分比" value="100%"><button id="plus" aria-label="放大">+</button>
 <button id="actual">100%</button><button id="fit">适应画布</button><button id="collapse">收起全部</button>
 <form id="search-form"><input id="search" placeholder="节点 ID、调用路径或类型" aria-label="搜索节点"><button>定位</button></form></div>
-<div id="viewport" tabindex="0" aria-label="图画布"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="scene"></g></svg><div id="legend" aria-label="连边图例"><span class="legend-flow">正常流程</span><span class="legend-conditional">条件触发</span><span class="legend-parallel">并发分发 / 汇合</span><span class="legend-possible">可能同时触发</span><span class="legend-data">仅传递数据</span></div><div id="empty">尚无预览记录。运行 review、build 或 Python 源码工作流后，点击“刷新历史”。</div></div>
+<div id="viewport" tabindex="0" aria-label="图画布"><svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="scene"></g></svg><div id="legend" aria-label="连边图例"></div><div id="empty">尚无预览记录。运行 review、build 或 Python 源码工作流后，点击“刷新历史”。</div></div>
 <footer><span id="dimensions"></span><span>左键拖动画布 · 滚轮缩放 · 右键展开子图 / 跳转 workflow</span></footer></section>
 <aside id="inspector"><div class="section-label">所选对象</div><div id="details">选择节点查看调用、契约、样式及来源。</div></aside></main>
 <div id="context-menu" role="menu" hidden><button id="toggle" role="menuitem">展开</button><button id="locate" role="menuitem">定位节点</button><div id="context-targets"></div></div>

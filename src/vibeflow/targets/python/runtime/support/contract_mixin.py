@@ -63,7 +63,7 @@ class RuntimeContractMixin:
                 for envelope in state.inboxes[frame.id]
                 if envelope.type == requirement.type
             ]
-            matches.sort(key=lambda item: self._plan.order.index(item.source_node) if item.source_node in self._plan.order else -1)
+            matches.sort(key=self._plan.source_position)
             self._record_type_resolution(frame, requirement, matches)
             if requirement.cardinality == CARDINALITY_EXACTLY_ONE:
                 if len(matches) != 1:

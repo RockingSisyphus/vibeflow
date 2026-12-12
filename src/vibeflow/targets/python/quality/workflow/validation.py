@@ -4,7 +4,8 @@ from dataclasses import dataclass, field, replace
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.workflows.entries import project_execution_entry
 from vibeflow.targets.python.quality.rule_adapter import execute_python_node_rules
-from vibeflow.targets.python.quality.workflow.rule_phase import execute_workflow_rules, workflow_invocations
+from vibeflow.targets.python.quality.workflow.rule_phase import execute_workflow_rules
+from vibeflow.core.rules.planning import graph_rule_subjects
 from vibeflow.targets.python.quality.workflow.report import _build_health_report
 
 @dataclass
@@ -105,6 +106,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
                 source_report.effect_scopes.get(call.definition_id,"unconstrained"))
             if key in source_report.call_node_metrics:
                 state.node_metrics[call.node_id] = dict(source_report.call_node_metrics[key])
+    config = None
     if registry is not None:
         from vibeflow.core.config.binding import bind_graph_config
         available = set(registry.available())
@@ -116,7 +118,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
                                          CheckedPythonScope(compilation, config, flow_sources))
     execute_workflow_rules(graph, state, registry=registry, source_context=source_context, phase=rule_phase,
         purity_policy=purity_policy, quality_policy=quality_policy,
-        global_config=global_config, compiled=compiled, source_report=source_report,
+        global_config=global_config, compiled=compiled, source_report=source_report, bindings=config,
         implementation_facts=compilation.workflow.implementation_facts, compilations=compilations)
     if registry is not None:
         from vibeflow.targets.python.runtime.contracts import graph_sync_findings
@@ -126,7 +128,7 @@ def validate_graph_health(graph, *, registry=None, plugin_registry=None,
 
 def workflow_graphs(graph):
     """The current workflow and actual Nodeset/Loop invocation closure."""
-    return tuple((item.owner, item.graph) for item in workflow_invocations(graph))
+    return tuple((item.owner, item.graph) for item in graph_rule_subjects(graph))
 
 
 def _append_findings(state, findings):

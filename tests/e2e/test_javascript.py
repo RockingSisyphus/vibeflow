@@ -414,16 +414,40 @@ export const plugin = definePlugin({id: "example.numbers", resources: [
 
 @pytest.fixture(scope="module")
 def javascript_builds(tmp_path_factory,toolchain):
-    root=tmp_path_factory.mktemp("javascript-math")
-    source=example(root / "source","javascript/workflow_math",toolchain)
-    built={}
-    for name in dict.fromkeys(row["config"] for row in ROWS):
-        target=root / name
-        cli(source,"build","--workspace",source / "vibeflow_config.jsonc","--config",
-            source / f"project/configs/{name}.jsonc","--target","node","--profile","single-esm","--out-dir",target)
-        built[name]=target / "index.js"
+    root = tmp_path_factory.mktemp("javascript-math")
+    source = example(root / "source", "javascript/workflow_math", toolchain)
+    first, *others = dict.fromkeys(row["config"] for row in ROWS)
+    configs = source / "project/configs"
+    additional = [value for name in others for value in ("--also", configs / f"{name}.jsonc", root / name)]
+    result = cli(source, "build", "--workspace", source / "vibeflow_config.jsonc", "--config",
+                 configs / f"{first}.jsonc", "--target", "node", "--profile", "single-esm",
+                 "--out-dir", root / first, *additional)
+    batch = json.loads(result.stdout)
+    assert batch["status"] in {"PASS", "CONCERNS"}
+    assert [entry["config"] for entry in batch["builds"]] == [str(configs / f"{name}.jsonc") for name in (first, *others)]
+    built = {Path(entry["config"]).stem: Path(entry["entry"]) for entry in batch["builds"]}
     shutil.rmtree(source)
     return built
+
+
+def test_javascript_batch_reports_the_failed_workflow(tmp_path, toolchain):
+    source = example(tmp_path / "source", "javascript/workflow_math", toolchain)
+    configs = source / "project/configs"
+    valid = configs / "linear.jsonc"
+    invalid = json.loads(valid.read_text(encoding="utf-8"))
+    invalid["pipeline"]["nodes"][1]["definition_id"] = "sandbox.missing"
+    bad_config = write(configs / "invalid.jsonc", invalid)
+    first, rejected, later = (tmp_path / name for name in ("first", "rejected", "later"))
+
+    result = cli(source, "build", "--workspace", source / "vibeflow_config.jsonc", "--config", valid,
+                 "--target", "node", "--profile", "single-esm", "--out-dir", first,
+                 "--also", bad_config, rejected, "--also", configs / "nested_loop.jsonc", later, success=False)
+    report = json.loads(result.stdout)
+    assert result.returncode == 1 and report["status"] == "ERROR"
+    completed, failed = report["builds"]
+    assert completed["config"] == str(valid) and completed["status"] in {"PASS", "CONCERNS"}
+    assert failed["config"] == str(bad_config) and failed["code"] == "NODE.DEFINITION.UNKNOWN"
+    assert Path(completed["entry"]).is_file() and not rejected.exists() and not later.exists()
 
 
 def deployed_cases():
@@ -531,13 +555,13 @@ def test_inspect_keeps_roles_per_route_for_the_same_node_pair(tmp_path, toolchai
     path = source / "project/configs/edge_roles.jsonc"
     config = json.loads(path.read_text(encoding="utf-8"))
     config["pipeline"]["edges"].append({
-        "from": "poison", "to": "consume", "when": "take_poison == true",
-        "schedule": False, "transfer": True,
+        "from": "poison", "to": "consume", "config": {"when": "take_poison == true"},
+        "edge_type": "vibeflow.edge.transfer",
     })
     write(path, config)
     inspected = cli(source, "inspect-config", "--workspace", source / "vibeflow_config.jsonc", "--config", path)
     output = json.loads(inspected.stdout)
-    routes = {(edge["when"], edge["schedule"], edge["transfer"])
+    routes = {(edge["condition_text"], edge["schedule"], edge["transfer"])
               for edge in output["workflow"]["edges"] if (edge["from"], edge["to"]) == ("poison", "consume")}
     assert routes == {("", True, False), ("take_poison == true", False, True)}
     facts = next(edge for edge in output["architecture"]["workflow"]["edges"]
@@ -554,8 +578,8 @@ def test_conditional_routes_and_unknown_status_control(tmp_path,toolchain,mode,v
     routes=config["pipeline"]["edges"][1:3]
     config["pipeline"]["entry_mode"]=mode
     config["pipeline"]["edges"][1:3]={"forward":routes,"reverse":routes[::-1],"exact_duplicate":[*routes,routes[0]],
-        "overlap":[*routes,{**routes[0],"when":"route != 'failed'"}],
-        "unconditional":[*routes,{**routes[0],"when":""}]}[variant]
+        "overlap":[*routes,{**routes[0],"config":{"when":"route != 'failed'"}}],
+        "unconditional":[*routes,{**routes[0],"config":{}}]}[variant]
     write(path,config)
     target=tmp_path / "bundle"
     cli(source,"build","--workspace",source / "vibeflow_config.jsonc","--config",path,

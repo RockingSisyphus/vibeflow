@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from vibeflow.core.descriptors.models import NodeDescriptor, SourceLocator
     from vibeflow.core.flow import EdgeSpec, NodeCallSpec, NodesetTypeSpec
     from vibeflow.core.findings import HealthFinding
+    from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
 
 
 DEFAULT_FLOW_KIND = "process"
@@ -74,9 +75,16 @@ class BoundFlowExecution(FlowExecution):
 
 
 @dataclass(frozen=True)
+class LinkedRelation:
+    edge_type: "EdgeTypeDescriptor"
+    target: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CompositeBinding:
     options: dict = field(default_factory=dict)
     long_lived_endpoint: bool = False
+    relations: tuple[LinkedRelation, ...] = ()
 
 
 class FlowNodeValidationError(ValueError):

@@ -13,6 +13,15 @@ from .support import ROOT, cli, command, example, write
 def test_multifile_resource_edit_rebuild_and_relocation(tmp_path,toolchain,language):
     work=example(tmp_path / "source",language+"/multifile_resources",toolchain if language=="javascript" else None)
     helper=work / ("project/base_lib/math_support.py" if language=="python" else "project/base_lib/math_support.ts")
+    document = tmp_path / "architecture.jsonc"
+    cli(work, "export-architecture", "--workspace", work / "vibeflow_config.jsonc", "--config",
+        work / "project/configs/workflow.jsonc", "--output", document)
+    architecture = json.loads("\n".join(line for line in document.read_text(encoding="utf-8").splitlines()
+                                        if not line.startswith("//")))
+    relations = architecture["implementation_graph"]["relations"]
+    for role in ("entry", "support", "import", "base_lib", "contributes"):
+        assert any(relation["relation"] == role and relation["edge_type"] == f"vibeflow.edge.resource.{role}"
+                   and relation["presentation"]["line"]["arrow"] == "filled" for relation in relations)
     original=helper.read_text(encoding="utf-8")
     changed=original.replace("left + right","left + right + 1").replace("left+right","left+right+1")
     assert changed!=original

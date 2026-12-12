@@ -73,7 +73,7 @@ python run.py architecture --config worker/configs/main.jsonc --output worker/AR
 
 默认 `vibeflow.project.packages` / `vibeflow.root.packages` 要求文件 Plugin 放在 `plugins/<包名>/` 下。独立的 `vibeflow.project.plugin_ownership` / `vibeflow.root.plugin_ownership` 检查入口、贡献声明、实现、支持文件和导入的项目自有代码均在该包内；检查使用规范化后的实际路径，因此相对路径和符号链接不会绕过归属。Python 使用包内相对导入，JavaScript 使用相对模块引用。标准库、第三方依赖及公开 SDK 无需复制进包。
 
-默认规则要求业务 Node 只引用 Plugin 的类型 ID，不加入 Plugin。关闭或替换 packages 规则后，Plugin 可以贡献业务 Node，并应用相同的 NodeType 解析。移除 Plugin 选择会移除它的全部贡献；业务文件保留，并报告所需 NodeType 缺失。不能单独选择 Plugin 内部贡献，也不能借用另一个 root 的私有文件来拼装包。
+默认规则要求业务 Node 引用 Plugin 提供的类型 ID，并把业务定义留在 `nodes/`。关闭或替换 packages 规则后，Plugin 可以贡献业务 Node，并应用相同的 NodeType 解析。移除 Plugin 选择会移除它的全部贡献。仍引用该包 NodeType 或 EdgeType 的配置会报告缺少对应类型。一个 Plugin 按整包选择，私有文件归属自己的 root。
 
 workflow 通过 `plugins` 显式选择资源：
 
@@ -131,6 +131,74 @@ Node 的 `base_libs` 与 BaseLib 的 `dependencies` 描述源码资源关系；w
 root 对应默认集合为 `vibeflow.root.default`。没有配置文件或省略 `rulesets` 时使用本层默认；显式列表替换默认，`[]` 只取消本层可选检查。`rule_params` 按 Rule ID 配置参数；单次 Rule 选择仍可携带自己的参数。自定义 Rule/Ruleset 与普通规则一样由 Plugin 贡献。
 
 默认项目规则检查目录用途及共享使用情况；默认 root 规则检查目录用途、资源位置、跨 root 导入及源码文件、依赖、结构和重复。额外目录应在对应 layout Rule 的 `directories` 中说明用途。格式、ABI、声明标识冲突不会随可选规则关闭而取消；未调用 Node 的重复 ID 也会报告，未调用 Node 的类型则不强制激活其 Plugin。
+
+## 宿主源码与外部触发
+
+HTTP 服务、CLI、定时器、浏览器事件可以各自启动独立工作流。若要检查这些调用，在 `vibeflow_config.jsonc` 中加入 `workflow_hosts`。下面的项目有一个 JavaScript root 和一个 Python root。示例假设两份配置都存在，且前端图声明了 `refresh` 入口。
+
+```jsonc
+{
+  "roots": [
+    {"id":"web","path":"web"},
+    {"id":"worker","path":"worker"}
+  ],
+  "workflow_hosts": {
+    "sources": [
+      {"root":"web","path":"src"},
+      {"root":"worker","path":"server"}
+    ],
+    "exclude": ["src/fixtures"],
+    "artifacts": [
+      {"path":"generated/app.js","workflow":{"root":"web","path":"configs/app.jsonc"}},
+      {"path":"generated/job","workflow":{"root":"worker","path":"configs/job.jsonc"}}
+    ],
+    "entries": [
+      {"trigger":"browser","path":"src/ui.ts","symbol":"onClick",
+       "workflow":{"root":"web","path":"configs/app.jsonc","entry":"refresh"}},
+      {"trigger":"http","path":"server/routes.py","symbol":"post_job",
+       "workflow":{"root":"worker","path":"configs/job.jsonc"}},
+      {"trigger":"cli","path":"server/main.py","symbol":"main",
+       "workflow":{"root":"worker","path":"configs/job.jsonc"}},
+      {"trigger":"timer","path":"server/tasks.py","symbol":"on_tick",
+       "workflow":{"root":"worker","path":"configs/job.jsonc"}}
+    ]
+  }
+}
+```
+
+- 宿主路径相对项目目录，`workflow.path` 相对目标 root。每项 `sources` 选择一份文件或一个目录，借用对应 root 的 Target 和工具链。可显式选择同级目录，如 `../desktop/src`。未配置时只列出项目源码清单，不推断哪些源码属于宿主。
+- `artifacts` 标识运行产物。JS 填实际导入文件，Python 填 `load_bundle` 的目录。项目内同时保留 `vibeflow-build.json` 和 `workflow-launches.json` 的标准产物可自动识别，复制或重命名后可显式映射。映射本身不授权启动。
+- `entries` 登记触发函数。沿能解析的调用关系从产物反查到最外层调用者。例如 `onClick → dispatch → runWorkflowAsync` 登记 `onClick`。同文件的 `onLoad` 调用同一个 `dispatch` 仍需单独登记。可加从 1 起算的 `line` 限定触发函数内发起该调用的行。顶层调用用 `<module>`，类方法用 `类名.方法名`。建议给事件处理函数命名。
+- `trigger` 描述触发方式，可填写自定义宿主协议。项目总览的“外部触发声明”和 `PROJECT_ARCHITECTURE.jsonc` 的 `external_workflow_entries` 展示作者声明。它们与 Coordinator 管理的工作流调用分开展示。静态检查不会验证一次 HTTP 请求或定时事件是否实际发生。
+
+运行 `python run.py quality-check --workspace vibeflow_config.jsonc --json` 做完整项目检查。局部 `validate` 和 `build` 检查所选工作流，不能据此推断项目所有宿主均已检查。项目默认规则在 `governance[].results` 中返回两类记录。
+
+| 记录 | 复核方法 |
+| --- | --- |
+| `vibeflow.source_coverage.v1` | 查看选择范围、排除路径以及 `registered` 登记文件、`support` 支撑文件、`host` 宿主、`untracked` 未归类源码、`excluded` 排除项。记录宿主文件行数。依赖、测试和常见生成目录默认排除。完整性仅针对已选范围，没有最低覆盖率。 |
+| `vibeflow.host_launches.v1` | 查看触发位置、产物调用位置、反查链、目标和回调线索。能确认目标和入口的未登记调用报 `PROJECT.LAUNCH.UNREGISTERED`。入口动态、目标未知或反查陷入循环时提示 `PROJECT.LAUNCH.UNRESOLVED`。提供给工作流的回调可启动工作流时提示 `PROJECT.LAUNCH.CALLBACK`，登记该函数后仍保留线索。 |
+
+宿主复杂度检查单独选择。下例合并到 `project_rules.jsonc`，也为示例项目的额外目录说明用途。
+
+```jsonc
+{
+  "rulesets": [
+    "vibeflow.project.default",
+    {"rule_id":"vibeflow.project.host_files","params":{"max_function_nesting":6}}
+  ],
+  "rule_params": {
+    "vibeflow.project.layout": {
+      "directories": [
+        {"path":"src","purpose":"浏览器适配"},
+        {"path":"server","purpose":"服务与定时任务"},
+        {"path":"generated","purpose":"工作流产物"}
+      ]
+    }
+  }
+}
+```
+
+宿主分析支持静态导入、简单别名、部分重导出、可定位的函数调用及直接传入的对象字段。动态加载、反射、复杂闭包、运行时注入或未选择的文件可能无法关联。跨进程只核对各端可读的源码、产物和已声明启动配置。浏览器桥、队列或网络两端之间的实际因果仍需人工复核。
 
 ## 治理政策与加载错误
 

@@ -23,6 +23,7 @@ class RuntimeOptions:
     allow_planned_stub: bool = False
     status_interval: float = 60.0
     status_file: str | None = None
+    summary_keys: bool = True
 
     def __post_init__(self) -> None:
         if (isinstance(self.status_interval, bool) or not isinstance(self.status_interval, (int, float))
@@ -30,6 +31,8 @@ class RuntimeOptions:
             raise ValueError("runtime status_interval must be positive finite seconds")
         if self.status_file is not None and (not isinstance(self.status_file, str) or not self.status_file):
             raise ValueError("runtime status_file must be a nonempty path string")
+        if not isinstance(self.summary_keys, bool):
+            raise ValueError("runtime summary_keys must be boolean")
         if self.trace not in {"full", "boundary", "off"}:
             raise ValueError("runtime trace must be one of: full, boundary, off")
         if self.execution not in {policy.value for policy in BlockTracePolicy}:

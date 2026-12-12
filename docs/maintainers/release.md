@@ -1,12 +1,57 @@
 # 发行与文档装配
 
-已分发的 1.5.6 使用 Workflow ABI v12、Plugin ABI v5、Python AOT v8、JavaScript AOT v6、预览快照 v5、Rule ABI v3 和协作启动清单 v2。本页记录各版本的构建与解压验证。 [源码测试覆盖](../../sandbox/TEST_COVERAGE.md)
+本页记录本地发行构建、解压验证、文档装配与历史版本。 [源码测试覆盖](../../sandbox/TEST_COVERAGE.md)
 
 1.3.5 修复 JavaScript 核心 SDK 解压到 workspace 内时被误认成业务资源的问题：Target 按既有资源清单识别准确文件，在形成业务引用与插件源码闭包时排除核心内部依赖；原始分析保留，用户贡献声明及共享 Rule 政策不变。1.3.4 统一资源使用 Rule 与 `vibeflow.resource_use.v1` 结果：独立 BaseLib（包括间接依赖）必须显式声明，Plugin 贡献资源整包引入并禁止重复声明，贡献代码实际路径必须位于所属 Plugin 目录。Python、JavaScript 的验证、构建、运行准备和展示共同消费规则结果；旧选择器及重复许可检查已删除。Python AOT 按实际引用收集实现，未引用的可用库不随包加载或复制。预览最新快照覆盖各注册 root 当前仍存在的 workflow，继续隐藏 Plugin 贡献资源。1.3.3 的 global_state 环境变量能力保留。
 
 包含已退役通用宿主接口的旧发行物已在新包验收后清除，历史源码通过 Git 恢复。其他归档不受影响。两个 profile 使用下述工具构建；正式发布需验证解压运行、wheel、sdist 与完整门禁，禁止同名覆盖既有 ZIP。
 
-当前源码版本为 1.7.3。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+当前源码版本为 1.8.2。Workflow、Plugin、Rule、AOT 和预览快照的格式版本及迁移步骤见[配置与接口迁移](../../distribution/docs/user/rule-system-migration.md)。
+
+## 1.8.2 本地构建
+
+Python 和 JavaScript 为 Rule 提供源码调用及工作流目标绑定信息。默认规则核对协作声明、目标和受管理资源中的直接启动，提示复核回调转交。全局状态缺锁提示由共享图规则负责。项目可以配置 [宿主源码与外部触发](../../distribution/docs/user/project-governance.md#宿主源码与外部触发)，在项目总览查看外部入口。本次仅增加静态检查，保留现有运行时协作机制。
+
+验收时发现，JavaScript 节点将独立函数以 `run` 或 `run: inspectRequest` 绑定时，局部源码视图可能省略绑定声明。现从原始源码确定实现身份，再在节点可见范围内提取调用。两种写法均已补充回归。
+
+2026-12-12，在 Linux 上运行 `python tools/verify_project.py --full --workers 14`，五阶段全部通过，978 项端到端测试与 2 个子测试通过。覆盖 wheel、sdist、解压部署和 Chromium 运行。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.8.2.zip` | 2,484,673 |
+| `vibeflow-distribution-autonomous-1.8.2.zip` | 2,484,203 |
+
+两个正式 ZIP 与对应的验收候选包逐字节一致，已通过 `dist/SHA256SUMS-1.8.2.txt` 校验。分别解压验证内核、19 份用户文档和两种语言的未声明操作诊断。登记的浏览器触发正常通过，同文件中未登记函数经相同助手启动工作流时报告错误。两包内核一致。
+
+## 1.8.1 本地发行
+
+Python 支持连续批次复用运行时、按节点选择异步调度方式和精简大字典摘要。追踪与插件共享同一次输出的键名排序。新会话启动时立即刷新状态文件，旧式 `NodeFrame` 位置参数仍能传入全局配置。
+
+Python 与 JavaScript 支持在开发会话中复用检查资源，延后执行的任务在会话结束后自行释放资源。工作流检查支持长链图，重复逻辑保留逐对诊断。计划节点事件按图生成一次，两个 Target 统一审查记录格式。
+
+2026-12-12，在 Linux 上运行 `python tools/verify_project.py --full --workers 10`，五个阶段全部通过，942 项端到端测试和 2 个子测试通过。发行验收覆盖 wheel、sdist、两个 profile 解压后的 Python 与 JavaScript 独立运行和 Chromium 工作流。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.8.1.zip` | 2,465,350 |
+| `vibeflow-distribution-autonomous-1.8.1.zip` | 2,464,887 |
+
+两个正式 ZIP 与对应的验收候选包逐字节一致。解压后分别通过内核校验，两包内核相同，各自的 19 份用户文档与原稿一致。两个包及 `SHA256SUMS-1.8.1.txt` 随 1.8.2 构建转入 `archive/`，校验清单与归档前一致，校验通过。
+
+## 1.8.0 本地构建
+
+工作流边显式选择 `edge_type`。标准边的条件移到 `config.when`。边插件负责定义参数、行为和外观，图规则与 Block 编译根据插件声明的能力工作。升级时迁移配置并重新生成 AOT 和预览。 [边配置迁移](../../distribution/docs/user/rule-system-migration.md#参数与编译图)
+
+2026-12-02，升版前的全量验证通过 926 项端到端测试和 2 个子测试。1.8.0 初次构建的 7 项发行验收覆盖 wheel、sdist、解包后的 Python 与 JavaScript 独立运行，以及 Chromium 中的 Loop、Concurrent 和 Global State。
+
+同日用同步后的用户手册重建两个 1.8.0 ZIP。新版变更限于包内手册及其校验清单，内核字节与初次构建一致。两个新版 ZIP 均通过解包后的内核检查，每个 profile 的 19 份文档与当前原稿一致。旧本地 1.8.0 ZIP 已删除。
+
+| 本地包 | 字节数 |
+| --- | ---: |
+| `vibeflow-distribution-1.8.0.zip` | 2,461,323 |
+| `vibeflow-distribution-autonomous-1.8.0.zip` | 2,460,862 |
+
+两份 ZIP 和 `SHA256SUMS-1.8.0.txt` 随 1.8.1 发行转入 `archive/`，校验清单与归档前一致，校验通过。
 
 ## 1.7.3 本地构建
 
@@ -21,7 +66,7 @@ Nodeset 沿用根图的运行模式与工作流选择的插件。从子图定义
 | `vibeflow-distribution-1.7.3.zip` | 2,449,022 |
 | `vibeflow-distribution-autonomous-1.7.3.zip` | 2,448,556 |
 
-两份 ZIP 和 `SHA256SUMS-1.7.3.txt` 位于 `dist/`，校验通过。
+两份 ZIP 和 `SHA256SUMS-1.7.3.txt` 随 1.8.0 构建转入 `archive/`，校验通过。
 
 ## 1.7.1 本地构建
 
@@ -223,7 +268,7 @@ SDK 的声明与实现附属文件共用文件引用解析，正确处理 Window
 
 ## Profile 配置
 
-`distribution/profiles.jsonc` 是 profile 的唯一配置源，schema 为 `vibeflow.distribution-profiles.v2`。路径使用仓库相对形式：prompt 来自 `distribution/prompts/`，发行正文来自 `distribution/docs/overview.md` 与 `distribution/docs/user/`。
+`distribution/profiles.jsonc` 是 profile 的唯一配置源，schema 为 `vibeflow.distribution-profiles.v2`。构建一次读取，装配和验证使用同一份配置。路径相对于仓库根目录。prompt 来自 `distribution/prompts/`，发行正文来自 `distribution/docs/overview.md` 与 `distribution/docs/user/`。
 
 公共文档集进入两个包，每个包选择自己的 profile 协议。发行正文面向业务项目开发者和 AI；内核设计、仓库验证及当前维护规范保留在开发目录。
 
@@ -233,7 +278,7 @@ SDK 的声明与实现附属文件共用文件引用解析，正确处理 Window
 python distribution/build.py
 ```
 
-默认以一个事务发布两个目录和两个确定性 ZIP。构建先在临时目录生成、验证全部 profile；最新 ZIP 留在 dist，被替换的正式 ZIP 才进入 archive；任一阶段失败时不替换旧发行物。
+默认以一个事务发布两个目录和两个确定性 ZIP。构建先在临时目录生成并验证全部 profile，随后发布最新 ZIP、归档被替换的 ZIP，并同步生成 `dist` 和 `archive` 的版本校验清单。任一阶段失败时恢复旧发行物。
 
 单 profile 构建保留给测试和局部验证：
 

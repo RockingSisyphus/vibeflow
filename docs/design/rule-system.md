@@ -51,6 +51,12 @@ Workflow/Nodeset 选择的图规则可读取当前命令取得的图、相关声
 
 公开视图按允许字段构造，不依靠事后删几个键。Targets 内部仍持有完整语言分析资料，实际模块初始化、非法依赖、解析和绑定错误不能因公开视图过滤而漏掉。文件级或跨资源判定应迁入图规则，不能为维持旧检查而放宽 Node 资料边界。公开上下文只读，但可信扩展能自行读取文件系统；这里不是安全沙箱。
 
+### 调用来源与绑定
+
+Target 在已解析的实现视图中提取 `call_sites`，包含位置、调用者、来源、访问链、导入和可知的字面量。在图规则的 `facts["graphs"]` 中，`call_sites` 按定义 ID 索引，`bound_workflow_operations` 按当前图节点 ID 索引，后者来自完整调用路径上的实际绑定。局部规则的选择不影响事实收集。编译器继续解析有效执行锁，是否提示未协调的全局状态由图规则决定。
+
+项目准备层按 `workflow_hosts` 提供 `project` 中的 `source_coverage`、`host_quality`、`call_sites` 和解析问题。项目 Rule 通过 `requires` 共享 `vibeflow.host_launches.v1`。声明直接送到总览，关闭项目规则也能展示。运行时不加载宿主分析器，不将疑似回调关系写入启动清单。
+
 ## 为什么可读背景不等于负责范围
 
 ```text
@@ -85,7 +91,34 @@ B 可以检查 S 在父图中的输入输出和外部连接，内部节点与连
 
 内置 `vibeflow.workflow` 保留用户可见综合能力，采用整体范围的明确 analysis、flow、connectivity、join、nodeset_types、duplicates、planned、review 和 summary 计划。叶检查消费各图分析 Records，保留 `planned_events`、`workflow_review` 及实际归属。handler 不私下递归其他检查。不要为共享分析新增第二个执行状态机或跨范围结果分发系统。
 
+每个图任务按负责的调用路径独立准备事实。共享 Rule 模块按需生成当前图的计划节点事件。planned 负责输出事件记录和通用诊断，Python review 只从同一批事件中取出需要检查的 Python stub。单独选用 review 时也能检查 stub，无需启用 planned 的诊断。分析函数留在宿主进程内。
+
+两个 Target 共用 `vibeflow.workflow_review.v1` 记录格式，summary 原样转交 review 的记录。保留 `{"mainline": {}}` 以兼容已有读取方，Python 原先返回的 `{}` 也补上这一字段。主线诊断始终从 `findings` 读取，不能用该字段是否为空判断有没有警告。
+
 import、static、run 是独立阶段。import 阶段没有伪造编译资料；固定 Plugin 入口及直接导入可能已经初始化，延迟实现则在有效 import 检查之后绑定。首次运行不能重新执行已被调用选择替代的类型规则。独立 Node 查询没有当前调用时才使用类型默认。空规则列表不能绕过原生语法、符号绑定、ABI 或编译错误。
+
+## EdgeType 重构后的内置规则审核
+
+Python 和 JavaScript 各注册 59 个内置 Rule 和 15 个 Ruleset，ID 相同，源码实现与规则选择按 Target 装配。项目级清单单独加载 22 个治理 Rule 和 3 个治理 Ruleset。下表的 ID 均省略 `vibeflow.` 前缀。项目选中的其它插件可用 `inspect-resources --config … --kind rule` 或 `--kind ruleset` 查询实际清单和来源，用 `review-rules --config …` 查有效规则计划。
+
+| 规则职责 | Rule ID | Ruleset 与维护位置 |
+| --- | --- | --- |
+| 调用源码与接口 | `async_lifecycle`、`import_side_effects`、`input_writes`、`maintainability`、`no_side_effects`、`node_architecture`、`node_interface` | `base_lib`、`data_store`、`document`、`global_state`、`io`、`plugin`、`process`、`python_io` 由两端的 `rulesets/standard.py` 装配。`plugin_declaration` 由共用 Rule 支持层装配。 |
+| 协作源码 | `direct_workflow_launch`、`callback_delegation` | 内置 Node 局部规则集，BaseLib 只加入前者。 |
+| 协作与锁 | `workflow.operation_declaration`、`workflow.operation_target`、`workflow.global_state_lock` | `workflow`，由 `rule_support/coordination.py` 实现。 |
+| 宿主范围与启动 | `project.{source_coverage,launch_analysis,launch_registration,hidden_coordination,host_files}` | `project.default` 选择前四项，最后一项按需选择。 |
+| 实现边界 | `implementation.node`、`implementation.base_lib`、`implementation.dependency_chain` | 共用声明，Target 提供实现事实。 |
+| 工作流与 Nodeset | `workflow`、`workflow.analysis`、`workflow.connectivity`、`workflow.duplicates`、`workflow.flow`、`workflow.join`、`workflow.nodeset_types`、`workflow.planned`、`workflow.review` | `workflow`。声明和计划在 `rule_support/workflow.py`，图分析在 `quality_support/workflow_rules/`。 |
+| 源码质量 | `quality.{files,dependencies,structure,duplicates}`、`graph.source.{files,dependencies,structure,duplicates}` | `quality.source` 与图范围可选 Rule 读取各自的源码事实，复用 `rule_support/source_quality.py` 的分析。 |
+| 项目治理 | `project.{dependencies,layout,packages,plugin_ownership,shared_resources,structure}` | `project.default`。 |
+| Root 治理 | `root.{dependencies,duplicates,files,layout,nodesets,packages,plugin_ownership,resource_duplicates,resource_independent,resource_plugins,resource_references,resource_use,resource_visibility,resources,structure}` | `root.default`、`root.resource_usage`，由 `rule_support/governance.py` 装配。 |
+| Loop | `loop.termination` | `loop`。Rule 与 Ruleset 和循环的机制一同由 Loop 插件贡献。 |
+
+边相关的可达性、连通性、输入和分流汇合检查由通用 `workflow` 规则负责。它们从编译结果读取调度、传输、可选性、允许转发的输出键与边条件，自定义边按相同事实参与。诊断中的路线使用有效 EdgeType 的记录，能区分同一对端点间的不同连线。源码、实现和治理规则按各自的资源作用域工作。
+
+缺少调度路径由 `workflow.flow` 诊断，`workflow.review` 的主线分析聚焦确实或可能并发的分流是否汇合。缺少必需输入使用 `GRAPH.DATA.MISSING_DIRECT_PROVIDER`。`optional_one` 和 `all` 输入分别允许空值与空列表。汇合的前驱数只计调度，必需输入由运行时等待独立的传输。单调度前驱的 `all` 和无匹配载荷的纯传输边属于告警。可产生事件等其它动作的边可以在没有匹配载荷时完成这些动作。
+
+EdgeType 的端点、解析和声明事实由配置绑定与编译处理。运行时核对边处理函数返回的触发、输出和事件是否符合声明。Concurrent 的任务拓扑和收束条件属于构建其执行计划时要满足的插件约束。以后新增只适用于某一种 EdgeType 的可选检查时，由定义该边的插件贡献 Rule 和需要组合的 Ruleset，按现有图规则选择启用。
 
 ## 目录与职责
 
@@ -106,7 +139,7 @@ targets/shared/
   rule_support/    共用算法、政策、Records 与装配辅助
 ```
 
-共用支持层不贡献资源声明；声明来源属于对应 Target。Core 不依赖 Target，不预置具体规则或质量阈值。Node 的流程类别与公共 Descriptor 模型仍属于 Core 的工作流契约，Node 声明入口和语言实现协议属于 Target。根目录 `repo_check/` 是不导入 VibeFlow 的独立仓库自检工具。
+共用支持层提供通用规则声明、算法和计划，由 Target 装配标准插件和语言实现。FlowKind 插件可以贡献自身的 Rule 和 Ruleset。Core 提供图事实、公共 Descriptor 和规则装配契约。根目录 `repo_check/` 是独立的仓库自检工具。
 
 
 ```text

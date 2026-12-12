@@ -103,7 +103,9 @@ class StaticWorkflowEmitter:
         indices = {name: index for index, name in enumerate(nodes)}
         outgoing = {name: [] for name in nodes}
         edges = {}
-        for route in workflow.routes:
+        runtime_ids = {}
+        for route, recorded in zip(workflow.routes, payload["routes"], strict=True):
+            runtime_ids[route] = recorded["runtime_id"]
             if route.schedule:
                 pair = (route.source, route.target)
                 edges.setdefault(pair, len(edges))
@@ -111,7 +113,7 @@ class StaticWorkflowEmitter:
         descriptors, params, children = [], [], {}
         for index, (node, raw) in enumerate(zip(nodes.values(), payload["nodes"], strict=True)):
             descriptors.append(self._node(
-                node, raw, outgoing[node.id], nodes, indices, edges, workflow.entry_mode,
+                node, raw, outgoing[node.id], nodes, indices, edges, runtime_ids, workflow.entry_mode,
             ))
             params.append(dict(node.params))
             if node.subplan is not None:
@@ -132,17 +134,23 @@ class StaticWorkflowEmitter:
         self.calls.append((self.block_indices[key], workflow.workflow_id, self.data.share(params), children))
         return call
 
-    def _node(self, node, raw, routes, nodes, indices, edges, mode):
-        outgoing = [
-            (
-                indices[route.target],
-                edges[(route.source, route.target)] if route.schedule else None,
-                self.data.share([port.type for port in nodes[route.target].requires]) if route.transfer else None,
+    def _node(self, node, raw, routes, nodes, indices, edges, runtime_ids, mode):
+        from vibeflow.core.edge_facts import TARGET_INPUT
+
+        outgoing = []
+        for route in routes:
+            plan = route.source_plan
+            required = {port.type for port in nodes[route.target].requires}
+            allowed = [port.key for port in node.provides if port.type in required and plan.transfers_output(port.key)]
+            facts = {item.fact: item for item in plan.produces}
+            outgoing.append((indices[route.target], edges.get((route.source, route.target)) if route.schedule else None,
                 self.data.share(route.condition.to_dict()) if route.condition is not None else None,
-            )
-            for route in routes
-        ]
-        target_count = len({target for target, edge, _, _ in outgoing if edge is not None})
+                Expression(self.binding_expressions[runtime_ids[route]]), self.data.share({
+                    "outputs": allowed, "config": plan.config.to_value(), "optionalTrigger": plan.optional_trigger,
+                    "mustDeliver": TARGET_INPUT in facts and not facts[TARGET_INPUT].optional,
+                    "events": [name.removeprefix("event.") for name in facts if name.startswith("event.")],
+                })))
+        target_count = len({route.target for route in routes if route.schedule})
         description = {
             "id": node.id,
             "definition_id": node.definition_id,

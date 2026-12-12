@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -25,14 +26,12 @@ def main(argv: Sequence[str] | None = None, *, workspace=None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     args._workspace = workspace
-    from vibeflow.tooling.application.project_quality import handle_quality_check
     handlers = {
         "build": handle_build,
         "validate": handle_validate,
         "inspect-config": handle_inspect_config,
         "export-architecture": handle_export_architecture,
         "review": handle_review,
-        "quality-check": handle_quality_check,
     }
     handler = handlers.get(args.command)
     if handler is None:
@@ -69,9 +68,6 @@ def add_audit_parsers(subparsers: argparse._SubParsersAction) -> None:
     _add_audit_input(review)
     review.add_argument("--preview-root", help="override offline preview directory")
 
-    from vibeflow.tooling.application.project_quality import add_quality_parser
-    add_quality_parser(subparsers)
-
 
 def _add_audit_input(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--workspace", required=True)
@@ -90,6 +86,8 @@ def add_build_parser(subparsers: argparse._SubParsersAction) -> None:
         help="workspace vibeflow_config.jsonc path",
     )
     build.add_argument("--config", required=True, help="workflow JSONC path")
+    build.add_argument("--also", action="append", nargs=2, metavar=("CONFIG", "OUT_DIR"), default=[],
+                       help="build another workflow in the same command (repeatable)")
     build.add_argument("--target", required=True, choices=("browser", "node"))
     build.add_argument(
         "--profile",
@@ -123,41 +121,71 @@ def add_build_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def handle_build(args: argparse.Namespace) -> int:
-    from vibeflow.tooling.application.javascript.build import (
-        ProjectBuildRequest,
-        build_project_aot,
+    from vibeflow.tooling.application.javascript.build import ProjectBuildRequest
+
+    request = ProjectBuildRequest(
+        workspace=args._workspace or Path(args.workspace),
+        config=Path(args.config),
+        out_dir=Path(args.out_dir),
+        target=args.target,
+        profile=args.profile,
+        workflow_id=args.workflow_id,
+        entry_name=args.entry_name,
+        sourcemap=args.sourcemap,
+        replace=args.replace,
+        html_template=Path(args.html_template) if args.html_template else None,
+        app_entry=Path(args.app_entry) if args.app_entry else None,
+        node_command=args.node_command,
+        preview_root=args.preview_root,
     )
+    if not args.also:
+        report = _build_payload(request)
+    else:
+        requests = [request, *(replace(request, config=Path(config), out_dir=Path(output), workflow_id="")
+                               for config, output in args.also)]
+        report = _batch_build_payload(requests)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return int(report["status"] == "ERROR")
+
+
+def _batch_build_payload(requests):
+    output_dirs = [Path(item.out_dir).expanduser().resolve() for item in requests]
+    if len(set(output_dirs)) != len(output_dirs):
+        return add_result_scope({
+            "status": "ERROR", "code": "VF_BATCH_OUTPUT_DUPLICATE",
+            "error": "Each workflow in a build batch must have its own output directory.", "builds": [],
+        }, "vibeflow_build", checked_ids=())
+
+    source_caches = {}
+    builds = []
+    status = "PASS"
+    for request in requests:
+        payload = _build_payload(request, source_caches=source_caches)
+        builds.append({"config": str(Path(request.config).expanduser().resolve()),
+                       "out_dir": str(Path(request.out_dir).expanduser().absolute()), **payload})
+        if payload["status"] == "ERROR":
+            status = "ERROR"
+            break
+        if payload["status"] == "CONCERNS":
+            status = "CONCERNS"
+    return add_result_scope({"status": status, "builds": builds}, "vibeflow_build",
+                            checked_ids=() if status == "ERROR" else None)
+
+
+def _build_payload(request, *, source_caches=None):
+    from vibeflow.tooling.application.javascript.build import build_project_aot
 
     try:
-        result = build_project_aot(
-            ProjectBuildRequest(
-                workspace=args._workspace or Path(args.workspace),
-                config=Path(args.config),
-                out_dir=Path(args.out_dir),
-                target=args.target,
-                profile=args.profile,
-                workflow_id=args.workflow_id,
-                entry_name=args.entry_name,
-                sourcemap=args.sourcemap,
-                replace=args.replace,
-                html_template=(
-                    Path(args.html_template) if args.html_template else None
-                ),
-                app_entry=Path(args.app_entry) if args.app_entry else None,
-                node_command=args.node_command,
-                preview_root=getattr(args, "preview_root", None),
-            )
-        )
+        result = build_project_aot(request, source_caches=source_caches)
     except Exception as exc:
         payload = _error_payload(exc, default_code="VF_BUILD_FAILED")
-        print(json.dumps(add_result_scope(payload, "vibeflow_build", checked_ids=()), ensure_ascii=False, indent=2))
-        return 1
+        return add_result_scope(payload, "vibeflow_build", checked_ids=())
 
     payload = {
         "status": "PASS",
         "workflow_id": result.prepared.plan.workflow_id,
-        "target": args.target,
-        "profile": args.profile,
+        "target": request.target,
+        "profile": request.profile,
         "out_dir": str(result.out_dir),
         "entry": str(result.entry),
         "manifest": str(result.manifest),
@@ -171,9 +199,7 @@ def handle_build(args: argparse.Namespace) -> int:
         payload["warnings"] = [
             dict(item) for item in warnings
         ]
-    payload = add_result_scope(payload, "vibeflow_build")
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
+    return add_result_scope(payload, "vibeflow_build")
 
 
 def handle_validate(args: argparse.Namespace) -> int:
@@ -488,7 +514,6 @@ __all__ = [
     "handle_build",
     "handle_export_architecture",
     "handle_inspect_config",
-    "handle_quality_check",
     "handle_review",
     "handle_validate",
     "main",

@@ -3,11 +3,19 @@
 from vibeflow.core.compiler import GraphCompileError
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.descriptors.contributions import ContributionBuilder
+from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
 from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
 from vibeflow.core.flow import ENTRY_MODE_ASYNC, GraphConfigError, JOIN_POLICY_ALL
-from vibeflow.core.flow_kinds import CompositeBinding, FlowCompiler, FlowExecution, FlowKindDescriptor
+from vibeflow.core.flow_kinds import CompositeBinding, FlowCompiler, FlowExecution, FlowKindDescriptor, LinkedRelation
 from vibeflow.core.readiness import incoming_routes, input_seed_nodes
 from vibeflow.targets.shared.rule_support.plugin import BuiltinPlugin
+
+
+MANAGES = EdgeTypeDescriptor("vibeflow.edge.concurrent_manages", "可管理任务", presentation={
+    "line": {"stroke": "#2463a9", "width": 2, "dash": [6, 4], "arrow": "open"},
+    "show_label": False, "routing": "right",
+    "notes": ["外层并发回调可以查看、等待和取消这一路任务。"],
+})
 
 
 def bind_group(call, child, _descriptor):
@@ -21,7 +29,7 @@ def bind_group(call, child, _descriptor):
     incoming, outgoing = ({name: set() for name in nodes} for _ in range(2))
     schedule = tuple(edge for edge in body.edges if edge.schedule)
     for edge in schedule:
-        if edge.condition is not None:
+        if edge.condition is not None or edge.optional_trigger:
             invalid("managed dispatch and settlement edges must be unconditional")
         incoming[edge.target].add(edge.source)
         outgoing[edge.source].add(edge.target)
@@ -40,11 +48,13 @@ def bind_group(call, child, _descriptor):
     available_at_end = set()
     if end in input_seed_nodes(nodes, incoming_routes(schedule), {start}):
         available_at_end.update(port.type for port in body.inputs if port.required)
-    if any(edge.transfer and edge.source == start and edge.target == end and edge.condition is None for edge in body.edges):
-        available_at_end.update(port.type for port in nodes[start].provides)
+    for edge in body.edges:
+        if edge.source == start and edge.target == end and edge.condition is None and not edge.optional_transfer:
+            available_at_end.update(port.type for port in nodes[start].provides if edge.transfers_output(port.key))
     if any(item.cardinality == CARDINALITY_EXACTLY_ONE and item.type not in available_at_end for item in nodes[end].requires):
         invalid("the all-join end must accept branches that settle without output")
-    return CompositeBinding(options={"tasks": list(tasks)})
+    return CompositeBinding(options={"tasks": list(tasks)},
+                            relations=tuple(LinkedRelation(MANAGES, (task,)) for task in tasks))
 
 
 def plan_group(context):
@@ -62,6 +72,7 @@ def plan_group(context):
 def concurrent_plugin(source, runtime):
     builder = ContributionBuilder("vibeflow.flow_kind.concurrent", source=source)
     builder.add(FlowKindDescriptor("concurrent"))
+    builder.add(MANAGES)
     builder.add(NodeTypeDescriptor("vibeflow.type.concurrent", display_name="Concurrent",
                                    flow_kind="concurrent", rulesets=("vibeflow.process",),
                                    presentation={"shape": "chamfer-rect"}))

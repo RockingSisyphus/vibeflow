@@ -5,11 +5,14 @@ import json
 
 from vibeflow.core.contracts import DataEnvelope, DataRequirement, RunResult
 from vibeflow.targets.python.runtime.errors import PipelineRuntimeError, normalize_delegate_cli_system_exit
+from .summaries import summarize_mapping
 from .errors import finish_actions, preserve_failure
 
 
 class RuntimeTraceMixin:
     def _record_type_resolution(self, frame: NodeFrame, requirement: DataRequirement, matches: list[DataEnvelope]) -> None:
+        if self.runtime_options.trace == "off":
+            return
         self._record_runtime_event(
             "type_resolve",
             frame.id,
@@ -82,6 +85,21 @@ class RuntimeTraceMixin:
             if owns_trace_sink:
                 self._trace_sink = None
 
+    def _record_node_output(self, kind, node_name, definition_id, *, outputs, **event):
+        """Return a full summary only when an after_node hook will use it."""
+        if not self._hook_plan.after_node:
+            self._record_runtime_event(kind, node_name, definition_id, outputs=outputs, **event)
+            return None
+
+        summary = summarize_mapping(outputs)
+        # The trace is serialized synchronously before the hook gets ownership.
+        trace_summary = summary
+        if not self.runtime_options.summary_keys:
+            trace_summary = {port: {k: v for k, v in item.items() if k != "keys"}
+                             for port, item in summary.items()}
+        self._record_runtime_event(kind, node_name, definition_id, output_summary=trace_summary, **event)
+        return summary
+
     def _record_runtime_event(
         self,
         kind: str,
@@ -90,6 +108,8 @@ class RuntimeTraceMixin:
         *,
         input_summary: Mapping[str, object] | None = None,
         output_summary: Mapping[str, object] | None = None,
+        inputs: Mapping[str, object] | None = None,
+        outputs: Mapping[str, object] | None = None,
         elapsed_ms: float | None = None,
         failure: str = "",
         details: Mapping[str, object] | None = None,
@@ -101,10 +121,16 @@ class RuntimeTraceMixin:
         if self.runtime_options.trace == "boundary" and not boundary and kind not in {"run_start", "run_end", "business_exit", "nodeset_enter", "nodeset_exit", "nodeset_failed", "node_failed", "planned_stub", "block_enter", "block_exit", "block_failed", "type_resolve", "lock_wait", "lock_acquired", "lock_released"}:
             return
         event: dict[str, object] = {"kind": kind, "node": node_name, "type": definition_id}
+        # Filter first. Even a discarded summary can sort millions of keys.
+        keys = self.runtime_options.summary_keys
         if input_summary is not None:
             event["input_summary"] = dict(input_summary)
         if output_summary is not None:
             event["output_summary"] = dict(output_summary)
+        if inputs is not None:
+            event["input_summary"] = summarize_mapping(inputs, include_mapping_keys=keys)
+        if outputs is not None:
+            event["output_summary"] = summarize_mapping(outputs, include_mapping_keys=keys)
         if elapsed_ms is not None:
             event["elapsed_ms"] = elapsed_ms
         if failure:

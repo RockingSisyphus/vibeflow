@@ -80,76 +80,64 @@
       {
         "from": "start",
         "to": "u",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "start",
         "to": "v",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "u",
         "to": "compare",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "v",
         "to": "compare",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "u",
         "to": "left",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "v",
         "to": "right",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "compare",
         "to": "left",
-        "when": "route == 'left'",
-        "schedule": true,
-        "transfer": true
+        "config": {"when": "route == 'left'"},
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "compare",
         "to": "right",
-        "when": "route == 'right'",
-        "schedule": true,
-        "transfer": true
+        "config": {"when": "route == 'right'"},
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "left",
         "to": "left_end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "right",
         "to": "right_end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "u",
         "to": "left_end",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "u",
         "to": "right_end",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       }
     ],
     "outputs": [

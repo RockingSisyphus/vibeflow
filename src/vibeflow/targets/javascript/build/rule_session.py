@@ -16,7 +16,7 @@ from vibeflow.targets.shared.rule_support.workflow import graph_subject_facts, g
 from vibeflow.core.rules import RuleContext, RuleRecord, RuleResult, compile_ruleset, execute_rule_plan, RuleGraphError, rule_graph_error_finding
 from vibeflow.core.rules.models import plain
 from vibeflow.core.rules.selection import resolve_node_selection
-from vibeflow.core.rules.planning import graph_rule_subjects, graph_rule_tasks, scoped_graph
+from vibeflow.core.rules.planning import graph_rule_subjects, plan_graph_rules, scoped_graph
 from vibeflow.targets.shared.rule_support.source_quality import bound_source_quality_defaults
 from vibeflow.targets.shared.quality_support import SourceQualityFacts, QualityPolicy
 from vibeflow.core.flow import STATUS_PLANNED
@@ -357,6 +357,7 @@ def run_javascript_rules(
             selected = descriptor.rulesets if kind != "node" else tuple(ref for value in selections.values() for ref in value.references)
             local_sources = []
             local_quality = None
+            call_sites = ()
             if evaluate_sources and source_files:
                 # Freeze the real import closure before any trusted Rule executes.
                 # Fact extraction with no selected topics performs no review judgement.
@@ -366,6 +367,7 @@ def run_javascript_rules(
                     "importPolicy": driver_import_policy(view_policy)}, package_root=str(package_root), node_command=node_command)
                 local_sources = plain(extracted.local_sources)
                 local_quality = extracted.local_quality
+                call_sites = extracted.call_sites
                 for item in extracted.findings:
                     findings.append(HealthFinding(code=item["code"], severity=item.get("severity", "error"),
                         object_type="file", object_id=item.get("file", ""), message=item.get("message", ""),
@@ -378,12 +380,12 @@ def run_javascript_rules(
                     and (Path(item["path"]).is_relative_to(project_root) or any(owner.get("path") == item["path"] for owner in view_policy.get("owners", ()))))
             # Ownership is catalog metadata; only the reached source closure is read.
             source_policy = closure_import_policy(import_policy or {}, catalogs, sources, project_root=project_root, target=target)
-            source_parts = {"sources":sources,"source_files":source_files,
+            source_parts = {"call_sites":call_sites,"sources":sources,"source_files":source_files,
                 "source_owners":plain(source_policy.get("owners",())),
                 "import_policy":driver_import_policy(source_policy)}
             source_view = background.derive(source_parts)
             facts = source_view.facts
-            source_scopes[definition_id] = {key: plain(facts[key]) for key in ("sources", "source_files", "source_owners")}
+            source_scopes[definition_id] = {key: plain(facts[key]) for key in ("sources", "source_files", "source_owners", "call_sites")}
             subject_results = []
             # Call rules keep callpoint identity; source rules receive the exact target,
             # source path and export identity for the engine's optional source cache.
@@ -392,7 +394,7 @@ def run_javascript_rules(
                 local_paths = {item["path"] for item in local_sources}
                 local_owners = [owner for owner in facts["source_owners"] if owner["path"] in local_paths
                     and (owner["kind"] != "node" or owner["id"] == resource_id)]
-                public_facts = {"sources": local_sources, "source_files": [file for file in source_files if file in local_paths],
+                public_facts = {"call_sites":call_sites,"sources": local_sources, "source_files": [file for file in source_files if file in local_paths],
                     "node_definitions": {resource_id: snapshot[resource_id]}, "source_owners": local_owners,
                     "evaluate_sources": evaluate_sources}
                 if local_quality is not None:
@@ -464,13 +466,13 @@ def run_javascript_rules(
                                 {path: tuple(records) for path, records in call_records.items()}, source_scopes, tuple(choices))
 
 
-def run_javascript_workflow_rules(graph: Any, catalogs: Any, *, compiled_by_path: Mapping[tuple[str, ...], Any], node_report: JavascriptRuleReport, project_root: Path, package_root: Path, target: str = "javascript", node_command: str = "node", evaluate_sources: bool = True, rule_defaults: Mapping[str, Mapping[str, Any]] | None = None, quality_policy: QualityPolicy | None = None, phase: str = "static", compiled_nodeset_types: Mapping[str, Any] | None = None) -> JavascriptRuleReport:
+def run_javascript_workflow_rules(graph: Any, catalogs: Any, *, compiled_by_path: Mapping[tuple[str, ...], Any], node_report: JavascriptRuleReport, project_root: Path, package_root: Path, target: str = "javascript", node_command: str = "node", evaluate_sources: bool = True, rule_defaults: Mapping[str, Mapping[str, Any]] | None = None, quality_policy: QualityPolicy | None = None, phase: str = "static", compiled_nodeset_types: Mapping[str, Any] | None = None, bindings=None) -> JavascriptRuleReport:
     """Execute Core's range plan; native compilation remains independent."""
     results, findings = dict(node_report.results), list(node_report.findings)
-    from vibeflow.core.rules.planning import graph_rule_selections
+    graph_choices, tasks = plan_graph_rules(graph, {item.id: item for item in catalogs.rulesets})
     choices = (*node_report.selections, *({"kind":"graph", "owner":subject.owner,
         "call_path":subject.call_path, "declaration_only":subject.declaration_only, "selection":choice.to_dict()}
-        for subject,choice in graph_rule_selections(graph, {item.id:item for item in catalogs.rulesets})))
+        for subject,choice in graph_choices))
     metrics = {(key, tuple(execution.scope.get("call_path", ()))):plain(record.value)
         for key, executions in node_report.results.items() for execution in executions
         for returned in execution.results.values() for record in returned.records.values()
@@ -478,11 +480,12 @@ def run_javascript_workflow_rules(graph: Any, catalogs: Any, *, compiled_by_path
     def compiled_for(subject):
         return ((compiled_nodeset_types or {}).get(subject.owner.removeprefix("nodeset:"))
             if subject.declaration_only else compiled_by_path.get(subject.call_path))
+    sites = {key: scope["call_sites"] for key, scope in node_report.source_scopes.items()}
     def graph_facts(task, subject):
         current = scoped_graph(task, subject)
         measured = {node.id:metrics[(node.definition_id, (*subject.call_path, node.id))]
             for node in current.nodes if (node.definition_id, (*subject.call_path, node.id)) in metrics}
-        return {**graph_subject_facts(subject, current, measured),
+        return {**graph_subject_facts(subject, current, measured, bindings=bindings, sites=sites),
             **({"compiled": compiled_for(subject)} if phase != "import" else {})}
     for choice in choices:
         if choice["kind"] == "graph":
@@ -493,7 +496,7 @@ def run_javascript_workflow_rules(graph: Any, catalogs: Any, *, compiled_by_path
     owners = {json.dumps(owner, sort_keys=True): owner for scope in node_report.source_scopes.values() for owner in scope["source_owners"]}
     with ExitStack() as stack:
         session = _check_session(stack, catalogs=catalogs, project_root=project_root, package_root=package_root, node_command=node_command, target=target)
-        for task in graph_rule_tasks(graph, {item.id: item for item in catalogs.rulesets}):
+        for task in tasks:
             subject = task.subject
             if phase != "import" and compiled_for(subject) is None:
                 continue

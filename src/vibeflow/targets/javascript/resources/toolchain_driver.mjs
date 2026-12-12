@@ -40,6 +40,9 @@ async function packageTools(packageRoot, { requireEsbuild = true } = {}) {
 const packageCache = new Map();
 
 async function dispatch(request, session = null) {
+  // A new file may satisfy an import which failed in the previous command.
+  // Force a fresh project snapshot even when all previously read files match.
+  if (session && request.newCommand) session.reset();
   const packageRoot = path.resolve(request.packageRoot);
   const requireEsbuild = request.command === "build";
   const toolsKey = JSON.stringify([packageRoot, requireEsbuild]);

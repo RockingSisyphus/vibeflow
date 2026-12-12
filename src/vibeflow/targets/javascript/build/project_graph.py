@@ -43,8 +43,8 @@ class PreparedCallGraph:
     def used_nodes(self):
         return {descriptor.id: descriptor for descriptor in self.node_calls.values()}
 
-    def prepare_plan(self, *, package_root, node_command, workflow_id=None, source_by_definition=None):
-        """Return the plan and runtime bindings for the caller's check scope."""
+    def prepare_plan(self, *, workflow_id=None, source_by_definition=None):
+        """Return the plan and resolved runtime files for the caller's audit."""
         plan = compile_graph_plan(
             self.graph, self.compiled, workflow_id=workflow_id, source_by_definition=source_by_definition,
             compiled_by_path=self.compiled_by_path, call_configs=self.configs.calls,
@@ -65,21 +65,6 @@ class PreparedCallGraph:
             )
         except AotPlanError as error:
             raise ProjectBuildError(error.code, str(error)) from error
-        if runtime_sources:
-            from vibeflow.targets.javascript.build.toolchain import AotToolchainError, run_audit_driver
-
-            scopes = {call.flow_runtime for block in plan.blocks for call in block.nodes if call.flow_runtime is not None}
-            try:
-                run_audit_driver({
-                    "typecheckFiles": list(dict.fromkeys(path for path, _ in runtime_sources.values())),
-                    "flowRuntimeExports": [
-                        {"module": module, "export": exported, "scope": source in scopes}
-                        for source, (module, exported) in runtime_sources.items()
-                    ],
-                    "flowRuntimeAsyncCleanup": plan.entry_mode == "async",
-                }, package_root=package_root, node_command=node_command)
-            except AotToolchainError as error:
-                raise ProjectBuildError(error.code, str(error), diagnostics=error.diagnostics) from error
         return plan, runtime_sources
 
 

@@ -24,12 +24,12 @@
       }
     ],
     "edges": [
-      {"from": "start", "to": "sum_squares", "schedule": true, "transfer": true},
-      {"from": "start", "to": "difference", "schedule": true, "transfer": true},
-      {"from": "difference", "to": "absolute_gap", "schedule": true, "transfer": true},
-      {"from": "sum_squares", "to": "combine", "schedule": true, "transfer": true},
-      {"from": "absolute_gap", "to": "combine", "schedule": true, "transfer": true},
-      {"from": "combine", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "sum_squares", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "start", "to": "difference", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "difference", "to": "absolute_gap", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "sum_squares", "to": "combine", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "absolute_gap", "to": "combine", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "combine", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {"type": "formula.square_gap", "as": "square_gap", "cardinality": "exactly_one", "display_name": "平方与差距项"}

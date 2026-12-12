@@ -103,72 +103,61 @@
       {
         "from": "start",
         "to": "choose",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "choose",
         "to": "square",
-        "schedule": true,
-        "transfer": true,
-        "when": "group == 'expanded'"
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "config": {"when": "group == 'expanded'"}
       },
       {
         "from": "choose",
         "to": "product",
-        "schedule": true,
-        "transfer": true,
-        "when": "group == 'expanded'"
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "config": {"when": "group == 'expanded'"}
       },
       {
         "from": "choose",
         "to": "race",
-        "schedule": true,
-        "transfer": true,
-        "when": "group == 'managed'"
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "config": {"when": "group == 'managed'"}
       },
       {
         "from": "choose",
         "to": "offset",
-        "schedule": true,
-        "transfer": false,
-        "when": "group == 'managed'"
+        "edge_type": "vibeflow.edge.schedule",
+        "config": {"when": "group == 'managed'"}
       },
       {
         "from": "square",
         "to": "expanded_join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "product",
         "to": "expanded_join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "race",
         "to": "managed_join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "offset",
         "to": "managed_join",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "expanded_join",
         "to": "end",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "managed_join",
         "to": "end",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       }
     ],
     "outputs": [

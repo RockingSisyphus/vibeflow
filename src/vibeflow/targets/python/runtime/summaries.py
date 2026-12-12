@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Mapping
 
 
-def summarize_mapping(values: Mapping[str, object]) -> dict[str, object]:
-    return {str(key): summarize_value(value) for key, value in values.items()}
+def summarize_mapping(values: Mapping[str, object], *, include_mapping_keys: bool = True) -> dict[str, object]:
+    return {str(key): summarize_value(value, include_mapping_keys=include_mapping_keys) for key, value in values.items()}
 
 
 def summarize_value(value: object, *, include_mapping_keys: bool = True, mark_paths: bool = False) -> dict[str, object]:

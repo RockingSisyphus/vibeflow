@@ -27,7 +27,7 @@ Core 接收可移植声明、源码定位与事实，将 Config 和资源契约�
 
 ## 唯一有效图
 
-Core 在拓扑分析前解析调用契约。资源准备从所选 Plugin 的目录绑定 NodeType 引用的 FlowKind。Core 调用与 FlowKind 绑定的声明校验、图分析和执行规划。Python 和 JavaScript 从各自的 `flow_kinds/` 加载随包安装的插件。每个插件负责本 Target 的类型声明、编译回调和需要的执行实现。Core 与 Targets 共用编译契约和公共计划。跨 Target 的项目清点保存未绑定的类型声明，所选 Target 在 root 和 Workflow 资源准备时绑定类型。NodeType 继续提供局部规则和外观默认值。业务 Node 声明契约、实现、completion 和操作清单。Loop 的两端实现只使用业务 Node 返回的循环选项。
+Core 在拓扑分析前解析调用契约。资源准备从所选 Plugin 的目录绑定 NodeType 引用的 FlowKind。Core 调用与 FlowKind 绑定的声明校验、图分析和执行规划。Python 和 JavaScript 从各自的 `flow_kinds/` 加载插件的注册入口并绑定本语言的执行实现。Loop 和 Concurrent 的共同类型声明和图约束由 `extensions/` 提供。Core 与 Targets 共用编译契约和公共计划。跨 Target 的项目清点保存未绑定的类型声明，所选 Target 在 root 和 Workflow 资源准备时绑定类型。NodeType 继续提供局部规则和外观默认值。业务 Node 声明契约、实现、completion 和操作清单。Loop 的两端实现只使用业务 Node 返回的循环选项。
 
 Core 将 `link` 绑定到使用同一种公共执行计划的子图。计划依据子图契约提供输入键和多值输入项。链接单个 Node 时，声明为 `all` 的端口接收一组值。链接 Nodeset 时，公开端口的值保持原样。Target 负责将这些事实转为本语言的输入表示，并使用同一个链接执行入口落实映射、子图执行及外层输出校验。
 
@@ -39,23 +39,27 @@ Core 将 `link` 绑定到使用同一种公共执行计划的子图。计划依�
 
 编译结果携带有效图和编译拓扑。Runtime、AOT、review、Architecture 和静态检查消费同一份有效事实，避免调用点与类型登记形成两套真相。
 
+连边使用插件贡献的 EdgeType。资源准备绑定实例参数和可执行事实，图规则通过调度、传输和可选性分析跨边关系，Target 根据处理函数的返回结果执行具体路线。外观规则由同一类型贡献，经 Architecture 解析后交给 HTML。各阶段的实现位置见[边类型](edge-types.md)。
+
 一次操作中，Core 按定义可见范围和实际端口契约共享 Nodeset 定义表，根图和子图分别编译拓扑。两个 Target 将调用路径上的参数和规则效果绑定到相应的调用。编译命名入口时，Core 保存已校验的节点、路由和有效端口。规则检查、计划生成、架构输出和源码运行直接读取该结果。Python AOT 的原生快照通过引用保存共用的定义，公共计划保留各个调用路径及其参数。
 
 公共 `pipeline.inputs` 的每项必须声明布尔 `required`。Core 是输入合同的权威，portable plan 直接投影 key、type、required 及顺序；低层 supplied 输入也必须与原声明一致。Python 原生 Runtime 与 JavaScript 执行都先拒绝未知键，再检查必填键；空声明只接受空对象。Nodeset 和 Loop body 使用同一输入模型，外层 requires/provides 继续使用 cardinality，不互相替代。
 
 ## 公共计划
 
-Workflow ABI 版本见[版本表](../../distribution/docs/user/rule-system-migration.md)。公共计划保存稳定 ID、可移植值、端口、声明的边角色、复合调用及插件参数、SourceRef、effect scope 和 execution-lock。Block 保存入口、出口、端口、步数上限、锁和所需 Target 能力。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度边和调用的合流策略派生就绪条件。调用计划保存 `flow_kind` ID、所需 Target 能力及可选执行作用域的源码定位。Target 消费公共拓扑和这些执行事实。Python 的 `ExecutionPlan / NodeFrame` 将 Node 实例、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
+Workflow ABI 版本见[版本表](../../distribution/docs/user/rule-system-migration.md)。公共计划保存端口、复合调用、插件参数、SourceRef、effect scope 和执行锁。路线保存端点、有效参数、条件、`produces` 和运行引用。Block 保存入口、出口、端口、步数上限、锁和所需 Target 能力。命名入口保存起点、可达节点和显式端口覆盖，投影后的 BlockPlan 根据调度事实和调用的合流策略派生就绪条件。调用计划保存 `flow_kind` ID、所需 Target 能力及可选执行作用域的源码定位。Python 用 `ExecutionPlan / NodeFrame` 把实现、全局配置和 stub 来源绑定到公共计划。JavaScript 的 BindingPlan 保存 AOT 生成需要的语言绑定。
 
 公共 `compile_workflow(compilation)` 直接消费 Core 返回的 `CoreCompilation`。命名入口编译保留整图拓扑用于展示，并记录已检查的入口和调用范围。计划只收录对应入口中已经通过执行检查的调用，其他入口的执行事实在展示中为未知。
 
-Python AOT 用公共计划执行，通过原生配置快照支持调用参数覆盖、全局配置和 stub 定位。源码和 AOT 由同一运行入口绑定停止信号、创建运行插件、绑定 Node 实例和释放插件。由调用方注入的插件注册表仍由调用方管理。
+Python AOT 用公共计划执行，通过原生配置快照支持调用参数覆盖、全局配置和 stub 定位。原生快照保存根图和共享的 Nodeset 定义表，参数按实际调用路径绑定。源码和 AOT 由同一运行入口绑定停止信号、创建运行插件、绑定 Node 实例和释放插件。由调用方注入的插件注册表仍由调用方管理。
+
+Python 运行绑定直接保存在执行帧，`ExecutionPlan.block_id` 对应可移植 Block。旧 `PythonBindingPlan`、`PythonCallBinding`、`PythonBindingError` 以及 `ExecutionPlan.binding_plan / python_bindings` 已退役，维护原生执行时以实际计划和帧为准。
 
 Python 和 JavaScript Target 使用相同 Core 语义，但分别声明可执行 feature。Target 不支持的 implemented 语义以稳定 finding 拒绝；planned 内容仍可进入架构审核。
 
 ## 规则与 Node 声明
 
-公开规则模型位于 `vibeflow.core.rules`。`selection/static` 与 `selection/dynamic` 只读选择来源，`selection/resolve.py` 统一默认、继承与完整替代，`planning.py` 统一调用路径、范围与接管边界；Targets 负责语言事实与绑定。内置及所选 Plugin 的 `workflow_default` Ruleset 贡献根默认，不向 Config 递归注入规则。
+公开规则模型位于 `vibeflow.core.rules`。`selection/static` 与 `selection/dynamic` 只读选择来源，`selection/resolve.py` 统一默认、继承与完整替代。`planning.py` 一次解析调用路径上的规则选择和接管边界，供报告、查询和执行任务使用。Targets 负责语言事实与绑定。内置及所选 Plugin 的 `workflow_default` Ruleset 贡献根默认，不向 Config 递归注入规则。
 
 共享层维护共同采用的图、Node 源码、项目质量和治理 Rule 声明，也负责装配内置 Plugin。各 Target 的 `rules/` 提供语言专属实现及绑定，`rulesets/` 提供各自的组合与阶段默认。用户可通过插件贡献规则。Core 执行规则计划，Target 的 `quality/` 准备事实、执行上下文与报告，Tooling 负责项目资源和清单。根目录 `repo_check/` 是独立仓库自检工具。
 
@@ -122,9 +126,9 @@ JavaScript 构建期绑定 Node import，并生成块定义、命名入口、路
 
 ## 展示产物边界
 
-`tooling/application/presentation_targets.py` 负责工作区定位及当次目标事实准备，跨 Target 通过命令边界加载。`tooling/presentation/preview/` 负责从有效图提取节点规则详情、序列化快照及维护索引。数据发布与网页安装分开；`review`、`build` 和 Python 源码运行的生成离线 HTML 审查材料。AOT 产物运行沿用构建时的计划。
+`tooling/application/presentation_targets.py` 协调项目索引的跨 Target 资料准备。`tooling/presentation/preview/` 负责从有效图提取节点规则详情、序列化快照及维护索引。数据发布与网页安装分开。`review`、`build` 和 Python 源码运行生成离线 HTML 审查材料。AOT 产物运行沿用构建时的计划。
 
-HTML 源码在 `tools/workflow-viewer/`，项目根入口由安装生成。当前输出 v9，查看器和索引重建使用同一版本。浏览器从本地快照绘制流程、所用资源与 workflow 关联，按编译端给出的边角色和端口展示。详见[本地预览维护说明](../maintainers/local-preview.md)。
+HTML 源码在 `tools/workflow-viewer/`，项目根入口由安装生成。快照导出、查看器和索引重建使用同一版本。浏览器从本地快照绘制流程、所用资源及 workflow 关联，并按 Architecture 中已解析的样式展示边。 [本地预览维护说明](../maintainers/local-preview.md) · [当前快照版本](../../distribution/docs/user/rule-system-migration.md)
 
 JavaScript 的通信客户端与宿主源码集中在 `targets/javascript/resources/coordination/`，发行时仍交付原公开模块路径。
 

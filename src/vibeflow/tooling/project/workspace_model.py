@@ -38,6 +38,8 @@ class WorkspaceConfig:
     roots: tuple[WorkspaceRoot, ...]
     purpose: str = ""
 
+    workflow_hosts: Mapping[str, Any] = field(default_factory=dict)
+
     def root_by_id(self, root_id: str) -> WorkspaceRoot:
         for root in self.roots:
             if root.id == root_id:

@@ -89,58 +89,49 @@
       {
         "from": "start",
         "to": "prepare",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "prepare",
         "to": "formula",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "prepare",
         "to": "recover",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       },
       {
         "from": "formula",
         "to": "check",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "check",
         "to": "recover",
-        "schedule": true,
-        "transfer": true,
-        "when": "method == 'recovery'"
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "config": {"when": "method == 'recovery'"}
       },
       {
         "from": "check",
         "to": "double",
-        "schedule": true,
-        "transfer": true,
-        "when": "method != 'recovery'"
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "config": {"when": "method != 'recovery'"}
       },
       {
         "from": "recover",
         "to": "double",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "double",
         "to": "offset",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "offset",
         "to": "end",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       }
     ],
     "outputs": [

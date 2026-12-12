@@ -64,7 +64,8 @@ def mixed_dependency_cycles(graph, compiled):
         if edge.source not in nodes or edge.target not in nodes:
             continue
         for provider in nodes[edge.source].provides:
-            transfers[edge.target][provider.type].add(edge.source)
+            if edge.transfers_output(provider.key):
+                transfers[edge.target][provider.type].add(edge.source)
 
     # A call needs one source from each prerequisite group. A group can
     # represent an OR trigger, one all-join predecessor or a required input.

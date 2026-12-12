@@ -43,10 +43,12 @@ def load_workspace_config(path: str | Path) -> WorkspaceConfig:
     if not isinstance(data.get("purpose", ""), str):
         raise WorkspaceConfigError("WORKSPACE.PURPOSE", "project purpose must be a string", {"path":str(workspace_path)})
     roots = _workspace_roots(data.get("roots"), workspace_path=workspace_path)
+    from .workflow_hosts import host_config
     return WorkspaceConfig(
         path=workspace_path,
         root=workspace_path.parent.resolve(),
         roots=tuple(roots),
+        workflow_hosts=host_config(data.get("workflow_hosts", {}), workspace_path),
         purpose=data.get("purpose", ""),
     )
 
@@ -348,7 +350,7 @@ def _project_runtime_value(name: str, value: object, *, path: Path) -> object:
 
 
 def _validate_workspace_keys(data: Mapping[str, Any], path: Path) -> None:
-    unknown = set(data) - {"roots", "purpose"}
+    unknown = set(data) - {"roots", "purpose", "workflow_hosts"}
     if unknown:
         raise WorkspaceConfigError(
             "WORKSPACE.UNKNOWN_FIELD",

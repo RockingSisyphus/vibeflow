@@ -14,7 +14,7 @@ def normalize_resource(declaration, implementation, *, directory, root, workspac
     return declaration.descriptor
 
 
-def source_analysis(workspace, root, workflows, *, node_command, syntax_cache):
+def source_analysis(workspace, root, *, node_command, syntax_cache):
     from vibeflow.targets.javascript.build.quality_source import collect_javascript_quality_facts, _file_fact, _finding_fact
     from vibeflow.targets.shared.quality_support import SourceQualityFacts
     measured = collect_javascript_quality_facts(root.path,
@@ -81,3 +81,20 @@ def governance_handlers(catalogs, rules, *, target_root, node_command):
     finally:
         for session,identity in reversed(opened):
             session.close(identity)
+
+
+def host_sources(workspace, root, files, *, node_command, syntax_cache):
+    """Use the same TS program for import sites, source calls and optional quality checks."""
+    from vibeflow.targets.javascript.build.quality_source import _file_fact, _finding_fact
+    from vibeflow.targets.javascript.build.toolchain import run_quality_facts_driver
+    result = run_quality_facts_driver({"qualityRoot": str(workspace.root), "qualityFiles": list(map(str, files)),
+        "includeCalls": True}, package_root=root.path / root.project_config.get("javascript", {}).get("package_root", "."),
+        node_command=node_command)
+    rows = {Path(workspace.root / row["path"]).resolve(): row for row in result.files}
+    if rows.keys() != set(files):
+        raise ValueError("JavaScript host analysis did not return the requested source set")
+    records = {}
+    for path, row in rows.items():
+        records[path] = {"sites": row.get("sites", ()), "redirects": row.get("redirects", ()),
+            "imports": {item["raw_import"]: item["resolved_path"] for item in row["import_sites"] if item["resolved_path"]}}
+    return records, tuple(map(_file_fact, result.files)), tuple(map(_finding_fact, result.findings))

@@ -21,6 +21,7 @@ python tools/verify_project.py --full --workers 4
 | 中文整数公式 | test_two_workflow_formula.py；三张图的审核与构建、计算应用 | 同步调用返回乘积、三项汇合、复用求差节点与 Nodeset、单独部署独立流程、正负与零值输入 | |
 | Global State 与执行锁 | test_execution.py、test_javascript_execution_locks.py；沙箱源码、构建产物与 Chromium 页面 | 加锁与无锁执行、警告和失败追踪、独立 JS bundle 排队、同步锁冲突和取消后清理 | 手工计划和替身锁对象 |
 | FlowKind 绑定与分流 | test_flow_kinds.py、test_route_roles.py、test_entries.py；SDK、validate、build、架构导出和 Chromium | 调用继承锁、自定义插件约束、NodesetType 字段归属及入口模式继承、引号内比较符的执行、单条条件边和条件数据边样式、混合分流的边对关系及入口切换、分支出口可达性、未选分支不执行、已选分支缺少必需输入时报错、晚到的数据可满足已触发调用 | 内部钩子调用次数、伪造图和预览快照 |
+| EdgeType 插件 | 两端 `comprehensive_math` 的 `custom_edge.jsonc`、test_route_roles.py；SDK、validate、review、Python 源码和两端构建产物 | 自定义边读取连线参数、按阈值触发并交付指定输出、Architecture 与 Chromium 按声明展示、缺失插件和旧字段诊断 | 测试驱动内联生成边插件和数学节点 |
 | 可管理并发 | 两个 managed_concurrency_math 沙箱、test_managed_concurrency.py；Python 源码、两端构建产物及 Chromium 页面 | 等价公式逐项结果、两层管理、普通节点按并发输出选择互斥路线、按条件各启一组并发任务并独立汇合、离线审核验证条件边分组与嵌套展开、内层竞速和失败恢复、向下取消、两层超时、队列取消、单路任务的同步管理、清理顺序与错误、回调失败后的停止范围、正常取消和回调收尾异常的区分、同批路由错误报告、汇合输入、异步入口及链接体可执行边界校验 | 替身调度器、私有任务对象 |
 | 运行观察 | test_observation.py、test_concurrency.py、test_execution.py、test_javascript.py；CLI、实际宿主与页面 | 同步和异步失败钩子触发宿主停止时的主错误、三档 trace、业务开始和清理收据、容量/增量补位、断图拒绝 | 内部活动 frame、缓存和调度计数器 |
 | 展示架构 | test_preview.py、test_layout.py、test_web_app.py；正常 review→真实 Chromium | 可见资源/计划状态、折叠、详情、顺序、历史、缩放、消息交互 | 合成页面、VFLayout/VFModel 调用、控件脚本赋值与隐藏 getter |

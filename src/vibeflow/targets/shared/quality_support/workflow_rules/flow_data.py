@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from vibeflow.core.algorithms import reachable_nodes
 from vibeflow.core.contracts import (
     CARDINALITY_EXACTLY_ONE,
     CARDINALITY_OPTIONAL_ONE,
@@ -9,9 +10,6 @@ from vibeflow.core.contracts import (
 from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.readiness import initial_input_nodes
 from vibeflow.targets.shared.quality_support.workflow_rules.helpers import _data_finding, _provider_source_details
-from vibeflow.targets.shared.quality_support.workflow_rules.runtime_inputs import (
-    append_runtime_requirement_findings, append_data_bypass_payload_findings,
-)
 
 def append_data_contract_warnings(
     graph,
@@ -22,11 +20,11 @@ def append_data_contract_warnings(
     owner: str = "pipeline",
 ) -> None:
     nodes_by_name = {node.id: node for node in graph.nodes}
-    incoming = {node.id: set() for node in graph.nodes}
-    outgoing = {node.id: set() for node in graph.nodes}
+    incoming = {node.id: [] for node in graph.nodes}
+    outgoing = {node.id: [] for node in graph.nodes}
     for edge in compiled.transfer_edges:
-        incoming.setdefault(edge.target, set()).add(edge.source)
-        outgoing.setdefault(edge.source, set()).add(edge.target)
+        incoming.setdefault(edge.target, []).append(edge)
+        outgoing.setdefault(edge.source, []).append(edge)
     condition_keys_by_source: dict[str, set[str]] = {node.id: set() for node in graph.nodes}
     for edge in compiled.edges:
         if edge.condition is not None:
@@ -35,28 +33,24 @@ def append_data_contract_warnings(
     for node in graph.nodes:
         if node.status == STATUS_PLANNED:
             continue
-        _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, state, initial, paths, owner=owner)
-        _append_unconsumed_provider_warnings(node, graph, compiled, outgoing, condition_keys_by_source, state, owner=owner)
-    append_runtime_requirement_findings(
-        graph,
-        compiled,
-        nodes_by_name,
-        state,
-        initial=initial,
-        owner=owner,
-    )
-    append_data_bypass_payload_findings(compiled, nodes_by_name, state, owner=owner)
+        _append_input_findings(node, graph, compiled, nodes_by_name, incoming, state, initial, paths, owner=owner)
+        _append_unconsumed_provider_warnings(node, graph, compiled, nodes_by_name, outgoing,
+                                             condition_keys_by_source, state, owner=owner)
+    _append_empty_transfer_warnings(compiled, nodes_by_name, state, owner=owner)
 
 
-def _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, state, initial, paths, *, owner: str) -> None:
-    direct = [nodes_by_name[name] for name in sorted(incoming.get(node.id, ())) if name in nodes_by_name]
+def _append_input_findings(node, graph, compiled, nodes_by_name, incoming, state, initial, paths, *, owner: str) -> None:
+    routes = incoming.get(node.id, ())
+    direct = [nodes_by_name[name] for name in sorted({edge.source for edge in routes}) if name in nodes_by_name]
     input_types = {item.type for item in graph.inputs} if node.id in initial else set()
     direct_source_details = _provider_source_details(direct)
-    direct_provider_types = sorted({provider["type"] for source in direct_source_details for provider in source["provides"]})
+    selected = {(parent.id, provider) for parent in direct for provider in parent.provides
+                if any(edge.source == parent.id and edge.transfers_output(provider.key) for edge in routes)}
+    direct_provider_types = sorted({provider.type for _, provider in selected})
     for requirement in node.requires:
-        matches = [provider for parent in direct for provider in parent.provides if provider.type == requirement.type]
+        matches = sorted((source for source, provider in selected if provider.type == requirement.type))
         if requirement.type in input_types:
-            matches.append(None)
+            matches.append("pipeline.input")
         base_details = {
             "owner": owner,
             "required_type": requirement.type,
@@ -67,19 +61,16 @@ def _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, stat
             "entry_input_types": sorted(input_types),
         }
         if not matches:
-            state.errors.append(
-                _data_finding(
-                    "GRAPH.DATA.MISSING_DIRECT_PROVIDER",
-                    requirement.type,
-                    f"node '{node.id}' requires type '{requirement.type}' but no direct incoming flow predecessor or entry input provides it",
-                    node=node.id,
-                    severity="error",
-                    details=base_details,
-                )
-            )
+            if requirement.cardinality == CARDINALITY_EXACTLY_ONE:
+                state.errors.append(_data_finding(
+                    "GRAPH.DATA.MISSING_DIRECT_PROVIDER", requirement.type,
+                    f"node '{node.id}' requires type '{requirement.type}' but no incoming transfer or workflow input can deliver it",
+                    node=node.id, severity="error", details={**base_details,
+                        "transfer_incoming": [edge.to_dict() for edge in routes]},
+                ))
             continue
         if requirement.cardinality in {CARDINALITY_EXACTLY_ONE, CARDINALITY_OPTIONAL_ONE} and len(matches) > 1:
-            matched_sources = [_source_name(item, direct) for item in matches]
+            matched_sources = matches
             if paths.sources_exclusive(node.id, matched_sources):
                 continue
             finding = _data_finding(
@@ -89,16 +80,16 @@ def _append_missing_provider_warnings(node, graph, nodes_by_name, incoming, stat
                 node=node.id,
                 details={**base_details, "matched_sources": matched_sources},
             )
-            if _sources_are_cyclic_alternatives(node.id, matched_sources, graph):
+            if _sources_are_cyclic_alternatives(node.id, matched_sources, compiled):
                 state.warnings.append(finding)
-            elif _direct_sources_are_unconditional(node.id, incoming.get(node.id, ()), graph):
+            elif routes and all(edge.condition is None and not edge.optional_transfer for edge in routes):
                 state.errors.append(replace(finding, severity="error"))
             else:
                 state.warnings.append(finding)
 
-def _append_unconsumed_provider_warnings(node, graph, compiled, outgoing, condition_keys_by_source, state, *, owner: str) -> None:
-    nodes_by_name = {item.id: item for item in graph.nodes}
-    downstream = [nodes_by_name[name] for name in sorted(outgoing.get(node.id, ())) if name in nodes_by_name]
+def _append_unconsumed_provider_warnings(node, graph, compiled, nodes_by_name, outgoing, condition_keys_by_source, state, *, owner: str) -> None:
+    routes = outgoing.get(node.id, ())
+    downstream = [nodes_by_name[name] for name in sorted({edge.target for edge in routes}) if name in nodes_by_name]
     is_end = node.id in compiled.flow_topology.exits
     if is_end:
         return
@@ -112,7 +103,8 @@ def _append_unconsumed_provider_warnings(node, graph, compiled, outgoing, condit
             continue
         if provider.type in exported_types:
             continue
-        if not any(provider.type == requirement.type for child in downstream for requirement in child.requires):
+        if not any(edge.transfers_output(provider.key) and provider.type in downstream_required_types.get(edge.target, ())
+                   for edge in routes):
             state.warnings.append(
                 _data_finding(
                     "GRAPH.DATA.UNCONSUMED_PROVIDER",
@@ -123,46 +115,42 @@ def _append_unconsumed_provider_warnings(node, graph, compiled, outgoing, condit
                         "owner": owner,
                         "provider_key": provider.key,
                         "provider_type": provider.type,
-                        "downstream_nodes": sorted(outgoing.get(node.id, ())),
+                        "downstream_nodes": sorted(downstream_required_types),
                         "downstream_required_types": downstream_required_types,
                         "pipeline_output_types": sorted(exported_types),
                     },
                 )
             )
 
-def _direct_sources_are_unconditional(node_name: str, sources, graph) -> bool:
-    relevant = [edge for edge in graph.edges if edge.target == node_name and edge.source in sources]
-    return bool(relevant) and all(not edge.when for edge in relevant)
+def _append_empty_transfer_warnings(compiled, nodes_by_name, state, *, owner):
+    for edge in compiled.transfer_edges:
+        if len(edge.produces) != 1:
+            continue
+        source, target = nodes_by_name.get(edge.source), nodes_by_name.get(edge.target)
+        if source is None or target is None:
+            continue
+        deliverable = {port.type for port in source.provides if edge.transfers_output(port.key)}
+        required = {port.type for port in target.requires}
+        if deliverable.isdisjoint(required):
+            state.warnings.append(_data_finding(
+                "GRAPH.DATA.NO_PAYLOAD_BYPASS", f"{edge.source}->{edge.target}",
+                f"transfer-only edge {edge.source}->{edge.target} cannot deliver any payload to its target",
+                node=edge.target, details={"owner": owner, "source": edge.source, "target": edge.target,
+                    "edge": edge.to_dict(), "source_provider_types": sorted(deliverable),
+                    "target_required_types": sorted(required)},
+            ))
 
-def _sources_are_cyclic_alternatives(node_name: str, sources: list[str], graph) -> bool:
+
+def _sources_are_cyclic_alternatives(node_name: str, sources: list[str], compiled) -> bool:
     source_set = {source for source in sources if source != "pipeline.input"}
     if not source_set:
         return False
     outgoing: dict[str, list[str]] = {}
-    for edge in graph.edges:
-        outgoing.setdefault(edge.source, []).append(edge.target)
-    reachable_from_node = _walk({node_name}, outgoing)
-    return any(source in reachable_from_node and node_name in _walk({source}, outgoing) for source in source_set)
-
-def _source_name(provider, direct) -> str:
-    if provider is None:
-        return "pipeline.input"
-    for node in direct:
-        if provider in node.provides:
-            return node.id
-    return str(getattr(provider, "key", provider))
-
-def _walk(starts: set[str], adjacency: dict[str, list[str]]) -> set[str]:
-    seen = set(starts)
-    queue = list(starts)
-    while queue:
-        node = queue.pop(0)
-        for target in adjacency.get(node, ()):
-            if target in seen:
-                continue
-            seen.add(target)
-            queue.append(target)
-    return seen
+    for edge in compiled.edges:
+        if edge.schedule or edge.transfer:
+            outgoing.setdefault(edge.source, []).append(edge.target)
+    reachable_from_node = reachable_nodes({node_name}, outgoing)
+    return any(source in reachable_from_node and node_name in reachable_nodes({source}, outgoing) for source in source_set)
 
 
 __all__ = ["append_data_contract_warnings"]

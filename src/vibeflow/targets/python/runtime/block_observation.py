@@ -1,16 +1,14 @@
 """Optional block events and hooks around the Python graph scheduler."""
 from time import perf_counter
 
-from vibeflow.core.compiler import explicit_flow_cycles
 from .errors import DelegateCliExit, PipelineRuntimeError
 from .helpers import elapsed_ms
 from .options import BlockTracePolicy
 from .scheduler import run_graph, run_graph_async
-from .summaries import summarize_mapping
 
 
 def graph_trace_failures(workflow):
-    """Derive which graphs can provide block events from the executable plan."""
+    """Derive block event availability from the selected, compiled plan."""
     reasons = {}
 
     def visit(block):
@@ -21,8 +19,6 @@ def graph_trace_failures(workflow):
         reason = ""
         if not block.order:
             reason = "empty_graph"
-        elif explicit_flow_cycles(nodes, tuple(route for route in block.routes if route.schedule)):
-            reason = "explicit_flow_cycle"
         else:
             for name in block.order:
                 node = nodes[name]
@@ -54,8 +50,8 @@ def _observe(runtime):
 
 def _record_exit(runtime, name, started, outputs):
     options = runtime.runtime_options
-    summary = {"output_summary": summarize_mapping(outputs)} if options.trace == "full" or options.node_hooks else {}
-    runtime._record_runtime_event("block_exit", name, "block", elapsed_ms=elapsed_ms(started), **summary)
+    runtime._record_runtime_event("block_exit", name, "block", elapsed_ms=elapsed_ms(started),
+                                  outputs=outputs if options.trace == "full" or options.node_hooks else None)
 
 
 def _record_failure(runtime, name, started, error):

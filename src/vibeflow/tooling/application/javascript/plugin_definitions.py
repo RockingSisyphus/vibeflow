@@ -14,10 +14,11 @@ def load_plugin_definition(source, *, owner, workspace, node_command, loading_co
 
 
 def load_builtin_definitions():
+    from vibeflow.extensions.edge_types import builtin_edge_types
     from vibeflow.targets.javascript.flow_kinds import builtin_flow_kinds
     from vibeflow.targets.javascript.rules.plugin import builtin_plugin
 
-    return (builtin_plugin(), *builtin_flow_kinds())
+    return (builtin_plugin(), *builtin_flow_kinds(), *builtin_edge_types("javascript"))
 
 
 def plugin_source_paths(definition, contribution, *, owner, workspace, package, node_command, syntax_cache=None):
@@ -25,7 +26,7 @@ def plugin_source_paths(definition, contribution, *, owner, workspace, package, 
     from pathlib import Path
     from vibeflow.targets.javascript.build.toolchain import run_quality_facts_driver
     from vibeflow.targets.javascript.resources.identity import business_import_sites
-    from vibeflow.core.descriptors.source_bundle import implementation_sources
+    from vibeflow.core.descriptors.source_bundle import declared_source_locators
     for entry in contribution.resources:
         for implementation in getattr(entry.descriptor, "implementations", ()):
             if implementation.source.kind != "file":
@@ -33,8 +34,7 @@ def plugin_source_paths(definition, contribution, *, owner, workspace, package, 
     states = definition.load_states
     paths = set(states)
     delayed = any(locator.kind == "file" and states.get(locator.ref) not in {"loaded", "unknown"}
-        for entry in contribution.resources for implementation in getattr(entry.descriptor, "implementations", ())
-        for _, locator in implementation_sources(implementation))
+        for entry in contribution.resources for locator in declared_source_locators(entry.descriptor))
     if delayed:
         files = [str(path) for path in package.rglob("*") if path.is_file()
                  and path.suffix in SOURCE_SUFFIXES

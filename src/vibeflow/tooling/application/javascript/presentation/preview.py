@@ -1,5 +1,5 @@
 """Publish checked JavaScript facts for review and build operations."""
-from vibeflow.tooling.presentation.preview.exporter import publish_preview, workflow_links
+from vibeflow.tooling.presentation.preview.exporter import publish_preview
 from vibeflow.tooling.presentation.preview.node_rules import preview_data
 from vibeflow.tooling.presentation.viewer import install_for_record
 from .architecture import build_prepared_architecture
@@ -10,7 +10,7 @@ def _publish(result, architecture, *, preview_root, category, status):
     preview, targets = prepare_targets(preview_data(architecture, result.graph, result.catalogs.nodes.get),
         config=result.config_path, workspace=result.workspace, load_own_target=_load_own_target)
     record=publish_preview(root=preview_root or result.workspace.root, **preview,
-        category=category,status=status,links=workflow_links(result.workspace),
+        category=category,status=status,
         check_status="CONCERNS" if result.warnings else "PASS", target_graphs=targets, workspace=result.workspace)
     install_for_record(record)
     return record

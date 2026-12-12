@@ -24,15 +24,15 @@
       }
     ],
     "edges": [
-      {"from": "start", "to": "sum", "schedule": true, "transfer": true},
-      {"from": "start", "to": "difference", "schedule": true, "transfer": true},
-      {"from": "start", "to": "score", "schedule": true, "transfer": true},
-      {"from": "sum", "to": "product_call", "schedule": true, "transfer": true},
-      {"from": "difference", "to": "double", "schedule": true, "transfer": true},
-      {"from": "product_call", "to": "add_terms", "schedule": true, "transfer": true},
-      {"from": "double", "to": "add_terms", "schedule": true, "transfer": true},
-      {"from": "score", "to": "add_terms", "schedule": true, "transfer": true},
-      {"from": "add_terms", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "sum", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "start", "to": "difference", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "start", "to": "score", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "sum", "to": "product_call", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "difference", "to": "double", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "product_call", "to": "add_terms", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "double", "to": "add_terms", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "score", "to": "add_terms", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "add_terms", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [{"type": "formula.result", "as": "result", "display_name": "公式计算结果", "cardinality": "exactly_one"}]
   }

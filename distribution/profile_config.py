@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -21,12 +20,13 @@ class DistributionProfile:
 
 
 def load_distribution_profiles(path: Path) -> dict[str, DistributionProfile]:
+    from vibeflow.tooling.project.config_loader import ConfigLoadError, load_raw_config_document
+
     repository_root = path.parent.parent.resolve()
     try:
-        payload = json.loads(_strip_jsonc_comments(path.read_text(encoding="utf-8")))
-    except (OSError, json.JSONDecodeError) as exc:
+        root = load_raw_config_document(path).data
+    except ConfigLoadError as exc:
         raise DistributionProfileError(f"cannot read distribution profiles: {exc}") from exc
-    root = _mapping(payload, "distribution profiles")
     _reject_unknown(root, {"schema", "document_sets", "profiles"}, "distribution profiles")
     if root.get("schema") != PROFILE_SCHEMA:
         raise DistributionProfileError(f"distribution profile schema must be {PROFILE_SCHEMA!r}")
@@ -78,54 +78,6 @@ def load_distribution_profiles(path: Path) -> dict[str, DistributionProfile]:
             documents=documents,
         )
     return profiles
-
-
-def _strip_jsonc_comments(source: str) -> str:
-    output: list[str] = []
-    index = 0
-    in_string = False
-    escaped = False
-    while index < len(source):
-        char = source[index]
-        following = source[index + 1] if index + 1 < len(source) else ""
-        if in_string:
-            output.append(char)
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            index += 1
-            continue
-        if char == '"':
-            in_string = True
-            output.append(char)
-            index += 1
-            continue
-        if char == "/" and following == "/":
-            output.extend((" ", " "))
-            index += 2
-            while index < len(source) and source[index] not in "\r\n":
-                output.append(" ")
-                index += 1
-            continue
-        if char == "/" and following == "*":
-            output.extend((" ", " "))
-            index += 2
-            while index < len(source):
-                if source[index : index + 2] == "*/":
-                    output.extend((" ", " "))
-                    index += 2
-                    break
-                output.append(source[index] if source[index] in "\r\n" else " ")
-                index += 1
-            else:
-                raise DistributionProfileError("unterminated JSONC block comment")
-            continue
-        output.append(char)
-        index += 1
-    return "".join(output)
 
 
 def _mapping(value: Any, label: str) -> Mapping[str, Any]:

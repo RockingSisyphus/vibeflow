@@ -20,7 +20,7 @@ RESOURCE_NAMES = frozenset(
         "rule_abi.d.ts",
         "toolchain_driver.mjs", "analysis_program.mjs", "toolchain_typescript.mjs", "source_ownership.mjs",
         "toolchain_analysis.mjs", "toolchain_build.mjs", "toolchain_errors.mjs",
-        "typescript_ast.mjs", "typescript_imports.mjs", "typescript_rules.mjs",
+        "typescript_calls.mjs", "typescript_ast.mjs", "typescript_imports.mjs", "typescript_rules.mjs",
         "typescript_completion.mjs", "typescript_quality.mjs",
     }
 )

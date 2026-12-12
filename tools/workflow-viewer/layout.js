@@ -34,40 +34,33 @@ window.VFLayout=(()=>{
     }
     return result;
   }
-  function drawingRoutes(edgeInfo,values,prefix){
-    const groups=new Map(),byEdge=new Map(),junctions=[];
+  function drawingRoutes(edgeInfo,groupFacts,values,prefix){
+    const byEdge=new Map(),junctions=[],routes=new Map(),edges=[];
     const paths=new Map(values.map(item=>[item.id,item.path]));
-    edgeInfo.forEach((info,index)=>{
+    const byId=new Map(edgeInfo.map((info,index)=>{
       info.key=prefix+"/@edge/"+index;
       info.sourcePath=paths.get(info.facts.from);
       info.targetPath=paths.get(info.facts.to);
-      const condition=info.facts.condition;
-      if(!info.scheduled||!condition||info.kind!=="parallel")return;
-      const signature=JSON.stringify([info.facts.from,condition.key,condition.operator,condition.literal]);
-      if(!groups.has(signature))groups.set(signature,[]);
-      groups.get(signature).push(info);
-    });
-    const routes=new Map(),edges=[];
-    function add(from,to,info,lines,condition,arrow){
+      return [info.facts.id,info];
+    }));
+    function add(from,to,info,lines){
       const id="route"+edges.length;
       const labelLines=lines.flatMap(line=>VFShapes.wrap(line,300,12));
-      routes.set(id,{from,to,info,labelLines,condition,arrow});
+      routes.set(id,{from,to,info,labelLines});
       edges.push({id,sources:[from],targets:[to],...(labelLines.length?{labels:[{
         id:"label"+id,text:labelLines.join("\n"),width:Math.max(...labelLines.map(t=>VFShapes.width(t)))+16,height:labelLines.length*18+12,
       }]}:{})});
     }
     const occupied=new Set(paths.keys());
-    for(const branches of groups.values()){
-      if(new Set(branches.map(info=>info.facts.to)).size<2)continue;
-      const index=junctions.length;
-      let junction="@dispatch/"+index;
+    for(const facts of groupFacts){
+      const branches=facts.members.map(id=>byId.get(id));
+      let junction="@junction/"+junctions.length;
       while(occupied.has(junction))junction+="@";
       occupied.add(junction);
-      junctions.push({id:junction,width:8,height:8});
-      const first=branches[0],{from,when}=first.facts;
-      const info={key:prefix+"/@dispatch/"+index,facts:{from,when},sourcePath:first.sourcePath,
-        kind:"conditional",label:"条件并发分发",lines:["条件："+when],branches};
-      add(from,junction,info,info.lines,true,false);
+      const size=2*facts.presentation.junction.radius;
+      junctions.push({id:junction,width:size,height:size});
+      const info={...VFModel.edgeInfo(facts),key:prefix+"/"+junction,sourcePath:paths.get(facts.from),branches};
+      add(facts.from,junction,info,info.lines);
       for(const branch of branches){
         byEdge.set(branch,junction);
         branch.groupKey=info.key;
@@ -75,8 +68,8 @@ window.VFLayout=(()=>{
     }
     for(const info of edgeInfo){
       const junction=byEdge.get(info);
-      add(junction||info.facts.from,info.facts.to,info,junction?info.branchLines:info.lines,
-        !junction&&info.hasCondition,true);
+      add(junction||info.facts.from,info.facts.to,junction?{...info,labelStyle:info.branchLabelStyle}:info,
+        junction?info.branchLines:info.lines);
     }
     return {routes,edges,junctions};
   }
@@ -114,7 +107,7 @@ window.VFLayout=(()=>{
     }
     return item;
   }));
-  const {routes,edges,junctions}=drawingRoutes(VFModel.graphEdges(body.facts,architecture),values,prefix);
+  const {routes,edges,junctions}=drawingRoutes(VFModel.graphEdges(body.facts,architecture),body.facts.edge_groups||[],values,prefix);
   const specification={id:"root",layoutOptions:{"elk.algorithm":"layered","elk.direction":body.direction||"DOWN",
     "elk.edgeRouting":"ORTHOGONAL","elk.spacing.nodeNode":"48","elk.layered.spacing.nodeNodeBetweenLayers":"82",
     "elk.spacing.edgeNode":"24","elk.padding":"[top=24,left=24,bottom=24,right=24]"},

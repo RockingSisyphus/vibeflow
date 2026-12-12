@@ -62,20 +62,17 @@
       {
         "from": "begin",
         "to": "terms",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "terms",
         "to": "subtract",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "subtract",
         "to": "done",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       }
     ],
     "outputs": [

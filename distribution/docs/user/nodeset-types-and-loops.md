@@ -26,8 +26,8 @@ NodesetType 定义可复用子图，Nodeset 是对它的一次调用。普通 No
       {"id": "end", "definition_id": "example.end", "display_name": "End preparation", "description": "Ends after prepared text is available."}
     ],
     "edges": [
-      {"from": "start", "to": "normalize", "schedule": true, "transfer": true},
-      {"from": "normalize", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "normalize", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "normalize", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {"type": "text.prepared", "cardinality": "exactly_one", "display_name": "Prepared text"}
@@ -58,8 +58,8 @@ Nodeset 内部的 `pipeline.inputs` 同样显式声明 `required`。这里原始
       {"id": "end", "definition_id": "example.end", "display_name": "End request", "description": "Ends after the prepared text is available."}
     ],
     "edges": [
-      {"from": "start", "to": "prepare", "schedule": true, "transfer": true},
-      {"from": "prepare", "to": "end", "schedule": true, "transfer": true}
+      {"from": "start", "to": "prepare", "edge_type": "vibeflow.edge.schedule_transfer"},
+      {"from": "prepare", "to": "end", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {"type": "text.prepared", "cardinality": "exactly_one", "display_name": "Prepared text"}

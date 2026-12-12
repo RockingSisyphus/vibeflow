@@ -373,7 +373,9 @@ def _block(
 
 def _routes(compiled: CompiledGraph) -> tuple[RoutePlan, ...]:
     return tuple(
-        RoutePlan(edge.source, edge.target, edge.condition, schedule=edge.schedule, transfer=edge.transfer)
+        RoutePlan(edge.source, edge.target,
+                  SourceRef(**edge.resolved_type.runtime.to_dict()), edge.produces, edge.condition,
+                  freeze_json_object(edge.config))
         for edge in compiled.edges
     )
 

@@ -206,22 +206,76 @@
       {
         "from": "start",
         "to": "model",
-        "when": "",
+        "condition_text": "",
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "produces": [
+          {
+            "fact": "target.trigger",
+            "optional": false
+          },
+          {
+            "fact": "target.input",
+            "optional": false
+          }
+        ],
+        "effects": [
+          "schedule",
+          "transfer"
+        ],
         "schedule": true,
         "transfer": true,
+        "id": 0,
         "dispatch": null,
-        "transfers": []
+        "transfers": [],
+        "presentation": {
+          "label": "正常流程",
+          "line": {
+            "stroke": "#37352f",
+            "width": 2.4,
+            "arrow": "filled"
+          },
+          "lines": [],
+          "branch_lines": []
+        }
       },
       {
         "from": "model",
         "to": "end",
-        "when": "",
+        "condition_text": "",
+        "edge_type": "vibeflow.edge.schedule_transfer",
+        "produces": [
+          {
+            "fact": "target.trigger",
+            "optional": false
+          },
+          {
+            "fact": "target.input",
+            "optional": false
+          }
+        ],
+        "effects": [
+          "schedule",
+          "transfer"
+        ],
         "schedule": true,
         "transfer": true,
+        "id": 1,
         "dispatch": null,
-        "transfers": []
+        "transfers": [],
+        "presentation": {
+          "label": "正常流程",
+          "line": {
+            "stroke": "#37352f",
+            "width": 2.4,
+            "arrow": "filled"
+          },
+          "lines": [],
+          "branch_lines": []
+        }
       }
     ],
+    "edge_groups": [],
+    "dispatch_pairs": [],
     "global_config": {
       "values": {},
       "source": {
@@ -1003,47 +1057,155 @@
       {
         "from": "node:demo.model",
         "to": "file:94cf68280e5bbd94",
-        "relation": "entry"
+        "relation": "entry",
+        "edge_type": "vibeflow.edge.resource.entry",
+        "presentation": {
+          "label": "entry",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "entry"
+          ]
+        }
       },
       {
         "from": "node:demo.model",
         "to": "file:a412854bb7192f72",
-        "relation": "support"
+        "relation": "support",
+        "edge_type": "vibeflow.edge.resource.support",
+        "presentation": {
+          "label": "support",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "support"
+          ]
+        }
       },
       {
         "from": "node:demo.start",
         "to": "file:94cf68280e5bbd94",
-        "relation": "entry"
+        "relation": "entry",
+        "edge_type": "vibeflow.edge.resource.entry",
+        "presentation": {
+          "label": "entry",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "entry"
+          ]
+        }
       },
       {
         "from": "base_lib:demo.math",
         "to": "file:4455f37aa83fc69a",
-        "relation": "entry"
+        "relation": "entry",
+        "edge_type": "vibeflow.edge.resource.entry",
+        "presentation": {
+          "label": "entry",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "entry"
+          ]
+        }
       },
       {
         "from": "base_lib:demo.math",
         "to": "file:7e401a8b2855345e",
-        "relation": "support"
+        "relation": "support",
+        "edge_type": "vibeflow.edge.resource.support",
+        "presentation": {
+          "label": "support",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "support"
+          ]
+        }
       },
       {
         "from": "plugin:demo.runtime",
         "to": "file:b103ff7ed6c1ebc7",
-        "relation": "entry"
+        "relation": "entry",
+        "edge_type": "vibeflow.edge.resource.entry",
+        "presentation": {
+          "label": "entry",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "entry"
+          ]
+        }
       },
       {
         "from": "plugin:demo.runtime",
         "to": "file:ea8cb5578b33a864",
-        "relation": "support"
+        "relation": "support",
+        "edge_type": "vibeflow.edge.resource.support",
+        "presentation": {
+          "label": "support",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "support"
+          ]
+        }
       },
       {
         "from": "plugin_declaration:demo",
         "to": "file:b103ff7ed6c1ebc7",
-        "relation": "entry"
+        "relation": "entry",
+        "edge_type": "vibeflow.edge.resource.entry",
+        "presentation": {
+          "label": "entry",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "entry"
+          ]
+        }
       },
       {
         "from": "plugin_declaration:demo",
         "to": "file:ea8cb5578b33a864",
-        "relation": "support"
+        "relation": "support",
+        "edge_type": "vibeflow.edge.resource.support",
+        "presentation": {
+          "label": "support",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "support"
+          ]
+        }
       },
       {
         "from": "file:94cf68280e5bbd94",
@@ -1051,7 +1213,19 @@
         "relation": "import",
         "specifier": "../base_lib/math.ts",
         "line": 2,
-        "type_only": false
+        "type_only": false,
+        "edge_type": "vibeflow.edge.resource.import",
+        "presentation": {
+          "label": "import",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "import"
+          ]
+        }
       },
       {
         "from": "file:94cf68280e5bbd94",
@@ -1059,7 +1233,19 @@
         "relation": "import",
         "specifier": "./node_support.ts",
         "line": 3,
-        "type_only": false
+        "type_only": false,
+        "edge_type": "vibeflow.edge.resource.import",
+        "presentation": {
+          "label": "import",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "import"
+          ]
+        }
       },
       {
         "from": "file:4455f37aa83fc69a",
@@ -1067,7 +1253,19 @@
         "relation": "import",
         "specifier": "./math_support.ts",
         "line": 2,
-        "type_only": false
+        "type_only": false,
+        "edge_type": "vibeflow.edge.resource.import",
+        "presentation": {
+          "label": "import",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "import"
+          ]
+        }
       },
       {
         "from": "file:b103ff7ed6c1ebc7",
@@ -1075,17 +1273,53 @@
         "relation": "import",
         "specifier": "./plugin_support.ts",
         "line": 2,
-        "type_only": false
+        "type_only": false,
+        "edge_type": "vibeflow.edge.resource.import",
+        "presentation": {
+          "label": "import",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "import"
+          ]
+        }
       },
       {
         "from": "node:demo.model",
         "to": "base_lib:demo.math",
-        "relation": "base_lib"
+        "relation": "base_lib",
+        "edge_type": "vibeflow.edge.resource.base_lib",
+        "presentation": {
+          "label": "base_lib",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "base_lib"
+          ]
+        }
       },
       {
         "from": "plugin_declaration:demo",
         "to": "plugin:demo.runtime",
-        "relation": "contributes"
+        "relation": "contributes",
+        "edge_type": "vibeflow.edge.resource.contributes",
+        "presentation": {
+          "label": "contributes",
+          "line": {
+            "stroke": "#47453e",
+            "width": 1.6,
+            "arrow": "filled"
+          },
+          "lines": [
+            "contributes"
+          ]
+        }
       }
     ]
   }

@@ -73,39 +73,33 @@
       {
         "from": "start_application",
         "to": "receive",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "receive",
         "to": "unpack",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "unpack",
         "to": "add",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "add",
         "to": "send",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "send",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
-      {"from": "start", "to": "start_application", "schedule": true, "transfer": true},
+      {"from": "start", "to": "start_application", "edge_type": "vibeflow.edge.schedule_transfer"},
       {
         "from": "start_application",
         "to": "send",
-        "schedule": false,
-        "transfer": true
+        "edge_type": "vibeflow.edge.transfer"
       }
     ],
     "outputs": []

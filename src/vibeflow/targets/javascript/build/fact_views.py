@@ -7,6 +7,7 @@ from vibeflow.core.descriptors.source_bundle import source_resources, implementa
 from vibeflow.core.rules.models import plain
 from vibeflow.targets.shared.facts import FactStore
 from vibeflow.targets.javascript.build.graph_wire import graph_wire
+from vibeflow.targets.javascript.build.rule_wire import LOCAL_SERVICES
 
 
 def closure_import_policy(policy: Mapping[str, Any], catalogs: Any, sources: list[Mapping[str, Any]], *, project_root: Path, target: str) -> Mapping[str, Any]:
@@ -48,7 +49,7 @@ def closure_import_policy(policy: Mapping[str, Any], catalogs: Any, sources: lis
 def identity_facts(facts):
     """Finite graph inputs, retaining every observable field and opaque extra."""
     result = dict(facts)
-    for name in ("catalogs", "analysis_cache", "entry_branch_analysis"):
+    for name in LOCAL_SERVICES:
         result.pop(name,None)
     for name in ("graph","global_graph","declaration_graph"):
         if result.get(name) is not None:

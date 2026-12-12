@@ -20,9 +20,11 @@
 
 ## 资源使用结果与调用链
 
-`ProjectPreparation.resource_use(workflow_path)` 是资源使用结果接口。`resources/use_facts.py` 收集 workflow 原始选择、Catalog 归属及声明依赖，Core 的 `descriptors/source_members.py` 提供共用源码成员事实；Target 的 `project/resource_facts.py`（Python）和 `build/resource_facts.py`（JavaScript）各自解析实际引用。候选事实包含发现清单中的未调用 Node，但不为它们解析未使用的 NodeType 或加载实现。操作内沿用发现及语法缓存，不增加全局注册表。
+`ProjectPreparation` 在治理阶段把资源使用结果写入各 Workflow 的准备记录。`resources/use_facts.py` 收集 Workflow 原始选择、Catalog 归属及声明依赖。Core 的 `descriptors/source_members.py` 提供共用源码成员事实，Target 的 `project/resource_facts.py`（Python）和 `build/resource_facts.py`（JavaScript）各自解析实际引用。候选事实包含发现清单中的未调用 Node，但不为它们解析未使用的 NodeType 或加载实现。操作内沿用发现及语法缓存。
 
 `targets/shared/rule_support/resource_use/` 是资源政策的唯一判断入口：归属、可见性、独立引入、Plugin 整包引入、重复声明、声明及实际引用。默认 Rule 通过同层 `requires/bindings` 连接；消费者按输出 Record 类型识别结果，不识别内置 Rule ID。`resources/use.py` 负责结果汇合、冲突诊断及显式无约束解释，失败结果不能授权。
+
+资源使用 Record 失败时，它所属 Rule 作用域内的 Workflow 缺少检查所需的资源结果。`quality-check` 把该失败归入治理报告，并标明哪些 Workflow 无法检查。项目用量统计等独立规则可以报告自己的失败，其他已准备好的 Workflow 仍可继续检查。
 
 Core 的 `descriptors/resource_use.py` 保存可移植契约及无政策的依赖排序。Python `resource_bindings.py`、JavaScript `source_import_facts` 和构建绑定、Architecture 共同消费结果；它们不再读取原始 `base_lib.modules` 决定准入。源码编译 hook 改变图后，通过 `review_graph` 重走所选 Rule。Python 构建保存于 `python-workflow.json.resource_use`，JavaScript 构建保存于 `resource-use.json`；部署运行不重新执行源工程政策。
 
@@ -37,6 +39,6 @@ JavaScript Target 的 `resources/identity.py` 复用现有资源清单与本次�
 
 ## 架构文档与启动声明
 
-`tooling/architecture` 消费本次清单、资源使用、规则发现与 Target 准备结果，统一组装两端的 Workflow 和 Nodeset 架构文档及项目索引。项目索引 v3 记录项目一级目录和 root 容器，按 root 列出 Workflow 文件名、路径、用途、入口、协作引用、参数诊断及 `architecture.documents` 映射。离线预览的项目总览读取这份索引。准备时的完整规则计划和可用声明目录由[按需查询命令](development.md#维护架构产物与查询详情)取得。
+`tooling/architecture` 消费本次清单、资源使用、规则发现与 Target 准备结果，统一组装两端的 Workflow 和 Nodeset 架构文档及项目索引。项目索引 v4 记录项目一级目录和 root 容器，按 root 列出 Workflow 文件名、路径、用途、入口、协作引用、参数诊断及 `architecture.documents` 映射。离线预览的项目总览读取这份索引。准备时的完整规则计划和可用声明目录由[按需查询命令](development.md#维护架构产物与查询详情)取得。
 
 参数绑定阶段解析 Call 的目标、入口和 launch，以及 Kill 的目标和消息的预期交互。源码服务读取绑定结果，AOT 从计划里的操作事实生成描述和 `workflow-launches.json`。部署直接读取启动清单。

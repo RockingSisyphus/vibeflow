@@ -61,7 +61,8 @@ class RuntimeNodeMixin:
         try:
             if not stub and frame.node is None:
                 raise PipelineRuntimeError(f"node '{frame.id}' has no bound callable")
-            yield hook("before_node", frame.id, frame.definition_id, summarize_mapping(inputs))
+            if self._hook_plan.before_node:
+                yield hook("before_node", frame.id, frame.definition_id, summarize_mapping(inputs))
             if stub:
                 outputs = self._execute_planned_stub_outputs(frame, inputs)
                 details = {"stub_module": frame.planned_stub_module, "stub_path": frame.planned_stub_path,
@@ -70,27 +71,26 @@ class RuntimeNodeMixin:
                 outputs = yield execute(frame, inputs)
                 details = None
             self._mark_node_run(frame.id)
-            self._record_runtime_event(
+            summary = self._record_node_output(
                 "planned_stub" if stub else "node", frame.id, frame.definition_id,
-                input_summary=summarize_mapping(inputs), output_summary=summarize_mapping(outputs),
+                inputs=inputs, outputs=outputs,
                 elapsed_ms=elapsed_ms(started), details=details,
             )
-            yield hook("after_node", frame.id, frame.definition_id, summarize_mapping(outputs))
+            if summary is not None:
+                yield hook("after_node", frame.id, frame.definition_id, summary)
             return outputs
         except (SystemExit, Exception) as error:
             failure, cause = error, None
-            details = {}
             if isinstance(error, SystemExit):
                 failure = self._node_system_exit(frame, subject, error)
                 cause = error
             elif not stub and isinstance(error, NodeRegistryError):
                 failure = PipelineRuntimeError(str(error))
                 cause = error
-            if stub or not isinstance(error, NodeRegistryError):
-                details["input_summary"] = summarize_mapping(inputs)
             self._record_failure_event(
                 "node_failed", frame.id, frame.definition_id, error=failure,
-                failure=str(failure), elapsed_ms=elapsed_ms(started), **details,
+                failure=str(failure), elapsed_ms=elapsed_ms(started),
+                inputs=inputs if stub or not isinstance(error, NodeRegistryError) else None,
             )
             yield hook("node_failed", frame.id, frame.definition_id, str(failure), primary=failure)
             return _NodeFailure(failure, cause)
@@ -139,15 +139,21 @@ class RuntimeNodeMixin:
         context = NodeRunContext(self, frame) if frame.accepts_context else None
         primary = None
 
+        signal = context.signal if context else self._signal
+
         def invoke():
+            signal.throw_if_aborted()
             return frame.node.run_pure(inputs, params, context) if context else frame.node.run_pure(inputs, params)
         try:
             if frame.completion == 'suspend':
                 outputs = await invoke()
+            elif frame.async_dispatch == "inline":
+                from contextvars import copy_context
+                outputs = immediate(copy_context().run(invoke))
             else:
-                signal = context.signal if context else self._signal
                 outputs = immediate(await owned_thread(invoke, name=f"vibeflow-node:{frame.id}",
-                    on_cancel=lambda: signal.request_stop("Node cancelled"), on_error=self._signal.fail))
+                    on_cancel=lambda: signal.request_stop("Node cancelled"), on_error=self._signal.fail,
+                    executor=self._worker_pool() if frame.async_dispatch == "pool" else None))
             self._signal.throw_if_aborted()
             return self._validate_outputs(frame, outputs) if validate else outputs
         except BaseException as error:

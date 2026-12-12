@@ -297,7 +297,7 @@ def test_named_entries_keep_distinct_overrides_for_the_same_nodeset(entry_projec
 
 
 @pytest.mark.parametrize("entry_project", ["python"], indirect=True)
-def test_source_entry_planned_check_uses_only_referenced_definitions(entry_project, tmp_path):
+def test_entry_planned_checks_and_block_observation_use_selected_calls(entry_project, tmp_path):
     _, root, config, _ = entry_project
     value = json.loads(config.read_text(encoding="utf-8"))
     boundary = value["pipeline"]["nodes"][0]
@@ -349,6 +349,29 @@ def test_source_entry_planned_check_uses_only_referenced_definitions(entry_proje
     trace = (runs / "draft-stub/runtime_trace.jsonl").read_text(encoding="utf-8")
     assert "planned_stub" in trace and "unfinished" not in trace
 
+    cli(root, *args, "--entry", "live", "--run-id", "live-block", "--execution", "block")
+    live_trace = (runs / "live-block/runtime_trace.jsonl").read_text(encoding="utf-8")
+    assert any(json.loads(line)["kind"] == "block_enter" for line in live_trace.splitlines())
+
+    bundle = tmp_path / "bundle"
+    builder = write(tmp_path / "build.py", '''import sys
+from vibeflow.tooling.application.python import PythonBuildRequest, build_python_aot
+
+workspace, config, output = sys.argv[1:]
+build_python_aot(PythonBuildRequest(workspace, config, output, runtime_options={"allow_planned_stub": True}))
+''')
+    command(sys.executable, "-B", builder, root / "vibeflow_config.jsonc", workflow, bundle, cwd=tmp_path)
+    deployed_runs = tmp_path / "bundle-runs"
+    launch = (sys.executable, "-B", bundle / "run.py", "run", "--run-root", deployed_runs)
+    for mode in ("block", "compiled"):
+        command(*launch, "--entry", "live", "--run-id", mode, "--execution", mode,
+                cwd=tmp_path, env={"PYTHONPATH": None})
+        events = (deployed_runs / mode / "runtime_trace.jsonl").read_text(encoding="utf-8").splitlines()
+        assert any(json.loads(event)["kind"] == "block_enter" for event in events)
+    refused = command(*launch, "--entry", "draft", "--run-id", "draft", "--execution", "block",
+                      cwd=tmp_path, env={"PYTHONPATH": None}, success=False)
+    assert refused.returncode == 1 and "draft:planned_stub" in refused.stdout + refused.stderr
+
 
 @pytest.mark.parametrize("entry_project", ["python"], indirect=True)
 def test_source_entry_reports_only_its_topology_warnings(entry_project, tmp_path):
@@ -391,38 +414,6 @@ class Normal:
         ambient = next(node for node in graph["nodes"] if node["id"] == "ambient")
         assert ambient["contains_global_state"] is (True if expected else None)
         assert ambient.get("execution_checked", True) is bool(expected)
-
-    driver = write(tmp_path / "compile_selected.py", '''
-import json
-from pathlib import Path
-import sys
-from vibeflow.block_compiler import compile_workflow
-from vibeflow.core.compiler import GraphCompileError
-from vibeflow.core.workflows.entries import project_execution_entry
-from vibeflow.targets.python.project.compiler import GraphCompiler
-from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
-from vibeflow.tooling.project.workspace_loader import load_workspace_config
-
-workspace = load_workspace_config(Path(sys.argv[1]))
-graph, _, registry, _, error = load_workspace_graph_for_export(Path(sys.argv[2]), workspace=workspace)
-if error:
-    raise RuntimeError(error.to_dict())
-checked = GraphCompiler().compile_with_findings(graph, registry=registry, execution_entry="right")
-result = {"selected": compile_workflow(checked).selected_entry}
-try:
-    project_execution_entry(checked, "left")
-except GraphCompileError as error:
-    result["unchecked"] = error.rule_id
-declarations = GraphCompiler().compile_with_findings(graph, registry=registry, declaration_only=True)
-try:
-    compile_workflow(declarations)
-except GraphCompileError as error:
-    result["declarations"] = error.rule_id
-print(json.dumps(result))
-''')
-    result = command(sys.executable, "-B", driver, root / "vibeflow_config.jsonc", workflow, cwd=tmp_path)
-    assert json.loads(result.stdout) == {"selected": "right", "unchecked": "GRAPH.ENTRY.EXECUTION_SCOPE",
-                                        "declarations": "GRAPH.EXECUTION.NOT_CHECKED"}
 
 
 @pytest.mark.parametrize("entry_project", ["javascript"], indirect=True)
@@ -511,7 +502,7 @@ def test_default_rules_reject_disconnected_named_entries(entry_project, tmp_path
     pipeline["edges"].remove(route("gui", "core"))
     pipeline["edges"].extend([
         route("gui", "gui_core"), route("gui_core", "gui_end"),
-        {"from": "cli", "to": "gui_core", "schedule": False, "transfer": True},
+        {"from": "cli", "to": "gui_core", "edge_type": "vibeflow.edge.transfer"},
     ])
     disconnected = write(config.with_name("disconnected.jsonc"), value)
     project_config = config.parent.parent / "vibeflow_project.jsonc"

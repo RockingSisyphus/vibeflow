@@ -43,11 +43,12 @@ class NodeFrame:
     workflow_operations: Mapping[str, object] = field(default_factory=dict)
     completion: str = "immediate"
     global_config: Mapping[str, object] | None = None
+    async_dispatch: str = field(default="thread", kw_only=True)
 
     def invocation_params(self) -> dict[str, object]:
         return deepcopy(attach_global_config(self.params, self.global_config))
 
-    @property
+    @cached_property
     def schedule_outgoing(self) -> tuple[RoutePlan, ...]:
         return tuple(edge for edge in self.outgoing if edge.schedule)
 
@@ -59,11 +60,11 @@ class NodeFrame:
     def is_planned(self) -> bool:
         return self.status == STATUS_PLANNED
 
-    @property
+    @cached_property
     def require_types(self) -> tuple[str, ...]:
         return requirement_types(self.requires)
 
-    @property
+    @cached_property
     def provide_keys(self) -> tuple[str, ...]:
         return provider_keys(self.provides)
 
@@ -77,6 +78,7 @@ class ExecutionPlan:
     workflow_plan: WorkflowPlan
     frames: Mapping[str, NodeFrame]
     block_trace_failure: str
+    edge_handlers: Mapping[object, Callable]
     contains_execution_locks: bool = False
 
     def frame(self, name: str) -> NodeFrame:
@@ -89,6 +91,13 @@ class ExecutionPlan:
     @property
     def order(self):
         return self.block.order
+
+    @cached_property
+    def positions(self):
+        return {name: position for position, name in enumerate(self.order)}
+
+    def source_position(self, envelope):
+        return self.positions.get(envelope.source_node, -1)
 
     @cached_property
     def input_targets(self):

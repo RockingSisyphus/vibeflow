@@ -4,7 +4,7 @@
 
 ## Core 与公共计划
 
-NodeCallSpec 描述正常调用，Nodeset 和 Loop 复用普通子图。断路检查沿调度边反向分析结束可达性。
+NodeCallSpec 描述正常调用。Nodeset 调用及 Loop、Concurrent 链接体复用子图结构。断路检查沿调度边反向分析结束可达性。
 
 Core 对同一调用发往不同目标的调度边成对分析。静态分析比较运行时使用的布尔值或字符串条件。相同字段的两个不同等值条件可证明互斥，相同条件和两个无条件出口可同时触发，使用不同字段的条件只能标为可能同时触发。纯传输边不参加分发。
 
@@ -18,7 +18,7 @@ Python 的 [scheduler.py](../../src/vibeflow/targets/python/runtime/scheduler.py
 
 JavaScript 的 [AOT 生成器](../../src/vibeflow/targets/javascript/frontend/codegen_generator.py) 提前编译路由和汇合条件，[共享调度器](../../src/vibeflow/targets/javascript/resources/static_scheduler.mjs) 执行这些表。已启动的调用各发布一次完成通知，发生的错误在通知时登记。失败后向共享 AbortController 发出停止请求，并等待剩余调用结束。同步入口保持同步 ABI，不创建 Worker。
 
-每条边在 Config 中声明调度和传递角色。入口投影、静态检查、Workflow 计划和架构展示读取同一份声明。两个执行器分别记录等待执行的调用、入边完成信号和输入 envelope。调度边登记等待中的调用，数据边补齐输入。默认 `any_active` 允许任一已激活的调度前驱触发，`all` 等待所有调度前驱。准入同时检查调用的输入、汇合和所属分发的额度。任务完成后重新判断等待中的调用。没有剩余任务能够推进时，本次块结束并按公共输出契约收集结果。all 交付保留每个 envelope，按节点声明顺序排序，且每轮消费已用的入边信号。
+每条边在 Config 中选择 EdgeType。绑定后的 `target.trigger` 与 `target.input` 事实供入口投影、静态检查、Workflow 计划和架构展示使用。执行器按边处理函数的决定登记触发并投递输入。默认 `any_active` 允许任一已激活的调度前驱触发，`all` 等待所有调度前驱。准入同时检查调用的输入、汇合和所属分发的额度。任务完成后重新判断等待中的调用。没有剩余任务能够推进时，本次块按公共输出契约收集结果。all 交付保留每个 envelope，按节点声明顺序排序，且每轮消费已用的入边信号。
 
 Core 对每个有效入口检查调度与必需输入是否互相阻塞。分析使用和两端相同的入口输入投递与汇合条件，把条件边和多个来源都当成可能出现的选择。在这些选择都已纳入后仍无法启动的混合依赖环，以 `GRAPH.READINESS.DEADLOCK` 报告。
 
@@ -28,7 +28,7 @@ Core 对每个有效入口检查调度与必需输入是否互相阻塞。分析
 
 ## 展示
 
-共享 `node_presentation.resolve_presentation` 使用 Core 的分发分类和多前驱 all 汇合事实应用 NodeType 的并发形状。内置 Process 类型配置为双圆，Node 声明和调用级样式可以覆盖默认值。Python 和 JavaScript 的 Architecture 使用同一份边分类，预览读取架构边上的 `dispatch` 字段。起止、Decision 和复合块保留各自的默认形状。
+共享 `node_presentation.resolve_presentation` 使用分发和多前驱 all 汇合事实，按 NodeType 应用并发形状。内置 Process 在这些位置默认显示双圆，Node 声明和调用级样式可以覆盖。连线样式和分组由 EdgeType 与图事实共同决定，Architecture 将解析结果交给预览。
 
 ## 完成与观察
 
@@ -52,4 +52,4 @@ Concurrent 是链接复合节点的 FlowKind。插件绑定普通 Nodeset，按�
 
 两端链接执行器允许复合策略监督指定子调用。执行器为受管理调用提供自己的取消信号和错误边界，并等待它实际退出。插件将已经收尾的状态交给外层回调，调度器沿原来的执行边结算和汇合。回调向外抛出失败时，立即通知执行器停止推进该组，已启动的任务仍完成清理。链接体先失败时，回调的收尾异常进入同一份运行时错误记录。外层回调和链接体均成功结束后，外层才向下游交付。
 
-用户契约见[并发使用手册](../../distribution/docs/user/graph-concurrency.md#用外层回调管理一组任务)。[边类型重构计划](edge-types-plan.md)记录后续的 Architecture 关系与显示设计。
+用户契约见[并发使用手册](../../distribution/docs/user/graph-concurrency.md#用外层回调管理一组任务)。管理线的生成和样式见[边类型的绑定、执行与展示](edge-types.md)。

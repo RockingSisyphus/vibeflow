@@ -1,19 +1,6 @@
 /* Protocol and graph projection. Architecture facts are the only semantic input. */
 "use strict";
 window.VFModel = (()=>{
-  function entryEdges(facts,active){
-    const edges=[],indexByOriginal=new Map();
-    (facts.edges||[]).forEach((edge,index)=>{
-      if(!active.has(edge.from)||!active.has(edge.to))return;
-      indexByOriginal.set(index,edges.length);
-      edges.push(edge);
-    });
-    const dispatch_pairs=(facts.dispatch_pairs||[])
-      .filter(([left,right])=>indexByOriginal.has(left)&&indexByOriginal.has(right))
-      .map(([left,right,kind])=>[indexByOriginal.get(left),indexByOriginal.get(right),kind]);
-    return {edges,dispatch_pairs};
-  }
-
   function bodies(architecture,workflow={}) {
     const result={};
     const key="workflow",body={key,architecture,identity:workflow,kind:"workflow",facts:architecture.workflow||{nodes:[],edges:[]},direction:"DOWN"};
@@ -21,8 +8,7 @@ window.VFModel = (()=>{
     for(const [name,entry] of Object.entries(body.facts.entries||{})){
       const active=new Set(entry.nodes||[]),nodes=Array.isArray(body.facts.nodes)?body.facts.nodes:Object.values(body.facts.nodes||{});
       const entryKey="entry:"+encodeURIComponent(name);
-      result[entryKey]={...body,key:entryKey,facts:{...body.facts,selected_entry:name,nodes:nodes.filter(n=>active.has(n.id)),
-        ...entryEdges(body.facts,active),inputs:entry.inputs,outputs:entry.outputs}};
+      result[entryKey]={...body,key:entryKey,facts:{...body.facts,...entry,selected_entry:name,nodes:nodes.filter(n=>active.has(n.id))}};
     }
     for(const [name,definition] of Object.entries(architecture.nodeset_types||{}))if(definition.body){
       const childKey="nodeset:"+name;
@@ -109,44 +95,30 @@ window.VFModel = (()=>{
       description:facts.role?.description||facts.description||facts.info?.description||definitionInfo.description||definition?.description||"",
       contract,config:nodeDefinition?.config||{schema:contract.params_schema||{},defaults:contract.params_defaults||{}}};
   }
-  function edgeInfo(facts,nodes=[],architecture={},topology={}) {
-    const source=nodes.find(n=>n.id===facts.from),target=nodes.find(n=>n.id===facts.to);
-    const scheduled=facts.schedule===true,transfer=facts.transfer===true,hasRoles=typeof facts.schedule==="boolean";
-    const classification=facts.dispatch;
-    const hasCondition=Boolean(facts.when);
-    const join=scheduled&&target?.join_policy==="all"&&(topology.incoming?.get(facts.to)?.size||0)>1;
-    const kind=facts.relation?"relation":!scheduled&&transfer?"data":
-      classification==="exclusive"?"conditional":classification==="possible"?"possible":classification==="parallel"||join?"parallel":
-      scheduled&&hasCondition?"conditional":"flow";
-    const dispatchLabel=({exclusive:"互斥分流",possible:"可能同时触发",parallel:"并发分发"})[classification]||"";
-    const joinLabel=join?(topology.allEntries?"按入口等待有效分支汇合":"等待全部分支汇合"):"";
-    const labels=[dispatchLabel,joinLabel].filter(Boolean);
-    const transfers=transfer?facts.transfers.map(({provider,requirement})=>({
+  function edgeInfo(facts,nodes=[],architecture={}) {
+    const source=nodes.find(node=>node.id===facts.from),target=nodes.find(node=>node.id===facts.to);
+    const hasRoles=Array.isArray(facts.effects);
+    const scheduled=hasRoles&&facts.effects.includes("schedule"),transfer=hasRoles&&facts.effects.includes("transfer");
+    const presentation=facts.presentation;
+    const transfers=(facts.transfers||[]).map(({provider,requirement})=>({
       provider:source.provides.find(port=>port.key===provider),
       requirement:target.requires.find(port=>port.type===requirement)
-    })):[];
+    }));
     const roleLabels=scheduled?["流程主线",...(transfer?["允许数据传递"]:[])]:transfer?["仅传递数据"]:[];
-    const dataLines=transfers.slice(0,2).map(({provider,requirement})=>
-      (provider.display_name||provider.key||provider.type)+" → "+(requirement.display_name||requirement.as||requirement.type)+" ["+provider.type+"]");
-    if(transfers.length>2)dataLines.push("另有 "+(transfers.length-2)+" 项数据契约");
-    const lines=[...(kind==="data"?["仅传递数据"]:labels),...(hasCondition?["条件："+facts.when]:[]),...(facts.relation?[facts.relation]:[]),...dataLines];
     return {facts,source,target,sourceInfo:source?nodeInfo(source,architecture):null,targetInfo:target?nodeInfo(target,architecture):null,
-      hasRoles,roleLabels,scheduled,transfer,kind,hasCondition,transfers,lines,branchLines:[...(joinLabel?[joinLabel]:[]),...dataLines],
-      label:kind==="data"?"仅传递数据":labels.length?labels.join(" · "):kind==="relation"?"资源 / workflow 关系":
-        kind==="conditional"?"条件触发":"正常流程"};
+      hasRoles,roleLabels,scheduled,transfer,transfers,kind:facts.edge_type,style:presentation.line||{},
+      label:presentation.label,lines:presentation.lines||[],branchLines:presentation.branch_lines||[],
+      labelStyle:presentation.label_style,branchLabelStyle:presentation.branch_label_style,
+      routing:presentation.routing,notes:presentation.notes||[]};
   }
   function graphEdges(body,architecture={}) {
-    const nodes=Array.isArray(body.nodes)?body.nodes:Object.values(body.nodes||{}),topology={incoming:new Map(),allEntries:Object.keys(body.entries||{}).length&&!body.selected_entry};
-    const edges=body.edges||[];
-    for(const edge of edges)if(edge.schedule===true){
-      if(!topology.incoming.has(edge.to))topology.incoming.set(edge.to,new Set());topology.incoming.get(edge.to).add(edge.from);
-    }
+    const nodes=Array.isArray(body.nodes)?body.nodes:Object.values(body.nodes||{}),edges=body.edges||[];
     const related=edges.map(()=>[]);
     for(const [left,right,kind] of body.dispatch_pairs||[]){
       related[left].push({edge:edges[right],kind});
       related[right].push({edge:edges[left],kind});
     }
-    return edges.map((edge,index)=>({...edgeInfo(edge,nodes,architecture,topology),dispatchPeers:related[index]}));
+    return edges.map((edge,index)=>({...edgeInfo(edge,nodes,architecture),dispatchPeers:related[index]}));
   }
   function loadScript(url,catalog=null) {
     return new Promise((resolve,reject)=>{

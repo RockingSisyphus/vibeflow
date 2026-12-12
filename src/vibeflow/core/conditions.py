@@ -1,8 +1,8 @@
 """The portable condition shared by graph rules and both execution targets."""
 
 from dataclasses import dataclass
+import json
 from collections.abc import Mapping
-import re
 
 
 @dataclass(frozen=True)
@@ -24,27 +24,11 @@ class Condition:
         equal = type(value) is type(self.literal) and value == self.literal
         return equal if self.operator == "==" else not equal
 
+    def to_text(self) -> str:
+        return f"{self.key} {self.operator} {json.dumps(self.literal, ensure_ascii=False)}"
+
     def to_dict(self) -> dict[str, object]:
         return {"key": self.key, "operator": self.operator, "literal": self.literal}
-
-
-def parse_condition(text: str) -> Condition | None:
-    if not text:
-        return None
-    comparison = re.search(r"==|!=", text)
-    if comparison is None:
-        raise ValueError("must use == or !=")
-    operator = comparison.group()
-    key = text[:comparison.start()].strip()
-    value = text[comparison.end():].strip()
-    if not key or not value:
-        raise ValueError("must compare a key to a literal")
-    if value in ("true", "false"):
-        return Condition(key, operator, value == "true")
-    if (len(value) >= 2 and value[0] in ("'", '"')
-            and value[-1] == value[0] and value[0] not in value[1:-1]):
-        return Condition(key, operator, value[1:-1])
-    raise ValueError("literal must be true, false, or quoted string")
 
 
 EXCLUSIVE = "exclusive"

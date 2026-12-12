@@ -1,5 +1,5 @@
 """Native target feasibility and graph contracts for canonical JS plans."""
-from vibeflow.block_compiler.model import BlockPlan, WorkflowPlan
+from vibeflow.block_compiler.model import BlockPlan, PortablePlanError, WorkflowPlan
 from vibeflow.core.constants import (
     TARGET_FEATURE_EXECUTION_LOCKS,
     TARGET_FEATURE_GLOBAL_STATE,
@@ -15,12 +15,16 @@ JAVASCRIPT_FEATURES = frozenset({
 
 def validate_javascript_plan(plan: WorkflowPlan) -> None:
     """Validate executable structure independently of optional review Rules."""
+    try:
+        plan.validate_structure()
+    except PortablePlanError as error:
+        raise AotPlanError(str(error)) from error
     root = plan.root_block
     _unique((item.key for item in root.inputs), "pipeline input key")
     _unique((item.as_key for item in root.outputs), "pipeline output alias")
     for block in plan.blocks:
         _supported(block, block.id)
-        _validate_block(block)
+        _validate_boundaries(block)
         for node in block.nodes:
             if node.status != "planned":
                 _supported(node, ".".join((*block.path, node.id)))
@@ -52,12 +56,8 @@ def _unique(values, subject: str) -> None:
         raise AotPlanError(f"{subject} must contain unique values")
 
 
-def _validate_block(block: BlockPlan) -> None:
+def _validate_boundaries(block: BlockPlan) -> None:
     ids = {node.id for node in block.nodes}
-    if len(ids) != len(block.nodes):
-        raise AotPlanError(f"block '{block.id}' contains duplicate node ids")
-    if set(block.order) != ids or len(block.order) != len(ids):
-        raise AotPlanError("workflow order must contain every node exactly once")
     _unique(block.entries, "workflow entry")
     _unique(block.exits, "workflow exit")
     for label, boundary, linked in (
@@ -69,8 +69,3 @@ def _validate_block(block: BlockPlan) -> None:
             raise AotPlanError(f"invalid workflow {label}: {invalid}", code="VF_WORKFLOW_ENTRY")
     if block.nodes and not block.entries:
         raise AotPlanError("workflow block has nodes but no executable entry", code="VF_WORKFLOW_ENTRY")
-    for route in block.routes:
-        if route.source not in ids or route.target not in ids:
-            raise AotPlanError(f"route '{route.source} -> {route.target}' is not a workflow route")
-        if not route.schedule and not route.transfer:
-            raise AotPlanError(f"route '{route.source} -> {route.target}' must schedule, transfer, or both")

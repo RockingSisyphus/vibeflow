@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import Mapping
 
 from vibeflow.block_compiler import model as m
+from vibeflow.core.edge_facts import edge_facts
 
 
 def _record(value, constructor, **updates):
@@ -53,7 +54,10 @@ def _block(value):
         inputs=tuple(_record(v, m.PipelineInputSpec) for v in value["inputs"]),
         outputs=tuple(_output(v) for v in value["outputs"]),
         nodes=tuple(_node(v) for v in value["nodes"]),
-        routes=tuple(_record(v, m.RoutePlan, condition=_condition(v["condition"])) for v in value["routes"]),
+        routes=tuple(_record(v, m.RoutePlan, condition=_condition(v["condition"]),
+                            runtime=_record(v["runtime"], m.SourceRef), produces=edge_facts(v["produces"]),
+                            config=m.freeze_json_object(v["config"]))
+                     for v in value["routes"]),
         order=tuple(value["order"]), entries=tuple(value["entries"]), exits=tuple(value["exits"]),
         required_features=tuple(value["required_features"]),
         execution_lock=_lock(value["execution_lock"]))
@@ -75,17 +79,7 @@ def workflow_plan_from_dict(value: Mapping[str, object]) -> m.WorkflowPlan:
             source=_record(value["source"], m.SourceRef),
             blocks=tuple(_block(v) for v in value["blocks"]),
             named_entries=tuple(_entry(v) for v in value.get("named_entries", ())))
-        blocks = {block.id: block for block in plan.blocks}
-        if len(blocks) != len(plan.blocks) or plan.entry_block not in blocks:
-            raise m.PortablePlanError("workflow must name distinct blocks and an existing entry block")
-        for block in plan.blocks:
-            ids = {node.id for node in block.nodes}
-            if len(ids) != len(block.nodes) or len(block.order) != len(ids) or set(block.order) != ids:
-                raise m.PortablePlanError(f"block '{block.id}' order must name every node once")
-            if any(route.source not in ids or route.target not in ids for route in block.routes):
-                raise m.PortablePlanError(f"block '{block.id}' route names an unknown node")
-            if any(node.child_block and node.child_block not in blocks for node in block.nodes):
-                raise m.PortablePlanError(f"block '{block.id}' names an unknown child block")
+        plan.validate_structure()
         return plan
     except (KeyError, TypeError, AttributeError) as exc:
         raise m.PortablePlanError(f"invalid workflow plan: {exc}") from exc
@@ -133,7 +127,8 @@ def workflow_subplan(plan: m.WorkflowPlan, entry_block: str) -> m.WorkflowPlan:
 def map_plan_sources(plan: m.WorkflowPlan, transform) -> m.WorkflowPlan:
     """Map locator records without touching business parameters or topology."""
     return replace(plan, source=transform(plan.source), blocks=tuple(
-        replace(block,source=transform(block.source),nodes=tuple(
+        replace(block,source=transform(block.source),
+            routes=tuple(replace(route, runtime=transform(route.runtime)) for route in block.routes), nodes=tuple(
             replace(call, implementation=transform(call.implementation),
                 flow_runtime=transform(call.flow_runtime) if call.flow_runtime is not None else None,
                 composite_runtime=transform(call.composite_runtime) if call.composite_runtime is not None else None)

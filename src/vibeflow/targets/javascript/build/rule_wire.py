@@ -5,7 +5,8 @@ from vibeflow.core.rules.models import plain
 from vibeflow.targets.javascript.build.graph_wire import graph_wire
 
 
-_NATIVE_FACTS = {"catalogs", "prefetched_quality", "analysis_cache", "entry_branch_analysis"}
+LOCAL_SERVICES = frozenset({"catalogs", "analysis_cache", "entry_branch_analysis", "planned_event_analysis"})
+_NATIVE_FACTS = LOCAL_SERVICES | {"prefetched_quality"}
 
 
 def rule_wire_facts(facts: Mapping[str, Any]) -> Mapping[str, Any]:

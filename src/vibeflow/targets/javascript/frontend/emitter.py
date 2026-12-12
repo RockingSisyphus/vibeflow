@@ -199,6 +199,8 @@ def _bind_implementations(
         payload: dict[str, Any],
         path: tuple[str, ...],
     ) -> None:
+        for route, record in zip(child_workflow.routes, payload["routes"], strict=True):
+            record["runtime_id"] = register(*runtime_modules[route.source_plan.runtime])
         payload_nodes = payload.get("nodes")
         if (
             not isinstance(payload_nodes, list)

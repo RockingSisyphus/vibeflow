@@ -64,26 +64,22 @@
       {
         "from": "begin",
         "to": "fast",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "begin",
         "to": "slow",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "fast",
         "to": "done",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       },
       {
         "from": "slow",
         "to": "done",
-        "schedule": true,
-        "transfer": false
+        "edge_type": "vibeflow.edge.schedule"
       }
     ],
     "outputs": [

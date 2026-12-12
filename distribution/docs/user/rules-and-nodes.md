@@ -35,6 +35,18 @@ NodeType 的 `presentation` 可以指定形状、颜色和图标，也可以用 
 
 Workflow 顶层 `rulesets` 省略时使用内置及所选 Plugin 的图级默认，显式列表替换默认，`[]` 取消本图选择。要同时使用内置与自定义图规则，可写 `["vibeflow.workflow", "example.graph"]`。NodesetType 在定义文件顶层选择内部图规则：省略时继承上级，显式列表接管内部选择，`[]` 停止继承；上级仍检查该调用的外部连接。
 
+## 协作检查的范围
+
+| 选择位置 | 内置 Rule（省略 `vibeflow.`） | 默认职责 |
+| --- | --- | --- |
+| Node 和 BaseLib | `direct_workflow_launch` | 根据导入来源、产物导出或框架工厂返回值识别直接启动，报告 `WORKFLOW.LAUNCH.DIRECT`。 |
+| Node | `callback_delegation` | 简短实现只调用输入提供的方法并转交结果时，以 `WORKFLOW.CALLBACK.REVIEW` 提示检查输入来源。 |
+| Workflow、Nodeset | `workflow.operation_declaration`、`workflow.operation_target` | 按实际调用路径核对协作操作和静态可知的参数。 |
+| Workflow、Nodeset | `workflow.global_state_lock` | 读取编译器解析的有效锁，对缺锁的全局状态节点给出警告。 |
+| 项目 | `project.source_coverage`、`project.launch_analysis`、`project.launch_registration`、`project.hidden_coordination` | 清点源码和检查[宿主触发](project-governance.md#宿主源码与外部触发)。`project.host_files` 额外按需选用。 |
+
+这些检查遵循原有的替换机制。Node 调用的 `rulesets: []` 可取消局部检查，图规则仍能读取调用事实。关闭图规则后，Workflow 类型所需的声明、参数绑定、真实执行锁和 Coordinator 运行时校验仍然有效。
+
 ## 效果范围
 
 | Ruleset | 默认效果范围 |

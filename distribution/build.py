@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -51,8 +51,6 @@ PYTHON_STANDARD_DIRS = (
 MANIFEST_RELATIVE = Path("kernel/MANIFEST.sha256")
 KERNEL_ZIP_RELATIVE = Path("kernel/vibeflow-kernel.zip")
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-ARCHIVE_NAME = f"vibeflow-distribution-{VERSION}.zip"
-AUTONOMOUS_ARCHIVE_NAME = f"vibeflow-distribution-autonomous-{VERSION}.zip"
 PROTECTED_FILES = (
     "run.py",
     "DISTRIBUTION.json",
@@ -76,12 +74,6 @@ class BuildDistributionError(RuntimeError):
 class DistributionArtifacts:
     directory: Path
     archive: Path
-
-
-@dataclass(frozen=True)
-class ReleaseSetArtifacts:
-    collaborative: DistributionArtifacts
-    autonomous: DistributionArtifacts
 
 
 def main() -> int:
@@ -123,25 +115,15 @@ def main() -> int:
         output = DEFAULT_AUTONOMOUS_OUTPUT if args.profile == "autonomous" else DEFAULT_OUTPUT
     try:
         if args.profile == "all":
-            autonomous_output = args.autonomous_output_dir or _default_autonomous_sibling(output)
-            release_set = build_release_set(
-                output,
-                autonomous_output=autonomous_output,
-                archive_dir=args.archive_dir,
-                replace=not args.keep_existing,
-            )
-            artifacts_list = (release_set.collaborative, release_set.autonomous)
+            outputs = {
+                "collaborative": output,
+                "autonomous": args.autonomous_output_dir or _default_autonomous_sibling(output),
+            }
         else:
             if args.autonomous_output_dir is not None:
                 raise BuildDistributionError("--autonomous-output-dir is only valid with --profile all")
-            artifacts_list = (
-                build_release(
-                    output,
-                    archive_dir=args.archive_dir,
-                    replace=not args.keep_existing,
-                    profile=args.profile,
-                ),
-            )
+            outputs = {args.profile: output}
+        artifacts_list = _build_releases(outputs, archive_dir=args.archive_dir, replace=not args.keep_existing)
     except BuildDistributionError as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -151,155 +133,52 @@ def main() -> int:
     return 0
 
 
-def build_release(
-    output: Path = DEFAULT_OUTPUT,
+def _build_releases(
+    outputs: dict[str, Path],
     *,
-    archive_dir: Path | None = None,
-    replace: bool = True,
-    run_self_check: bool = True,
-    profile: str = "collaborative",
-) -> DistributionArtifacts:
+    archive_dir: Path | None,
+    replace: bool,
+) -> tuple[DistributionArtifacts, ...]:
+    """Stage and verify each requested profile before publishing any of them."""
     profiles = _load_profiles()
-    selected = _select_profile(profiles, profile)
-    output = _safe_output_path(output)
-    archive_dir = _safe_archive_dir(archive_dir if archive_dir is not None else output.parent)
-    archive = archive_dir / _archive_name(profile)
-    _validate_release_paths(output=output, archive=archive)
-    if output.exists() and not replace:
-        raise BuildDistributionError(f"output already exists: {output}")
-    if archive.exists() and not replace:
-        raise BuildDistributionError(f"archive already exists: {archive}")
-    if run_self_check:
-        _run_core_self_check()
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    archive_dir.mkdir(parents=True, exist_ok=True)
-    output_staging_root = Path(
-        tempfile.mkdtemp(prefix=f".{output.name}.vibeflow-build-", dir=output.parent)
-    )
-    archive_staging_root = Path(
-        tempfile.mkdtemp(prefix=f".{ARCHIVE_NAME}.vibeflow-build-", dir=archive_dir)
-    )
-    staged_output = output_staging_root / "payload"
-    staged_archive = archive_staging_root / ARCHIVE_NAME
-    try:
-        _populate_distribution(staged_output, profile=selected)
-        _verify_staged_distribution(staged_output)
-        _write_distribution_archive(staged_output, staged_archive)
-        _verify_distribution_archive(staged_output, staged_archive)
-        _publish_release_pair(
-            staged_output,
-            staged_archive,
-            output,
-            archive,
-            replace=replace,
-            output_staging_root=output_staging_root,
-            archive_staging_root=archive_staging_root,
-        )
-    finally:
-        for staging_root in (output_staging_root, archive_staging_root):
-            if staging_root.exists():
-                _remove_tree(staging_root)
-    return DistributionArtifacts(directory=output, archive=archive)
-
-
-def build_release_set(
-    collaborative_output: Path = DEFAULT_OUTPUT,
-    *,
-    autonomous_output: Path = DEFAULT_AUTONOMOUS_OUTPUT,
-    archive_dir: Path | None = None,
-    replace: bool = True,
-    run_self_check: bool = True,
-) -> ReleaseSetArtifacts:
-    profiles = _load_profiles()
-    outputs = {
-        "collaborative": _safe_output_path(collaborative_output),
-        "autonomous": _safe_output_path(autonomous_output),
-    }
-    archive_dir = _safe_archive_dir(archive_dir if archive_dir is not None else outputs["collaborative"].parent)
-    archives = {name: archive_dir / _archive_name(name) for name in PROFILE_NAMES}
+    outputs = {name: _safe_output_path(output) for name, output in outputs.items()}
+    default_archive_dir = next(iter(outputs.values())).parent
+    archive_dir = _safe_archive_dir(archive_dir if archive_dir is not None else default_archive_dir)
+    archives = {name: archive_dir / _archive_name(name) for name in outputs}
+    for name, output in outputs.items():
+        _validate_release_paths(output=output, archive=archives[name])
     targets = [*outputs.values(), *archives.values()]
     for left_index, left in enumerate(targets):
         for right in targets[left_index + 1 :]:
             if left == right or left in right.parents or right in left.parents:
                 raise BuildDistributionError(f"release-set paths must not overlap: {left}; {right}")
-    for name in PROFILE_NAMES:
-        _validate_release_paths(output=outputs[name], archive=archives[name])
     if not replace:
         existing = [path for path in targets if path.exists()]
         if existing:
             raise BuildDistributionError(f"release target already exists: {existing[0]}")
-    if run_self_check:
-        _run_core_self_check()
+    _run_core_self_check()
 
     staging: dict[Path, tuple[Path, Path]] = {}
-    try:
-        for name in PROFILE_NAMES:
-            output = outputs[name]
+    with ExitStack() as cleanup:
+        for name, output in outputs.items():
+            profile = profiles[name]
             archive = archives[name]
             output.parent.mkdir(parents=True, exist_ok=True)
             archive.parent.mkdir(parents=True, exist_ok=True)
-            output_root = Path(tempfile.mkdtemp(prefix=f".{output.name}.vibeflow-build-", dir=output.parent))
-            archive_root = Path(tempfile.mkdtemp(prefix=f".{archive.name}.vibeflow-build-", dir=archive.parent))
+            output_root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(
+                prefix=f".{output.name}.vibeflow-build-", dir=output.parent)))
+            archive_root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(
+                prefix=f".{archive.name}.vibeflow-build-", dir=archive.parent)))
             staged_output = output_root / "payload"
             staged_archive = archive_root / archive.name
             staging[output] = (staged_output, output_root)
             staging[archive] = (staged_archive, archive_root)
-            _populate_distribution(staged_output, profile=profiles[name])
-            _verify_staged_distribution(staged_output)
+            _populate_distribution(staged_output, profile=profile)
+            _verify_staged_distribution(staged_output, profile=profile)
             _write_distribution_archive(staged_output, staged_archive)
             _verify_distribution_archive(staged_output, staged_archive)
         _publish_latest_release_targets(staging, replace=replace)
-    finally:
-        for _, root in staging.values():
-            if root.exists():
-                _remove_tree(root)
-    return ReleaseSetArtifacts(
-        collaborative=DistributionArtifacts(outputs["collaborative"], archives["collaborative"]),
-        autonomous=DistributionArtifacts(outputs["autonomous"], archives["autonomous"]),
-    )
-
-
-def build_distribution(
-    output: Path,
-    *,
-    replace: bool = True,
-    run_self_check: bool = True,
-    profile: str = "collaborative",
-) -> Path:
-    """Build only a directory for programmatic tests and compatibility callers.
-
-    The command-line release builder always uses :func:`build_release` and
-    publishes the matching deterministic outer ZIP as well.
-    """
-
-    selected = _select_profile(_load_profiles(), profile)
-    output = _safe_output_path(output)
-    if output.exists() and not replace:
-        raise BuildDistributionError(f"output already exists: {output}")
-    if run_self_check:
-        _run_core_self_check()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    staging_root = Path(
-        tempfile.mkdtemp(
-            prefix=f".{output.name}.vibeflow-build-",
-            dir=output.parent,
-        )
-    )
-    staged_output = staging_root / "payload"
-    try:
-        _populate_distribution(staged_output, profile=selected)
-        _verify_staged_distribution(staged_output)
-        _publish_distribution(
-            staged_output,
-            output,
-            replace=replace,
-            staging_root=staging_root,
-        )
-    finally:
-        if staging_root.exists():
-            _remove_tree(staging_root)
-    return output
+    return tuple(DistributionArtifacts(output, archives[name]) for name, output in outputs.items())
 
 
 def _safe_output_path(output: Path) -> Path:
@@ -324,8 +203,9 @@ def _default_autonomous_sibling(collaborative_output: Path) -> Path:
     return collaborative_output.with_name(f"{collaborative_output.name}-autonomous")
 
 
-def _archive_name(profile: str) -> str:
-    return ARCHIVE_NAME if profile == "collaborative" else AUTONOMOUS_ARCHIVE_NAME
+def _archive_name(profile: str, version: str = VERSION) -> str:
+    directory = DEFAULT_OUTPUT if profile == "collaborative" else DEFAULT_AUTONOMOUS_OUTPUT
+    return f"{directory.name}-{version}.zip"
 
 
 def _load_profiles() -> dict[str, DistributionProfile]:
@@ -333,15 +213,6 @@ def _load_profiles() -> dict[str, DistributionProfile]:
         return load_distribution_profiles(PROFILES_PATH)
     except DistributionProfileError as exc:
         raise BuildDistributionError(str(exc)) from exc
-
-
-def _select_profile(
-    profiles: dict[str, DistributionProfile], profile: str
-) -> DistributionProfile:
-    try:
-        return profiles[profile]
-    except KeyError as exc:
-        raise BuildDistributionError(f"unknown distribution profile: {profile}") from exc
 
 
 def _safe_archive_dir(archive_dir: Path) -> Path:
@@ -370,14 +241,13 @@ def _validate_release_paths(*, output: Path, archive: Path) -> None:
     if archive.parent == DEFAULT_ARCHIVE_DIR.resolve():
         expected_output = (
             DEFAULT_AUTONOMOUS_OUTPUT
-            if archive.name == AUTONOMOUS_ARCHIVE_NAME else DEFAULT_OUTPUT
+            if archive.name == _archive_name("autonomous") else DEFAULT_OUTPUT
         )
         if output != expected_output.resolve():
             raise BuildDistributionError("a canonical dist ZIP requires its matching canonical distribution directory")
 
 
-def _populate_distribution(output: Path, *, profile: DistributionProfile | None = None) -> None:
-    profile = profile or _select_profile(_load_profiles(), "collaborative")
+def _populate_distribution(output: Path, *, profile: DistributionProfile) -> None:
     output.mkdir(parents=True)
     _copy_tree(
         ROOT / "distribution" / "kernel_development_pack" / "project_template",
@@ -454,23 +324,22 @@ def _write_profile_assets(output: Path, profile: DistributionProfile) -> None:
 def _publish_latest_release_targets(
     staging: dict[Path, tuple[Path, Path]], *, replace: bool
 ) -> None:
-    """Publish current ZIPs and preserve displaced canonical ZIPs in history."""
+    """Publish canonical ZIPs and their checksums from the same staged plan."""
     history: dict[Path, tuple[Path, Path]] = {}
     retirements: dict[Path, Path] = {}
+    checksum_groups: dict[tuple[Path, str], Path] = {}
     for target, (staged, work) in staging.items():
-        if target.parent != ROOT / "dist" or target.suffix != ".zip":
+        if target.parent != DEFAULT_ARCHIVE_DIR or target.suffix != ".zip":
             continue
-        pattern = (
-            "vibeflow-distribution-autonomous-*.zip"
-            if target.name.startswith("vibeflow-distribution-autonomous-")
-            else "vibeflow-distribution-[0-9]*.zip"
-        )
+        checksum_groups[target.parent, VERSION] = work
+        prefix = target.stem.removesuffix(f"-{VERSION}") + "-"
+        pattern = f"{prefix}[0-9]*.zip"
         for previous in sorted(target.parent.glob(pattern)):
-            if previous == target and _hash_file(previous) == _hash_file(staged):
+            digest = _hash_file(previous)
+            if previous == target and digest == _hash_file(staged):
                 continue
             if not replace:
                 raise BuildDistributionError(f"release target already exists: {previous}")
-            digest = _hash_file(previous)
             destination = HISTORY_DIR / previous.name
             if destination.exists() and _hash_file(destination) != digest:
                 destination = HISTORY_DIR / "history" / digest / previous.name
@@ -483,7 +352,42 @@ def _publish_latest_release_targets(
                 history[destination] = (payload, history_work)
             if previous not in staging:
                 retirements[previous] = work / f"retired-{len(retirements)}"
-    _publish_release_targets({**staging, **history}, replace=replace, retirements=retirements)
+            version = previous.stem.removeprefix(prefix)
+            checksum_groups[previous.parent, version] = work
+            checksum_groups[destination.parent, version] = work
+    targets = {**staging, **history}
+    _stage_release_checksums(checksum_groups, targets, retirements)
+    _publish_release_targets(targets, replace=replace, retirements=retirements)
+
+
+def _stage_release_checksums(
+    groups: dict[tuple[Path, str], Path],
+    targets: dict[Path, tuple[Path, Path]],
+    retirements: dict[Path, Path],
+) -> None:
+    for index, ((directory, version), work) in enumerate(groups.items()):
+        lines = []
+        for profile in PROFILE_NAMES:
+            archive = directory / _archive_name(profile, version)
+            if archive in retirements:
+                continue
+            source = targets[archive][0] if archive in targets else archive
+            if source.is_file():
+                lines.append(f"{_hash_file(source)}  {archive.name}\n")
+        checksum = directory / f"SHA256SUMS-{version}.txt"
+        content = "".join(lines).encode("utf-8")
+        if content and checksum.is_file() and checksum.read_bytes() == content:
+            continue
+        if not content and not checksum.exists():
+            continue
+        checksum_work = work / f"checksums-{index}"
+        checksum_work.mkdir()
+        if checksum.exists():
+            retirements[checksum] = checksum_work / "previous"
+        if content:
+            payload = checksum_work / checksum.name
+            payload.write_bytes(content)
+            targets[checksum] = (payload, checksum_work)
 
 
 def _publish_release_targets(
@@ -534,45 +438,6 @@ def _publish_release_targets(
             backup.unlink()
 
 
-def _publish_distribution(
-    staged_output: Path,
-    output: Path,
-    *,
-    replace: bool,
-    staging_root: Path,
-) -> None:
-    previous_output = staging_root / "previous"
-    if output.exists():
-        if not replace:
-            raise BuildDistributionError(f"output already exists: {output}")
-        os.replace(output, previous_output)
-    try:
-        os.replace(staged_output, output)
-    except BaseException:
-        if previous_output.exists() and not output.exists():
-            os.replace(previous_output, output)
-        raise
-    if previous_output.exists():
-        _remove_tree(previous_output)
-
-
-def _publish_release_pair(
-    staged_output: Path,
-    staged_archive: Path,
-    output: Path,
-    archive: Path,
-    *,
-    replace: bool,
-    output_staging_root: Path,
-    archive_staging_root: Path,
-) -> None:
-    _publish_latest_release_targets(
-        {output: (staged_output, output_staging_root),
-         archive: (staged_archive, archive_staging_root)},
-        replace=replace,
-    )
-
-
 def _run_core_self_check() -> None:
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -591,10 +456,10 @@ def _run_core_self_check() -> None:
         )
 
 
-def _verify_staged_distribution(output: Path) -> None:
+def _verify_staged_distribution(output: Path, *, profile: DistributionProfile) -> None:
     """Exercise the staged launcher without importing from the source tree."""
 
-    _verify_profile_assets(output)
+    _verify_profile_assets(output, profile=profile)
 
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -650,12 +515,13 @@ def _verify_staged_distribution(output: Path) -> None:
         )
 
 
-def _verify_profile_assets(output: Path) -> None:
+def _verify_profile_assets(output: Path, *, profile: DistributionProfile) -> None:
     try:
         metadata = json.loads((output / "DISTRIBUTION.json").read_text(encoding="utf-8"))
-        profile = _select_profile(_load_profiles(), str(metadata.get("development_profile", "")))
-    except (OSError, json.JSONDecodeError, BuildDistributionError) as exc:
+    except (OSError, json.JSONDecodeError) as exc:
         raise BuildDistributionError(f"distribution profile metadata is invalid: {exc}") from exc
+    if metadata.get("development_profile") != profile.name:
+        raise BuildDistributionError(f"generated profile metadata does not name {profile.name!r}")
     expected_prompt = "\n\n".join(
         path.read_text(encoding="utf-8").rstrip()
         for path in profile.prompt_fragments

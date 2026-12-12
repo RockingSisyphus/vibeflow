@@ -78,6 +78,11 @@ class JavascriptPluginSession:
         return self._request({"command": "declarations", "module": str(module),
                               "packageRoot": str(package_root), "export": export})
 
+    def bind_edge(self, edge_type, config):
+        from vibeflow.core.descriptors.json_values import thaw_json
+
+        return self._request({"command": "bindEdge", "edgeType": edge_type, "config": thaw_json(config)})["result"]
+
     def resource_declarations(self, *, module, package_root):
         return self._request({"command": "declarations", "resourcesOnly": True,
                               "module": str(module), "packageRoot": str(package_root)})

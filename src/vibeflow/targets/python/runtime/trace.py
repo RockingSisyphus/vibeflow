@@ -64,9 +64,9 @@ class RuntimeTrace:
 
     def record_node_run(self, node_name: str, run_count: int) -> None:
         with self._lock:
-            qualified = qualified_name((node_name,))
             self.node_runs[node_name] = run_count
             if self.retain_details:
+                qualified = qualified_name((node_name,))
                 self.exec_order.append(node_name)
                 self.qualified_node_runs[qualified] = run_count
                 self.qualified_exec_order.append(qualified)
@@ -75,9 +75,8 @@ class RuntimeTrace:
         with self._lock:
             key = f"{source}->{target}"
             self.edge_executions[key] = self.edge_executions.get(key, 0) + 1
-            qualified_key = f"{qualified_name((source,))}->{qualified_name((target,))}"
             if self.retain_details:
-                self.qualified_edge_executions[qualified_key] = self.qualified_edge_executions.get(qualified_key, 0) + 1
+                self.qualified_edge_executions[key] = self.qualified_edge_executions.get(key, 0) + 1
 
     def add_event(self, event: dict[str, object], path: tuple[str, ...], sink: RuntimeTraceSink | None = None) -> None:
         with self._lock:

@@ -63,7 +63,7 @@ def main(path, argv=None):
                             f'INFO CLI.DELEGATE.END status={result.health.status} exit_code={code}'],code)
                     from vibeflow.targets.python.runtime.summaries import summarize_mapping
                     payload = _write_execution_report(result)
-                    payload['output'] = summarize_mapping(result.context.to_dict())
+                    payload['output'] = summarize_mapping(result.context.to_dict(), include_mapping_keys=options.summary_keys)
                     print_run_report(payload)
                     return 0
                 except (Exception, SystemExit) as error:

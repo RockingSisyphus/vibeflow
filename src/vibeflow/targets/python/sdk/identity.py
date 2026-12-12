@@ -8,7 +8,6 @@ import sys
 
 from vibeflow.core.descriptors.contributions import resource_kind
 from vibeflow.core.descriptors.models import ResourceImplementationConflict, SourceLocator
-from vibeflow.core.flow_kinds import FlowCompiler, FlowKindDescriptor
 
 
 def _source_path(source, root, roots):
@@ -72,7 +71,7 @@ def _loaded_export(path, symbol, *, module_name=""):
 
 def normalize_resource(entry, value, *, root, source_roots=()):
     """Validate one loaded implementation for either ownership category."""
-    if isinstance(entry.descriptor, FlowKindDescriptor) and isinstance(value, FlowCompiler):
+    if not hasattr(entry.descriptor, "implementations"):
         return entry
     if value is None:
         # Resolve lazy locators without executing the implementation. Ownership is

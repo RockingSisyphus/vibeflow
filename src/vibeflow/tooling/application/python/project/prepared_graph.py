@@ -23,7 +23,7 @@ class PreparedWorkspaceGraph:
         if self.presentation is None:
             from vibeflow.tooling.application.python.presentation.prepared import prepare_python_presentation
             self.presentation = prepare_python_presentation(
-                self.graph, registry=registry, resources=self.resources, compilation=self.compilation, workspace=workspace,
+                self.compilation, registry=registry, resources=self.resources, workspace=workspace,
             )
         return self.presentation
 

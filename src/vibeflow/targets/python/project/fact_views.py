@@ -21,6 +21,7 @@ class PythonFacts:
     def __init__(self):
         self.store = FactStore("python", opaque_types=(PythonSourceContext, PythonSourceFile))
         self.source_snapshots = {}
+        self.node_views = {}
         self.contributions = {}
         self.catalog_snapshots = {}
         self.views = {}
@@ -53,6 +54,16 @@ class PythonFacts:
             previous = (sources, hashlib.sha256(fact_key(facts).encode()).hexdigest())
             self.source_snapshots[key] = previous
         return previous[1]
+
+    def node_sources(self, sources, node):
+        """Cache projected syntax and its call facts together across check phases."""
+        from vibeflow.targets.python.quality.node_context import local_sources
+        from vibeflow.targets.python.quality.call_sites import resource_calls
+        key = self.snapshot(sources), node.definition_id
+        if key not in self.node_views:
+            local = local_sources(sources, node)
+            self.node_views[key] = local, resource_calls(local, node)
+        return self.node_views[key]
 
     def view(self, registry, sources, *, extra_facts=None):
         declarations_key, declarations = self.declarations(registry)

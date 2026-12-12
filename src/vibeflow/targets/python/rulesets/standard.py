@@ -16,6 +16,11 @@ def standard_rulesets():
             calls += (RuleCall("architecture", rule_id="vibeflow.node_architecture"),
                       RuleCall("inputs", rule_id="vibeflow.input_writes"))
         review_calls = ("effects", "maintainability") if name == "base_lib" else ("effects", "architecture", "inputs", "interface", "async", "maintainability")
+        calls += (RuleCall("launch", rule_id="vibeflow.direct_workflow_launch"),)
+        review_calls += ("launch",)
+        if name != "base_lib":
+            calls += (RuleCall("delegate", rule_id="vibeflow.callback_delegation"),)
+            review_calls += ("delegate",)
         rulesets.append(RulesetDescriptor("vibeflow." + name, calls=calls,
                         entrypoints={"static": review_calls, "run": review_calls, "import": ("imports",)}))
     for name, scope in ([("plugin", "none")]):

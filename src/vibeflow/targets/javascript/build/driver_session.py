@@ -1,14 +1,17 @@
-"""Private, bounded JSONL analysis driver owned by one formal check."""
-from contextlib import ExitStack
+"""JSONL compiler processes and isolated, per-command analysis scopes."""
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from importlib.resources import as_file, files
 import json
 from queue import Queue, Empty
 import subprocess
 import tempfile
-from threading import Thread
+from threading import Lock, Thread
+
+from vibeflow.targets.javascript.build.cleanup import finish_cleanup
 
 
+_development = ContextVar("vibeflow_javascript_development", default=None)
 _current = ContextVar("vibeflow_javascript_driver_scope", default=None)
 
 
@@ -53,7 +56,6 @@ class DriverSession:
             raise AotToolchainError("VF_PROTOCOL","JavaScript analysis driver returned invalid JSON") from error
 
     def close(self):
-        from vibeflow.targets.javascript.build.cleanup import finish_cleanup
         errors=[]
         def release(action):
             try:action()
@@ -75,6 +77,31 @@ class DriverSession:
         finish_cleanup(None,errors)
 
 
+class _DriverPool:
+    """Own idle processes only while the development session is open."""
+
+    def __init__(self):
+        self._idle = {}
+        self._lock = Lock()
+
+    def borrow(self, command):
+        with self._lock:
+            return self._idle.pop(command, None) if self._idle is not None else None
+
+    def accept(self, command, driver):
+        with self._lock:
+            if self._idle is None or command in self._idle:
+                return False
+            self._idle[command] = driver
+            return True
+
+    def close(self):
+        # A copied context may outlive its creator. Detach before waiting on Node.
+        with self._lock:
+            idle, self._idle = self._idle, None
+        return _close_drivers(idle.values())
+
+
 class DriverScope:
     def __init__(self):
         self.drivers = {}
@@ -94,23 +121,62 @@ class DriverScope:
         return self._package_files[key]
 
     def __enter__(self):
+        self._pool = _development.get()
         self._token=_current.set(self);return self
-    def request(self,payload,node_command):
+    def request(self, payload, node_command):
+        # Reuse only the compiler process. Keep plugin bindings, rule sessions
+        # and resource lifetimes private to the current command.
         if node_command not in self.drivers:
-            self.drivers[node_command]=DriverSession(node_command)
-        return self.drivers[node_command].request(payload)
+            driver = self._pool.borrow(node_command) if self._pool is not None else None
+            if driver is not None:
+                payload = {**payload, "newCommand": True}
+            self.drivers[node_command] = driver or DriverSession(node_command)
+        driver = self.drivers[node_command]
+        try:
+            return driver.request(payload)
+        except BaseException as error:
+            # Never reuse an out-of-sync response queue after a failed exchange.
+            del self.drivers[node_command]
+            finish_cleanup(error, _close_drivers([driver]))
+            raise
     def __exit__(self,kind,error,traceback):
-        from vibeflow.targets.javascript.build.cleanup import finish_cleanup
         errors=[]
         try:
             try:self.stack.__exit__(kind,error,traceback)
             except Exception as cause:errors.append(cause)
-            for driver in self.drivers.values():
-                try:driver.close()
-                except Exception as cause:errors.append(cause)
+            for command, driver in self.drivers.items():
+                if self._pool is not None and error is None and not errors and self._pool.accept(command, driver):
+                    continue
+                errors.extend(_close_drivers([driver]))
         finally:
             self.drivers.clear();self.rule_sessions.clear();self._package_files.clear();_current.reset(self._token)
         finish_cleanup(error,errors)
+
+
+def _close_drivers(drivers):
+    failures = []
+    for driver in drivers:
+        try:
+            driver.close()
+        except Exception as cause:
+            failures.append(cause)
+    return failures
+
+
+@contextmanager
+def development_session():
+    """Keep compiler processes for sequential commands with a fixed toolchain."""
+    pool = _DriverPool()
+    token = _development.set(pool)
+    primary = None
+    try:
+        yield
+    except BaseException as error:
+        primary = error
+        raise
+    finally:
+        _development.reset(token)
+        finish_cleanup(primary, pool.close())
 
 
 def current_scope():return _current.get()

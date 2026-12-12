@@ -5,6 +5,7 @@ from typing import Generic, Iterable, Iterator, Mapping, TypeVar
 
 from vibeflow.core.descriptors.models import BaseLibDescriptor, DataSchemaDescriptor, NodeDescriptor, PluginDescriptor
 from vibeflow.core.flow_kinds import FlowKindDescriptor
+from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
 
 
 DescriptorT = TypeVar(
@@ -169,6 +170,11 @@ class FlowKindCatalog(_DescriptorCatalog):
     descriptor_type = FlowKindDescriptor
 
 
+class EdgeTypeCatalog(_DescriptorCatalog):
+    descriptor_label = "edge_type"
+    descriptor_type = EdgeTypeDescriptor
+
+
 class BaseLibCatalog(_DescriptorCatalog[BaseLibDescriptor]):
     descriptor_label = "base_lib"
     descriptor_type = BaseLibDescriptor
@@ -216,6 +222,7 @@ class DescriptorCatalogs:
     plugins: PluginCatalog = field(default_factory=PluginCatalog)
     node_types: NodeTypeCatalog = field(default_factory=NodeTypeCatalog)
     flow_kinds: FlowKindCatalog = field(default_factory=FlowKindCatalog)
+    edge_types: EdgeTypeCatalog = field(default_factory=EdgeTypeCatalog)
     rules: RuleCatalog = field(default_factory=RuleCatalog)
     rulesets: RulesetCatalog = field(default_factory=RulesetCatalog)
     origins: object = field(default_factory=dict, repr=False, compare=False)

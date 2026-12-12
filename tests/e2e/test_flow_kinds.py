@@ -25,7 +25,7 @@ def boundaries(context):
 def routes(context):
     sources = frozenset(node.id for node in context.nodes)
     for edge in context.schedule_edges:
-        if edge.source in sources and edge.when != "choice == true":
+        if edge.source in sources and edge.condition_text != "choice == true":
             raise GraphCompileError("route must select choice", "DEMO.FLOW.ROUTE_REQUIRED")
     return FlowTopology()
 
@@ -134,36 +134,21 @@ def execution(context):
         data["plugins"].append({"source": {"kind": "file", "ref": "plugins/demo/plugin.py"}})
     _configure_routes(data)
     data["rulesets"] = []
-    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["edges"][1]["config"] = {"when": "choice == true"}
     write(config, data)
     args = ("--workspace", workspace, "--config", config)
     target = ("--target", "node", "--profile", "single-esm") if language == "javascript" else ()
     bundle = tmp_path / "bundle"
-    for action, options in (("validate", ("--json",)), ("build", ("--out-dir", bundle, *target))):
+    architecture = tmp_path / "architecture.jsonc"
+    for action, options in (
+        ("validate", ("--json",)),
+        ("build", ("--out-dir", bundle, *target)),
+        ("export-architecture", ("--output", architecture)),
+    ):
         rejected = cli(tmp_path, action, *args, *options, success=False)
         assert rejected.returncode == 1 and "DEMO.FLOW.REFUSED" in rejected.stdout
     assert not bundle.exists()
-    if language == "python":
-        driver = write(tmp_path / "compile.py", '''
-from pathlib import Path
-import sys
-from vibeflow.block_compiler import compile_workflow
-from vibeflow.core.compiler import GraphCompileError
-from vibeflow.targets.python.project.compiler import GraphCompiler
-from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
-from vibeflow.tooling.project.workspace_loader import load_workspace_config
-
-workspace = load_workspace_config(Path(sys.argv[1]))
-graph, _, registry, _, error = load_workspace_graph_for_export(Path(sys.argv[2]), workspace=workspace)
-if error:
-    raise RuntimeError(error.to_dict())
-try:
-    compile_workflow(GraphCompiler().compile_with_findings(graph, registry=registry))
-except GraphCompileError as error:
-    print(error.rule_id)
-''')
-        result = command(sys.executable, "-B", driver, workspace, config, cwd=tmp_path)
-        assert result.stdout.strip() == "DEMO.FLOW.REFUSED"
+    assert not architecture.exists()
 
 
 def test_unselected_entry_does_not_run_a_flow_execution_guard(tmp_path):
@@ -184,7 +169,7 @@ class Terminal:
     data = json.loads(config.read_text())
     _configure_routes(data)
     graph = data["pipeline"]
-    graph["edges"][1]["when"] = "choice == true"
+    graph["edges"][1]["config"] = {"when": "choice == true"}
     graph["nodes"].append({
         "id": "local", "definition_id": "demo.local_terminal", "display_name": "Local", "description": "Run locally",
     })
@@ -239,7 +224,7 @@ def test_plugin_flow_kinds_control_routes_and_named_boundaries(tmp_path, toolcha
     assert json.loads(invalid.stdout).get("code") == expected or any(
         item["code"] == expected for item in findings(invalid))
 
-    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["edges"][1]["config"] = {"when": "choice == true"}
     write(config, data)
     declaration = plugin.read_text()
     reference = 'flow_kind="demo.route"'
@@ -269,8 +254,8 @@ def test_plugin_flow_kinds_control_routes_and_named_boundaries(tmp_path, toolcha
         assert kinds["demo.marker"]["origin"]["owner"]["id"] == "demo.js"
     document = _architecture(project, args, tmp_path / "architecture.jsonc")
     edges = {(edge["from"], edge["to"]): edge for edge in document["workflow"]["edges"]}
-    assert edges[("choose", "end")]["when"] == "choice == true"
-    assert edges[("start", "choose")]["when"] == ""
+    assert edges[("choose", "end")]["condition_text"] == "choice == true"
+    assert edges[("start", "choose")]["condition_text"] == ""
 
     assert _build_and_run(project, args, tmp_path, language, remove_source=True) == {"result": True}
 
@@ -286,7 +271,7 @@ def _nodeset_project(project, plugin, language, *, export_result=True):
         data["plugins"].append({"source": {"kind": "file", "ref": "plugins/demo/plugin.py"}})
     _configure_routes(data)
     body = data["pipeline"]
-    body["edges"][1]["when"] = "choice == true"
+    body["edges"][1]["config"] = {"when": "choice == true"}
     start, _, end = body["nodes"]
     parent_start = {**start, "definition_id": "demo.outer_terminal"}
     parent_end = {**end, "definition_id": "demo.outer_terminal"}
@@ -487,7 +472,7 @@ export const plugin = definePlugin({id: "demo.fields", resources: [
     previews = []
     for condition, edge_kind, code in cases:
         data["pipeline"]["edges"] = (
-            [*routes[:2], {**routes[2], "when": condition}, *routes[3:]]
+            [*routes[:2], {**routes[2], "config": {"when": condition}}, *routes[3:]]
             if condition is not None else [*routes[:2], *routes[3:]]
         )
         write(config, data)
@@ -510,7 +495,7 @@ export const plugin = definePlugin({id: "demo.fields", resources: [
         if condition is not None:
             assert classified["choose", "end"]["dispatch"] == edge_kind
         data_edge = classified["end", "choose"]
-        assert data_edge["when"] == 'hint == "done"'
+        assert data_edge["condition_text"] == 'hint == "done"'
         assert data_edge["dispatch"] is None and data_edge["schedule"] is False
         preview = tmp_path / f"preview-{edge_kind or 'single'}"
         cli(project, "review", *args, "--preview-root", preview)
@@ -595,7 +580,7 @@ def execution(context):
     data = json.loads(config.read_text())
     data["plugins"].append({"source": {"kind": "file", "ref": "plugins/demo/plugin.py"}})
     _configure_routes(data)
-    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["edges"][1]["config"] = {"when": "choice == true"}
     data["pipeline"]["nodes"][1]["execution_lock"] = {"key": "demo.scope"}
     args = ("--workspace", workspace, "--config", config)
     target = ("--target", "node", "--profile", "single-esm")
@@ -684,7 +669,7 @@ def test_python_flow_scope_runs_from_a_relocated_bundle(tmp_path, monkeypatch, l
     workspace, config = python_input_project(project, PYTHON_NODES, plugin)
     data = json.loads(config.read_text())
     _configure_routes(data)
-    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["edges"][1]["config"] = {"when": "choice == true"}
     write(config, data)
     arguments = ("--workspace", workspace, "--config", config)
     bundle = tmp_path / "bundle"
@@ -735,7 +720,7 @@ def test_python_flow_scope_observes_a_failure_once(tmp_path):
     write(project / "plugins/demo/hooks.py", RUNTIME_SCOPE)
     data = json.loads(config.read_text())
     _configure_routes(data)
-    data["pipeline"]["edges"][1]["when"] = "choice == true"
+    data["pipeline"]["edges"][1]["config"] = {"when": "choice == true"}
     write(config, data)
     request = write(tmp_path / "request.json", {
         "workspace": str(workspace), "runtime_options": {"trace": "boundary"},

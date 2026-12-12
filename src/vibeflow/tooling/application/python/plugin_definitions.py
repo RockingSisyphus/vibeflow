@@ -14,10 +14,11 @@ def normalize_contributions(contribution, bindings, *, owner, workspace):
 
 
 def load_builtin_definitions():
+    from vibeflow.extensions.edge_types import builtin_edge_types
     from vibeflow.targets.python.flow_kinds import builtin_flow_kinds
     from vibeflow.targets.python.rules.plugin import builtin_plugin
 
-    return (builtin_plugin(), *builtin_flow_kinds())
+    return (builtin_plugin(), *builtin_flow_kinds(), *builtin_edge_types("python"))
 
 
 def plugin_source_paths(definition, contribution, *, owner, workspace, package, node_command, syntax_cache=None):

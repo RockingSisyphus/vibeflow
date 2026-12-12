@@ -1,7 +1,6 @@
 """Prepare declared target facts once for this snapshot, never from history."""
 from copy import deepcopy
 from pathlib import Path
-import json
 import os
 import subprocess
 import sys
@@ -16,7 +15,7 @@ def publish_review_index(preparation):
 
 
 def prepare_targets(preview, *, config, workspace, load_own_target=None):
-    from vibeflow.tooling.presentation.preview.exporter import workflow_identity
+    from vibeflow.tooling.architecture.project import workflow_identity
     current = workflow_identity(config, workspace, target=preview["architecture"]["project_target"])
     graphs = {current["id"]: {"workflow": current, **deepcopy(preview)}}
     pending = [current["id"]]
@@ -24,16 +23,14 @@ def prepare_targets(preview, *, config, workspace, load_own_target=None):
         identity = pending.pop()
         item = graphs[identity]
         facts = item["architecture"]
-        from vibeflow.core.workflows.references import action_references
-        references = {json.dumps(ref, sort_keys=True):ref for policy in facts.get("workflow_operations", {}).values()
-            for action in policy.get("actions", ()) for ref in action_references(action)}
-        for reference in references.values():
-            target_id = reference["root"] + ":" + reference["path"]
+        for relation in facts.get("workflow_relations", ()):
+            root_id, target_path = relation["to_root"], relation["to_workflow"]
+            target_id = root_id + ":" + target_path
             if target_id in graphs:
                 continue
             try:
-                root = workspace.root_by_id(reference["root"])
-                path = (root.path / reference["path"]).resolve()
+                root = workspace.root_by_id(root_id)
+                path = (root.path / target_path).resolve()
                 target = workflow_identity(path, workspace, target=root.project_target)
                 prepared = (load_own_target(path, workspace)
                     if load_own_target is not None and root.project_target == current["target"]
@@ -41,7 +38,7 @@ def prepare_targets(preview, *, config, workspace, load_own_target=None):
                 graphs[target_id] = {"workflow": target, **deepcopy(prepared)}
                 pending.append(target_id)
             except Exception as error:
-                graphs[target_id] = {"workflow":{"id":target_id,"root_id":reference["root"],"path":reference["path"],"name":reference["path"]}, "error":str(error)}
+                graphs[target_id] = {"workflow":{"id":target_id,"root_id":root_id,"path":target_path,"name":target_path}, "error":str(error)}
     primary = graphs.pop(current["id"])
     return primary, graphs
 

@@ -34,6 +34,7 @@ from vibeflow.targets.javascript.build.plugin_hooks import (
 )
 from vibeflow.core.config.scope import ConfigScope, normalize_config_scope
 from .source_checks import check_source_rules, check_workflow_rules, prepare_source_project, raise_on_errors
+from vibeflow.tooling.project.preparation import ProjectSourceCache
 from vibeflow.tooling.project.workspace_model import (
     WorkspaceConfig,
     WorkspaceRoot,
@@ -123,30 +124,38 @@ def prepare_project_build(
 ) -> PreparedProjectBuild:
     """Load one workflow and execute its selected static and import rules."""
 
-    prepared, _ = _prepare_project_build(request, before_compile_hooks=before_compile_hooks)
+    prepared, runtime_sources = _prepare_project_build(request, before_compile_hooks=before_compile_hooks)
+    if runtime_sources:
+        from vibeflow.targets.javascript.build.toolchain import AotToolchainError, run_audit_driver
+        from vibeflow.targets.javascript.frontend.flow_runtime import runtime_audit_fields
+
+        try:
+            run_audit_driver({
+                "typecheckFiles": list(dict.fromkeys(module for module, _ in runtime_sources.values())),
+                **runtime_audit_fields(prepared.plan, runtime_sources),
+            }, package_root=prepared.package_root, node_command=request.node_command)
+        except AotToolchainError as error:
+            raise ProjectBuildError(error.code, str(error), diagnostics=error.diagnostics) from error
     return prepared
 
 
-def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks=()):
+def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks=(), source_caches=None):
     if request.target not in {"browser", "node"}:
         raise ProjectBuildError(
             "VF_AOT_TARGET",
             "target must be 'browser' or 'node'",
         )
     project = prepare_source_project(request.workspace, request.config,
-        node_command=request.node_command, target_code="VF_AOT_PROJECT_TARGET")
+        node_command=request.node_command, target_code="VF_AOT_PROJECT_TARGET", source_caches=source_caches)
     workspace, root, catalogs = project.workspace, project.root, project.catalogs
     config_path, package_root = project.config_path, project.package_root
     javascript = project.options
-    resources = project.resources
-    graph = resources.graph
-    graph = _apply_before_compile_hooks(
-        graph,
-        catalogs=catalogs,
-        hooks=before_compile_hooks,
-    )
-    raise_on_errors(project.preparation.review_graph(config_path, graph).findings)
     prepared_resources = project.resources
+    graph = prepared_resources.graph
+    if before_compile_hooks:
+        graph = _apply_before_compile_hooks(graph, catalogs=catalogs, hooks=before_compile_hooks)
+        prepared_resources, findings = project.preparation.review_graph(config_path, graph)
+        raise_on_errors(findings)
     plugin_plan = _javascript_plugin_plan(
         project,
         target=request.target,
@@ -173,7 +182,7 @@ def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks
         except JavascriptPluginError as exc:
             raise ProjectBuildError(exc.code, str(exc), details=exc.details) from exc
 
-    global_config = (resources.global_config if request.global_config is None
+    global_config = (prepared_resources.global_config if request.global_config is None
                      else normalize_config_scope(request.global_config))
     calls = prepare_call_graph(
         graph, catalogs, target=request.target, global_config=global_config, node_config_overrides=request.node_config_overrides,
@@ -185,7 +194,7 @@ def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks
     source_by_definition, implementations = bind_platform_calls(calls, target=request.target,
         project_root=root.path, source_roots=catalogs.nodes.source_roots)
     rule_report = check_workflow_rules(project, graph, rule_report,
-        compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions,
+        compiled_by_path={(): compiled, **calls.compiled_by_path}, compiled_nodeset_types=calls.compiled_definitions, bindings=calls.configs,
         quality_policy=quality_policy, target=request.target)
 
     library_ids = required_base_libs(catalogs, node_ids=used_nodes, plugin_ids=active_plugin_ids)
@@ -193,8 +202,8 @@ def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks
         tuple(identifier for identifier in library_ids if prepared_resources.resource_use.allows("base_lib", identifier)),
         catalog=catalogs.base_libs, target=request.target, project_root=root.path,
     )
-    plan, runtime_sources = calls.prepare_plan(package_root=package_root, node_command=request.node_command,
-        workflow_id=request.workflow_id or None, source_by_definition=source_by_definition)
+    plan, runtime_sources = calls.prepare_plan(workflow_id=request.workflow_id or None,
+        source_by_definition=source_by_definition)
 
     project_external = tuple(javascript["external_packages"])
     allowed_external = set(project_external)
@@ -277,8 +286,9 @@ def _prepare_project_build(request: ProjectBuildRequest, *, before_compile_hooks
 
 
 @check_scope
-def build_project_aot(request: ProjectBuildRequest) -> ProjectBuildResult:
-    prepared, runtime_sources = _prepare_project_build(request)
+def build_project_aot(request: ProjectBuildRequest, *,
+                      source_caches: dict[Path, ProjectSourceCache] | None = None) -> ProjectBuildResult:
+    prepared, runtime_sources = _prepare_project_build(request, source_caches=source_caches)
     from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview, preview_operation
     from vibeflow.tooling.application.javascript.presentation.preview import publish_build_preview
     record = incidental_preview(publish_build_preview, prepared=prepared, preview_root=request.preview_root)
@@ -339,6 +349,10 @@ def _apply_before_compile_hooks(
                 f"before-compile hook {index} must return GraphConfig",
             )
         current = transformed
+    if current is not graph:
+        from vibeflow.core.call_links import bind_call_links
+        from vibeflow.core.descriptors.edge_types import bind_edge_types
+        current = bind_call_links(bind_edge_types(current, catalogs), catalogs.nodes)
     return current
 
 

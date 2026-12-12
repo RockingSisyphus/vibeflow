@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, TYPE_CHECKING
+from typing import Any, Mapping, TYPE_CHECKING
 
-from vibeflow.core.conditions import Condition, parse_condition
-from vibeflow.core.flow_kinds import FlowKindDescriptor
+from vibeflow.core.conditions import Condition
+from vibeflow.core.edge_facts import EdgeCapabilities
+from vibeflow.core.flow_kinds import FlowKindDescriptor, LinkedRelation
 from vibeflow.core.contracts import DataProvider, DataRequirement, PipelineInputSpec, PipelineOutputSpec
 from vibeflow.core.planned import PlannedBehavior, blocking_planned_behavior
 from vibeflow.core.workflows.entries import EntrySpec
 
 if TYPE_CHECKING:
     from vibeflow.core.config.scope import ConfigScope
+    from vibeflow.core.descriptors.edge_types import EdgeBinding, EdgeTypeDescriptor
     from vibeflow.core.descriptors.node_types import ResolvedNodeTypeDescriptor
 
 STATUS_PLANNED = "planned"
@@ -118,6 +120,7 @@ class NodeCallSpec:
     rulesets: tuple | None = None
     link: CallLink | None = None
     composite_options: dict[str, Any] = field(default_factory=dict)
+    linked_relations: tuple[LinkedRelation, ...] = ()
     long_lived_endpoint: bool = False
 
 
@@ -144,37 +147,52 @@ class NodeCallSpec:
         return self.resolved_type.behavior if self.resolved_type is not None else None
 
 
-def validate_edge_roles(schedule: bool, transfer: bool) -> None:
-    if not isinstance(schedule, bool) or not isinstance(transfer, bool):
-        raise ValueError("edge must explicitly declare boolean schedule and transfer")
-    if not (schedule or transfer):
-        raise ValueError("edge must schedule, transfer, or both")
-
-
 @dataclass(frozen=True)
-class EdgeSpec:
+class EdgeSpec(EdgeCapabilities):
     source: str
     target: str
-    when: str = ""
-    schedule: bool = field(kw_only=True)
-    transfer: bool = field(kw_only=True)
+    edge_type: str
+    declared_config: Mapping[str, object] = field(default_factory=dict, hash=False, kw_only=True)
+    resolved_type: EdgeTypeDescriptor | None = field(default=None, kw_only=True, repr=False)
 
-    condition: Condition | None = field(init=False, repr=False, compare=False)
+    binding: EdgeBinding | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self):
-        validate_edge_roles(self.schedule, self.transfer)
-        if not isinstance(self.when, str):
-            raise ValueError("edge condition must be a string")
-        object.__setattr__(self, "when", self.when.strip())
-        object.__setattr__(self, "condition", parse_condition(self.when))
+        from vibeflow.core.descriptors.json_values import freeze_mapping
+
+        object.__setattr__(self, "declared_config", freeze_mapping(self.declared_config, field_name="edge.config"))
+
+    @property
+    def config(self) -> Mapping[str, object]:
+        return self.binding.config
+
+    @property
+    def condition(self) -> Condition | None:
+        return self.binding.condition
+
+    @property
+    def condition_text(self) -> str:
+        if self.binding.condition_text or self.condition is None:
+            return self.binding.condition_text
+        return self.condition.to_text()
+
+    @property
+    def produces(self):
+        return self.binding.produces
 
     @property
     def pair(self) -> tuple[str, str]:
         return (self.source, self.target)
 
     def to_dict(self) -> dict[str, object]:
-        return {"from": self.source, "to": self.target, "when": self.when,
+        from vibeflow.core.descriptors.json_values import thaw_json
+
+        return {"from": self.source, "to": self.target, "condition_text": self.condition_text,
+            "edge_type": self.edge_type, "produces": [item.to_dict() for item in self.produces],
+            "effects": [role for role, contributes in (("schedule", self.schedule), ("transfer", self.transfer)) if contributes],
             "schedule": self.schedule, "transfer": self.transfer,
+            **({"config": thaw_json(self.config)} if self.config or self.declared_config else {}),
+            **({"declared_config": thaw_json(self.declared_config)} if self.declared_config != self.config else {}),
             **({"condition": self.condition.to_dict()} if self.condition is not None else {})}
 
 

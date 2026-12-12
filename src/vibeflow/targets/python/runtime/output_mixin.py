@@ -12,7 +12,7 @@ class RuntimeOutputMixin:
         self,
         frame: NodeFrame,
         outputs: Mapping[str, object],
-        transfers: set[str],
+        transfers: Mapping[str, set[str]],
         state: _RuntimeState,
     ) -> None:
         providers_by_key = {provider.key: provider for provider in frame.provides}
@@ -24,10 +24,9 @@ class RuntimeOutputMixin:
             envelope = DataEnvelope(key=provider.key, type=provider.type, value=value, source_node=frame.id)
             envelopes.append(envelope)
             self._record_pipeline_output_candidate(envelope, state)
-        for target in transfers:
-            required_types = set(self._frames[target].require_types)
+        for target, keys in transfers.items():
             for envelope in envelopes:
-                if envelope.type not in required_types:
+                if envelope.key not in keys:
                     continue
                 identity = (envelope.key, envelope.type, envelope.source_node)
                 inbox = state.inboxes[target]
@@ -48,7 +47,7 @@ class RuntimeOutputMixin:
     def _finalize_pipeline_outputs(self, state: _RuntimeState) -> None:
         for output in self._plan.block.outputs:
             matches = sorted(state.output_candidates.get(output.type, ()),
-                key=lambda item: self._plan.order.index(item.source_node) if item.source_node in self._plan.order else -1)
+                key=self._plan.source_position)
             if self._plan.block.single_call:
                 matches = [item for item in matches if item.key == output.as_key]
             if output.cardinality == CARDINALITY_EXACTLY_ONE:

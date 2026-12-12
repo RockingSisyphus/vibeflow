@@ -70,7 +70,8 @@ def _bind_call(call, nodes, definitions):
 
         effective = replace(child.graph, nodes=resolve_call_contracts(child.graph.nodes, definitions, implementation_contract))
         binding = compiler.bind_composite(call, replace(child, graph=effective), descriptor)
-        return replace(call, composite_options=binding.options, long_lived_endpoint=binding.long_lived_endpoint)
+        return replace(call, composite_options=binding.options, long_lived_endpoint=binding.long_lived_endpoint,
+                       linked_relations=binding.relations)
     return call
 
 

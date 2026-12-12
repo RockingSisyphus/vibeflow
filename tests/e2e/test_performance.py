@@ -1,5 +1,6 @@
 """End-to-end latency/resource observations plus refresh and workspace isolation."""
 import json
+from contextvars import copy_context
 import os
 from pathlib import Path
 import sys
@@ -56,3 +57,65 @@ def test_end_to_end_refresh_cost_and_project_isolation(tmp_path,toolchain,record
             "worker_child_max_rss_kib":after["max_rss_kib"] if after else None})
     write(tmp_path / "performance.json",rows)
     record_property("end_to_end_performance",json.dumps(rows))
+
+
+@pytest.mark.skipif(not Path("/proc/thread-self/children").exists(), reason="requires Linux child process list")
+def test_late_validation_releases_compiler(tmp_path, toolchain, capsys):
+    from vibeflow.tooling.application.cli import main
+    from vibeflow.tooling.application.javascript import development_session
+
+    work = example(tmp_path / "source", "javascript/minimal", toolchain)
+    args = ["validate", "--workspace", str(work / "vibeflow_config.jsonc"),
+            "--config", str(work / "project/configs/greeting.jsonc"), "--json"]
+
+    def children():
+        return set(Path("/proc/thread-self/children").read_text().split())
+
+    original = children()
+    with development_session():
+        assert main(args) == 0
+        assert children() - original
+        delayed = copy_context()
+    assert children() <= original
+    assert delayed.run(main, args) == 0
+    capsys.readouterr()
+    assert children() <= original
+
+
+@pytest.mark.parametrize("language", ["python", "javascript"])
+def test_development_session_rechecks_same_size_edits(tmp_path, language, toolchain, capsys):
+    from vibeflow.tooling.application.cli import main
+
+    if language == "python":
+        from vibeflow.tooling.application.python import development_session
+        path, config = "math_tools.py", "config_with_imports.jsonc"
+    else:
+        from vibeflow.tooling.application.javascript import development_session
+        path, config = "text.ts", "greeting.jsonc"
+
+    def validate(root):
+        result = main(["validate", "--workspace", str(root / "vibeflow_config.jsonc"),
+                       "--config", str(root / "project/configs" / config), "--json"])
+        output = capsys.readouterr()
+        return result, json.loads(output.out)["status"]
+
+    tools = toolchain if language == "javascript" else None
+    source = example(tmp_path / "source", language + "/minimal", tools)
+    other = example(tmp_path / "other", language + "/minimal", tools)
+    helper = source / "project/base_lib" / path
+    original = helper.read_bytes()
+    times = helper.stat()
+    capsys.readouterr()
+    with development_session():
+        accepted = validate(source)
+        assert accepted[0] == 0
+        assert validate(source) == accepted
+        invalid = original.replace(b"return ", b"return)", 1)
+        assert invalid != original and len(invalid) == len(original)
+        helper.write_bytes(invalid)
+        os.utime(helper, ns=(times.st_atime_ns, times.st_mtime_ns))
+        assert validate(source)[0] != 0
+        assert validate(other) == accepted
+        helper.write_bytes(original)
+        os.utime(helper, ns=(times.st_atime_ns, times.st_mtime_ns))
+        assert validate(source) == accepted

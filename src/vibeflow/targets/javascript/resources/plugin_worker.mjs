@@ -12,6 +12,7 @@ const PLUGIN_ABI = "vibeflow.plugin.v6";
 const RULE_ABI = "vibeflow.rule.v6";
 const instances = new Map();
 const sourceAnalyses = new Map();
+const resourceScans = new Map();
 // Keep trusted implementations' ordinary logging outside the JSONL protocol.
 console.log = (...values) => process.stderr.write(format(...values) + "\n");
 
@@ -70,6 +71,64 @@ async function localTools(packageRoot) {
   const require = createRequire(path.join(packageRoot, "package.json"));
   return {ts: await loadTypeScript(require), esbuild: require("esbuild")};
 }
+
+function sourceChildren(ts, node) {
+  const result = [];
+  if (typeof ts.forEachChild === "function") ts.forEachChild(node, child => { result.push(child); });
+  else node.forEachChild(child => { result.push(child); });
+  return result;
+}
+
+function sourceImports(ts, tree, record) {
+  function visit(node) {
+    const argument = node.moduleSpecifier || (ts.SyntaxKind[node.kind] === "CallExpression" &&
+      (ts.SyntaxKind[node.expression.kind] === "ImportKeyword" || node.expression.getText(tree) === "require")
+      ? node.arguments?.[0] : null);
+    if (argument && ["StringLiteral", "NoSubstitutionTemplateLiteral"].includes(ts.SyntaxKind[argument.kind])) {
+      const typeOnly = Boolean(node.importClause?.isTypeOnly || node.isTypeOnly
+        || (node.importClause?.namedBindings?.elements?.length && node.importClause.namedBindings.elements.every(item => item.isTypeOnly)));
+      record(argument.text, typeOnly, node);
+    }
+    for (const child of sourceChildren(ts, node)) visit(child);
+  }
+  visit(tree);
+}
+
+class ResourceScan {
+  constructor(ts, packageRoot) {
+    this.ts = ts;
+    this.file = null;
+    this.snapshot = null;
+    this.api = new ts.API({cwd: packageRoot, fs: {
+      readFile: name => path.resolve(name) === this.file ? this.text : undefined,
+      fileExists: name => path.resolve(name) === this.file ? true : undefined,
+    }});
+  }
+
+  importsSdk(file) {
+    const previousFile = this.file;
+    const previous = this.snapshot;
+    this.text = readFileSync(file, "utf8");
+    this.file = file;
+    const update = {openFiles: [file]};
+    if (previousFile && previousFile !== file) update.closeFiles = [previousFile];
+    this.snapshot = this.api.updateSnapshot(update);
+    previous?.dispose();
+    const tree = this.snapshot.getDefaultProjectForFile(file)?.program.getSourceFile(file);
+    if (!tree) failure("RULE.SOURCE.UNAVAILABLE", `TypeScript did not parse ${file}`);
+    let importsSdk = false;
+    sourceImports(this.ts, tree, (specifier, typeOnly) => {
+      if (specifier === "@vibeflow/plugin" && !typeOnly) importsSdk = true;
+    });
+    return importsSdk;
+  }
+
+  dispose() {
+    try { this.snapshot?.dispose(); }
+    finally { this.api.close(); }
+  }
+}
+
 function sourceService(ts, packageRoot, facts) {
   const provided = new Map();
   for (const source of [...(facts.sources || []), ...(facts.global_sources || [])]) {
@@ -99,14 +158,8 @@ function sourceService(ts, packageRoot, facts) {
     const end = tree.getLineAndCharacterOfPosition(node.getEnd());
     return { path: path.resolve(tree.fileName), line: start.line + 1, column: start.character + 1, end_line: end.line + 1, end_column: end.character + 1 };
   }
-  function children(node) {
-    const result = [];
-    if (typeof ts.forEachChild === "function") ts.forEachChild(node, child => { result.push(child); });
-    else node.forEachChild(child => { result.push(child); });
-    return result;
-  }
   function describe(tree, node, recursive = false) {
-    return { kind: ts.SyntaxKind[node.kind] || String(node.kind), name: node.name?.getText(tree) || "", text: node.getText(tree), ...location(tree, node), ...(recursive ? { children: children(node).map(child => describe(tree, child, true)) } : {}) };
+    return { kind: ts.SyntaxKind[node.kind] || String(node.kind), name: node.name?.getText(tree) || "", text: node.getText(tree), ...location(tree, node), ...(recursive ? { children: sourceChildren(ts, node).map(child => describe(tree, child, true)) } : {}) };
   }
   function resolvedImport(file, specifier) {
     if (!specifier.startsWith(".")) return null;
@@ -118,18 +171,9 @@ function sourceService(ts, packageRoot, facts) {
   function imports(file) {
     const {tree} = parsed(file);
     const result = [];
-    function visit(node) {
-      const argument = node.moduleSpecifier || (ts.SyntaxKind[node.kind] === "CallExpression" &&
-        (ts.SyntaxKind[node.expression.kind] === "ImportKeyword" || node.expression.getText(tree) === "require")
-        ? node.arguments?.[0] : null);
-      if (argument && ["StringLiteral", "NoSubstitutionTemplateLiteral"].includes(ts.SyntaxKind[argument.kind])) {
-        const typeOnly = Boolean(node.importClause?.isTypeOnly || node.isTypeOnly
-          || (node.importClause?.namedBindings?.elements?.length && node.importClause.namedBindings.elements.every(item=>item.isTypeOnly)));
-        result.push({specifier: argument.text, resolved_path: resolvedImport(tree.fileName, argument.text), type_only: typeOnly, ...location(tree, node)});
-      }
-      for (const child of children(node)) visit(child);
-    }
-    visit(tree);
+    sourceImports(ts, tree, (specifier, typeOnly, node) => {
+      result.push({specifier, resolved_path: resolvedImport(tree.fileName, specifier), type_only: typeOnly, ...location(tree, node)});
+    });
     return result;
   }
   function reachable(file) {
@@ -148,7 +192,7 @@ function sourceService(ts, packageRoot, facts) {
         const named = node.name && /Declaration$/.test(kind);
         const name = named ? node.name.getText(tree) : "";
         if (named) result.push({ ...describe(tree, node), qualname: [...owners, name].join(".") });
-        for (const child of children(node)) visit(child, named ? [...owners, name] : owners);
+        for (const child of sourceChildren(ts, node)) visit(child, named ? [...owners, name] : owners);
       }
       visit(tree); return deepFreeze(result);
     },
@@ -171,7 +215,7 @@ function sourceService(ts, packageRoot, facts) {
     },
     nodes(file, kind) {
       const {tree} = parsed(file); const result = [];
-      function visit(node) { if ((ts.SyntaxKind[node.kind] || String(node.kind)) === kind) result.push(describe(tree, node)); for (const child of children(node)) visit(child); }
+      function visit(node) { if ((ts.SyntaxKind[node.kind] || String(node.kind)) === kind) result.push(describe(tree, node)); for (const child of sourceChildren(ts, node)) visit(child); }
       visit(tree); return deepFreeze(result);
     },
   });
@@ -230,12 +274,9 @@ async function declarations(request) {
   const packageRoot = path.resolve(request.packageRoot);
   const tools = await localTools(packageRoot);
   if (request.resourcesOnly) {
-    const declarationPath = path.resolve(request.module);
-    const analysis = sourceService(tools.ts, packageRoot, {sources:[{path:declarationPath,text:readFileSync(declarationPath,"utf8")}]});
-    try {
-      if (!analysis.imports(declarationPath).some(item=>item.specifier === "@vibeflow/plugin" && !item.type_only)) return {resources:[]};
-    } finally { analysis.dispose(); }
     const entry = path.resolve(request.module);
+    if (!resourceScans.has(packageRoot)) resourceScans.set(packageRoot, new ResourceScan(tools.ts, packageRoot));
+    if (!resourceScans.get(packageRoot).importsSdk(entry)) return {resources:[]};
     const contents = `import * as values from ${JSON.stringify(entry)};\nimport {__discoverResources} from "@vibeflow/plugin";\nexport const resources=__discoverResources(values,${JSON.stringify(entry)});`;
     const built = await tools.esbuild.build({absWorkingDir: packageRoot,
       stdin:{contents,resolveDir:packageRoot,sourcefile:"vibeflow-resource-discovery.mjs"},
@@ -258,18 +299,26 @@ async function declarations(request) {
   for (const resource of plugin.resources) {
     const descriptor = resource.descriptor;
     const callback = descriptor.kind === "rule" ? resource.check :
-      descriptor.kind === "plugin" ? plugin[descriptor.type] : undefined;
+      descriptor.kind === "plugin" ? plugin[descriptor.type] :
+      descriptor.kind === "edge_type" ? resource.bind : undefined;
     if (typeof callback === "function") contributionCallbacks.set(`${descriptor.kind}:${descriptor.id}`, callback);
   }
   return ruleJsonValue({id: plugin.id, abi: plugin.abi, config_schema: plugin.config_schema,
     config_defaults: plugin.config_defaults, origin: plugin.origin, declaration: plugin.declaration,
     included_sources: Object.keys(result.metafile.inputs).map(file => path.resolve(packageRoot,file)),
     loaded_sources: [...new Set([path.resolve(request.module), ...plugin.resources.map(resource => resource.origin?.path).filter(Boolean)])],
-    resources: plugin.resources.map(resource => ({descriptor: resource.descriptor, origin: resource.origin}))});
+    resources: plugin.resources.map(resource => ({descriptor: resource.descriptor, origin: resource.origin,
+      ...(resource.descriptor.kind === "edge_type" && resource.bind ? {edge_binding: true} : {})}))});
 }
 async function dispatch(request) {
   const command = String(request.command || "");
   if (command === "declarations") return declarations(request);
+  if (command === "bindEdge") {
+    const bind = contributionCallbacks.get(`edge_type:${request.edgeType}`);
+    const result = bind(deepFreeze(jsonValue(request.config, "config")));
+    rejectPendingPluginValue(result, "CONFIG.EDGE_TYPE.CONFIG", "edge binding must return immediately");
+    return {result: ruleJsonValue(result)};
+  }
   const sessionId = String(request.sessionId || "");
   if (!sessionId) failure("VF_PLUGIN_PROCESS", "worker request requires sessionId");
   if (command === "open" || command === "openRule") {
@@ -319,12 +368,16 @@ async function dispatch(request) {
   failure("VF_PLUGIN_PROCESS", `unknown worker command '${command}'`);
 }
 const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-for await (const line of input) {
-  if (!line.trim()) continue;
-  try {
-    const result = await dispatch(JSON.parse(line));
-    process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`);
-  } catch (error) {
-    process.stdout.write(`${JSON.stringify({ ok: false, error: { code: error?.code || "RULE.EXECUTION", message: error instanceof Error ? error.message : String(error), details: error?.details || {} } })}\n`);
+try {
+  for await (const line of input) {
+    if (!line.trim()) continue;
+    try {
+      const result = await dispatch(JSON.parse(line));
+      process.stdout.write(`${JSON.stringify({ ok: true, result })}\n`);
+    } catch (error) {
+      process.stdout.write(`${JSON.stringify({ ok: false, error: { code: error?.code || "RULE.EXECUTION", message: error instanceof Error ? error.message : String(error), details: error?.details || {} } })}\n`);
+    }
   }
+} finally {
+  for (const scan of resourceScans.values()) scan.dispose();
 }

@@ -17,15 +17,16 @@ VibeFlow 命令分别生成结构、质量、构建、审核或执行结果。JS
 | Python 执行 | `python run.py run --config <config> --input <input.json>` |
 | Python AOT | `python run.py build --config <config> --out-dir <dir>`，再用 `python <dir>/run.py run --input <input.json>` 运行 |
 | JavaScript AOT | `python run.py build --config <config> --target node --profile esm-module --out-dir <dir>` |
+| JavaScript 批量构建 | 在构建命令中追加 `--also <config> <dir>`，可重复使用。见[批量构建](javascript-development.md#批量构建) |
 | 内核完整性 | `python run.py verify-kernel` |
 
 发行包装器自动使用同级项目配置；直接调用内核时可显式指定 `--workspace`。
 
-Python 源码运行选择命名入口后，FlowKind 的执行规划和相关诊断使用该入口可达的调用。全图 `validate`、`review` 和打包所有入口的 `build` 使用整张图。登记的整图架构文档也在全图检查时核对。
+Python 源码运行时，`--entry` 选择要执行的命名入口，相关检查覆盖该入口能到达的调用。`validate`、`review` 和打包各入口的 `build` 使用当前工作流的整张图。需要核对登记的架构正文时，使用 `architecture --check`。
 
 ## 结果判读
 
-`checked` 列出实际完成的检查，`not_checked` 说明本次覆盖以外的内容。结构检查包括配置登记、契约形状、数据可达性、控制流、副作用约束及实际执行的治理检查。quality、build 和 review 增加各自完成的阶段。
+`checked` 列出实际完成的检查，`not_checked` 说明本次覆盖以外的内容。结构与质量检查可覆盖资源登记、端口契约、连边、数据可达性、副作用与所选治理规则。查看本次报告确认实际完成的范围。
 
 | 证据 | 支持的结论 |
 | --- | --- |

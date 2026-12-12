@@ -18,8 +18,8 @@ const puppeteer = createRequire(manifest)('puppeteer');
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(pathToFileURL(entry).href);
     const card = path => `[data-call-path="${path}"]`;
-    const route = to => `.edge-line.edge-parallel[data-from="choose"][data-to="${to}"]`;
-    const trunk = condition => `.edge-line.edge-conditional[data-from="choose"][data-dispatch-when="${condition}"]`;
+    const route = to => `.edge-line[stroke="#006d77"][data-from="choose"][data-to="${to}"]`;
+    const trunk = condition => `.edge-line[stroke="#623da2"][data-from="choose"][data-dispatch-when="${condition}"]`;
     const clickLabel = async (selector, labelClass) => {
       const id = await page.$eval(selector, element => element.dataset.edgeId);
       await page.click(`g[data-edge-id="${id}"] .${labelClass}`);
@@ -39,13 +39,13 @@ const puppeteer = createRequire(manifest)('puppeteer');
     for (const to of ['square', 'product', 'race', 'offset']) await page.waitForSelector(route(to));
     const conditions = ["group == 'expanded'", "group == 'managed'"];
     for (const condition of conditions) await page.waitForSelector(trunk(condition));
-    assert.equal(await page.$$eval('.edge-label-conditioned', labels => labels.length), 2);
+    assert.equal(await page.$$eval('.edge-label-background[stroke="#623da2"]', labels => labels.length), 2);
     await page.click('#fit');
     await capture('groups');
-    await clickLabel(trunk(conditions[1]), 'edge-label-conditioned');
+    await clickLabel(trunk(conditions[1]), 'edge-label-background');
     assert.deepEqual(await page.$$eval('.edge-selected[data-to]', lines => lines.map(line => line.dataset.to).sort()),
       ['offset', 'race']);
-    assert.match(await page.$eval('#details', details => details.innerText), /同时触发的分支/);
+    assert.match(await page.$eval('#details', details => details.innerText), /共享出线的分支/);
     assert.deepEqual(await page.$$eval('#details section article strong', labels => labels.map(label => label.textContent).sort()),
       ['取常数 3', '并发择优']);
     await capture('selection');
@@ -67,7 +67,12 @@ const puppeteer = createRequire(manifest)('puppeteer');
       await page.waitForSelector(card(child));
     }
     await page.waitForSelector(card('race') + ' > polygon.call-boundary');
-    await page.waitForSelector('.edge-line.edge-parallel[data-from="race/target/begin"][data-to="race/target/slow"]');
+    await page.waitForSelector('.edge-line[stroke="#006d77"][data-from="race/target/begin"][data-to="race/target/slow"]');
+    const management = '.edge-line[data-edge-kind="vibeflow.edge.concurrent_manages"][data-from="race"]';
+    await page.waitForSelector(management);
+    assert.deepEqual(await page.$$eval(management, lines => lines.map(line => [
+      line.dataset.to, getComputedStyle(line).strokeDasharray,
+    ]).sort()), [['race/target/fast', '6px, 4px'], ['race/target/slow', '6px, 4px']]);
     await page.click('#fit');
     await capture('expanded');
     assert.deepEqual(errors, []);

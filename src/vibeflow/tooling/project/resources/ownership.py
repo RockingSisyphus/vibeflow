@@ -93,11 +93,16 @@ def workflow_node_references(graph):
 
 def resolve_descriptor_sources(descriptor, directory):
     """Resolve file locators against the declared resource owner, without IO."""
+    from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
+
+    def locate(source):
+        return replace(source, ref=str((Path(directory) / source.ref).resolve())) if source.kind == "file" else source
+
+    if isinstance(descriptor, EdgeTypeDescriptor) and descriptor.runtime is not None:
+        return replace(descriptor, runtime=locate(descriptor.runtime))
     implementations = getattr(descriptor, "implementations", None)
     if implementations is None:
         return descriptor
-    def locate(source):
-        return replace(source, ref=str((Path(directory) / source.ref).resolve())) if source.kind == "file" else source
     values = tuple(replace(implementation, source=locate(implementation.source),
         **({"implementation_files":tuple(map(locate, implementation.implementation_files))}
            if hasattr(implementation, "implementation_files") else {})) for implementation in implementations)

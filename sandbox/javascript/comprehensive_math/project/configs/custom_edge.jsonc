@@ -1,0 +1,25 @@
+{
+  "plugins": [
+    {"source": {"kind": "file", "ref": "plugins/code_plugin/plugin.ts"}},
+    {"source": {"kind": "file", "ref": "plugins/edge_limits/plugin.mjs"}}
+  ],
+  "base_lib": {"modules": ["math.helpers"]},
+  "rulesets": ["vibeflow.workflow"],
+  "pipeline": {
+    "inputs": [{"key": "x", "type": "math.x", "display_name": "Input x", "required": true}],
+    "nodes": [
+      {"id": "start", "definition_id": "math.boundary", "display_name": "Start", "description": "Start the threshold calculation."},
+      {"id": "produce", "definition_id": "math.affine", "display_name": "Scale x", "description": "Compute 2(x + 1)."},
+      {"id": "consume", "definition_id": "math.subtract", "display_name": "Subtract one", "description": "Compute 2(x + 1) - 1 when the scaled value passes the threshold."},
+      {"id": "end", "definition_id": "math.boundary", "display_name": "End", "description": "Finish even if the threshold skips subtraction."}
+    ],
+    "edges": [
+      {"from": "start", "to": "produce", "edge_type": "vibeflow.edge.schedule"},
+      {"from": "produce", "to": "end", "edge_type": "vibeflow.edge.schedule"},
+      {"from": "produce", "to": "consume", "edge_type": "math.edge.threshold", "config": {"limit": 6, "margin": 1}},
+      {"from": "consume", "to": "end", "edge_type": "vibeflow.edge.schedule"},
+      {"from": "produce", "to": "end", "edge_type": "math.edge.observed_transfer"}
+    ],
+    "outputs": [{"type": "math.q", "as": "answer", "display_name": "Answer", "cardinality": "optional_one"}]
+  }
+}

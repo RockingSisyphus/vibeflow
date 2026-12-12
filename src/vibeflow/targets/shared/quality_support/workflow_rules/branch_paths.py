@@ -46,7 +46,8 @@ class BranchPaths:
         providers = defaultdict(set)
         for edge in self.transfers:
             for output in nodes[edge.source].provides:
-                providers[edge.target, output.type].add(edge.source)
+                if edge.transfers_output(output.key):
+                    providers[edge.target, output.type].add(edge.source)
         seeds = initial_input_nodes(graph, compiled)
         public_types = {item.type for item in graph.inputs}
         limits = {}

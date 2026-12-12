@@ -14,6 +14,11 @@ def standard_rulesets():
                  RuleCall("imports", rule_id="vibeflow.import_side_effects", params={"effect_scope": scope}))
         calls += (RuleCall("architecture", rule_id="vibeflow.node_architecture"),)
         review_calls = ("effects", "maintainability", "architecture") if name == "base_lib" else ("effects", "architecture", "interface", "async", "maintainability")
+        calls += (RuleCall("launch", rule_id="vibeflow.direct_workflow_launch"),)
+        review_calls += ("launch",)
+        if name != "base_lib":
+            calls += (RuleCall("delegate", rule_id="vibeflow.callback_delegation"),)
+            review_calls += ("delegate",)
         rulesets.append(RulesetDescriptor("vibeflow." + name, calls=calls,
                         entrypoints={"static": review_calls, "run": review_calls, "import": ("imports", "architecture")}))
     for name, scope in ([("plugin", "none")]):

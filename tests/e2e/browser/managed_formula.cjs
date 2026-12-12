@@ -19,7 +19,7 @@ const puppeteer = createRequire(manifest)('puppeteer');
     await page.goto(pathToFileURL(entry).href);
 
     const card = path => `[data-call-path="${path}"]`;
-    const line = (from, to, kind) => `.edge-line.edge-${kind}[data-from="${from}"][data-to="${to}"]`;
+    const line = (from, to, stroke) => `.edge-line[stroke="${stroke}"][data-from="${from}"][data-to="${to}"]`;
     const capture = async name => {
       if (captures) await page.screenshot({path: join(captures, name + '.png')});
     };
@@ -38,7 +38,7 @@ const puppeteer = createRequire(manifest)('puppeteer');
       await page.waitForSelector(card(child));
     };
 
-    const recovery = line('check', 'recover', 'conditional');
+    const recovery = line('check', 'recover', '#623da2');
     await page.waitForSelector(recovery);
     await checkShape('formula');
     await page.click(card('formula'));
@@ -61,7 +61,7 @@ const puppeteer = createRequire(manifest)('puppeteer');
         width: bounds.width + 2 * margin, height: bounds.height + 2 * margin,
       }});
     }
-    await page.waitForSelector(line('check', 'double', 'conditional'));
+    await page.waitForSelector(line('check', 'double', '#623da2'));
     const edgeId = await page.$eval(recovery, element => element.dataset.edgeId);
     await page.click('#fit');
     await page.click(`g[data-edge-id="${edgeId}"] .edge-label-background`);
@@ -76,7 +76,7 @@ const puppeteer = createRequire(manifest)('puppeteer');
     assert.equal(await page.$(card('formula/target/fast')), null);
     await expand('formula/target', 'formula/target/fast');
     assert.ok(await page.$(card('formula/target') + ' > rect.call-boundary'));
-    await page.waitForSelector(line('formula/target/begin', 'formula/target/slow', 'parallel'));
+    await page.waitForSelector(line('formula/target/begin', 'formula/target/slow', '#006d77'));
     await page.click('#fit');
     await capture('outer');
 
@@ -89,8 +89,8 @@ const puppeteer = createRequire(manifest)('puppeteer');
     await expand(terms + '/target', terms + '/target/backup');
     const group = terms + '/target';
     for (const task of ['fast', 'slow', 'backup']) {
-      await page.waitForSelector(line(group + '/begin', group + '/' + task, 'parallel'));
-      await page.waitForSelector(line(group + '/' + task, group + '/done', 'parallel'));
+      await page.waitForSelector(line(group + '/begin', group + '/' + task, '#006d77'));
+      await page.waitForSelector(line(group + '/' + task, group + '/done', '#006d77'));
     }
     if (captures) {
       await page.setViewport({width: 1760, height: 2040});

@@ -3,12 +3,13 @@ from __future__ import annotations
 from collections import Counter
 from typing import Mapping, Sequence
 
+from vibeflow.core.algorithms import reachable_nodes
 from vibeflow.core.flow import STATUS_PLANNED
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.planned import PLANNED_BEHAVIOR_PYTHON_STUB, PLANNED_BEHAVIOR_TRANSPARENT, effective_planned_behavior
 
 
-def _flowchart_health_facts(
+def append_flowchart_health(
     graph,
     compiled,
     state,
@@ -39,11 +40,6 @@ def _flowchart_health_facts(
     _append_end_reachability_findings(ends, active_names, incoming_edges, outgoing_edges, incoming, state, owner=owner)
     _append_explicit_edge_duplicate_warnings(graph, state, owner=owner)
     _append_orphan_findings(active_names, incoming_edges, outgoing_edges, incoming, outgoing, state, owner=owner)
-
-
-def append_flowchart_health(graph, compiled, state, *, owner="pipeline"):
-    _flowchart_health_facts(graph, compiled, state, owner=owner)
-
 
 
 def _flow_maps(compiled, active_names: set[str]) -> tuple[dict[str, list[str]], dict[str, list[str]], dict[str, list[object]], dict[str, list[object]]]:
@@ -87,13 +83,13 @@ def _append_reachability_findings(
 ) -> None:
     if not starts:
         return
-    reachable = _walk(starts, outgoing)
+    reachable = reachable_nodes(starts, outgoing)
     for name in sorted(active_names - reachable):
         state.errors.append(
             _flow_finding(
                 "GRAPH.FLOW.UNREACHABLE_FROM_START",
                 name,
-                f"node '{name}' is not reachable from a start node",
+                f"node '{name}' is not reachable from a start node through scheduling edges",
                 object_type="node",
                 details=_node_flow_details(owner, name, incoming_edges, outgoing_edges),
             )
@@ -112,7 +108,7 @@ def _append_end_reachability_findings(
 ) -> None:
     if not ends:
         return
-    can_reach_end = _walk(ends, incoming)
+    can_reach_end = reachable_nodes(ends, incoming)
     for name in sorted(active_names - can_reach_end):
         state.errors.append(
             _flow_finding(
@@ -165,8 +161,8 @@ def _append_explicit_edge_duplicate_warnings(graph, state, *, owner: str) -> Non
                 suggested_fix_type="fix_config",
                 details={
                     "owner": owner,
-                    "conditions": [edge.when],
-                    "edges": [_edge_summary(edge)] * count,
+                    "conditions": [edge.condition_text],
+                    "edges": [edge.to_dict()] * count,
                 },
             )
         )
@@ -181,30 +177,9 @@ def _node_flow_details(
     return {
         "owner": owner,
         "node": node_name,
-        "incoming_edges": [_edge_summary(edge) for edge in incoming_edges.get(node_name, ())],
-        "outgoing_edges": [_edge_summary(edge) for edge in outgoing_edges.get(node_name, ())],
+        "incoming_edges": [edge.to_dict() for edge in incoming_edges.get(node_name, ())],
+        "outgoing_edges": [edge.to_dict() for edge in outgoing_edges.get(node_name, ())],
     }
-
-
-def _edge_summary(edge) -> dict[str, object]:
-    return {
-        "source": str(getattr(edge, "source", "")),
-        "target": str(getattr(edge, "target", "")),
-        "when": str(getattr(edge, "when", "")),
-    }
-
-
-def _walk(starts: set[str], adjacency: dict[str, list[str]]) -> set[str]:
-    seen = set(starts)
-    queue = list(starts)
-    while queue:
-        node = queue.pop(0)
-        for target in adjacency.get(node, ()):
-            if target in seen:
-                continue
-            seen.add(target)
-            queue.append(target)
-    return seen
 
 
 def _flow_finding(rule_id: str, object_id: str, message: str, *, object_type: str = "pipeline", details: Mapping[str, object] | None = None) -> HealthFinding:

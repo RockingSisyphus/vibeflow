@@ -16,7 +16,7 @@ from vibeflow.targets.javascript.quality.rules import (
     run_javascript_rules, run_javascript_workflow_rules, source_node_calls,
 )
 from vibeflow.tooling.project.config_schema import ConfigSchemaError
-from vibeflow.tooling.project.preparation import ProjectPreparation
+from vibeflow.tooling.project.preparation import ProjectPreparation, ProjectSourceCache
 from vibeflow.tooling.project.workspace_loader import load_workspace_config
 from vibeflow.tooling.project.workspace_model import WorkspaceConfig, WorkspaceRoot
 
@@ -51,7 +51,8 @@ class JavascriptSourceProject:
 
 
 def prepare_source_project(workspace, config, *, node_command, target_code,
-                           preparation=None, governance=None, catalogs=None):
+                           preparation=None, governance=None, catalogs=None,
+                           source_caches: dict[Path, ProjectSourceCache] | None = None):
     config = Path(config).expanduser().resolve()
     if not isinstance(workspace, WorkspaceConfig):
         workspace = load_workspace_config(Path(workspace).expanduser().resolve())
@@ -64,7 +65,10 @@ def prepare_source_project(workspace, config, *, node_command, target_code,
     if not config.is_file():
         raise ProjectBuildError("VF_AOT_CONFIG", f"workflow config does not exist: {config}")
 
-    preparation = preparation or ProjectPreparation(workspace, root=root, workflow=config, node_command=node_command)
+    if preparation is None:
+        source_cache = source_caches.setdefault(root.path, ProjectSourceCache()) if source_caches is not None else None
+        preparation = ProjectPreparation(workspace, root=root, workflow=config,
+                                         node_command=node_command, source_cache=source_cache)
     try:
         resources = preparation.workflow_resources(config)
     except ConfigSchemaError as error:
@@ -92,10 +96,10 @@ def check_source_rules(project, graph, *, plugin_ids, quality_policy, target="ja
         quality_policy=quality_policy, target=target, evaluate_sources=evaluate_sources)
 
 
-def check_workflow_rules(project, graph, report, *, compiled_by_path, quality_policy, compiled_nodeset_types=None,
+def check_workflow_rules(project, graph, report, *, compiled_by_path, quality_policy, compiled_nodeset_types=None, bindings=None,
                          phase="static", target="javascript", evaluate_sources=True):
     checked = run_javascript_workflow_rules(graph, project.catalogs, compiled_by_path=compiled_by_path,
-        compiled_nodeset_types=compiled_nodeset_types, node_report=report, project_root=project.root.path,
+        compiled_nodeset_types=compiled_nodeset_types, bindings=bindings, node_report=report, project_root=project.root.path,
         package_root=project.package_root, phase=phase, target=target, node_command=project.node_command,
         evaluate_sources=evaluate_sources, quality_policy=quality_policy)
     root = compiled_by_path.get(())

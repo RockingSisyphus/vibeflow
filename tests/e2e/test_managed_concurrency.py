@@ -202,12 +202,57 @@ def test_condition_selects_one_parallel_group(formula, tmp_path, browser_runtime
             preview / "vibeflow-preview.html", cwd=tmp_path)
 
 
+def test_shared_outlet_preserves_mixed_conditions_and_branch_labels(tmp_path, browser_runtime):
+    source = example(tmp_path / "source", "python/managed_concurrency_math")
+    project = source / "project"
+    config = project / "configs/conditional_groups.jsonc"
+    workflow = json.loads(config.read_text(encoding="utf-8"))
+    workflow["plugins"].append({"source": {"kind": "file", "ref": "plugins/diagram_edge/plugin.py"}})
+    for edge in workflow["pipeline"]["edges"]:
+        if edge["from"] == "choose":
+            key, value = edge["config"]["when"].split(" == ")
+            edge.update(edge_type="diagram.shared", config={"key": key, "value": value.strip("'")})
+    write(config, workflow)
+    write(project / "plugins/diagram_edge/plugin.py", '''from vibeflow.targets.python.sdk import Plugin, edge_type
+
+def bind(config):
+    return {"condition": {"key": config["key"], "operator": "==", "literal": config["value"]}}
+
+branch = edge_type(
+    id="diagram.shared", bind=bind,
+    produces=({"fact": "target.trigger"}, {"fact": "target.input"}),
+    runtime={"kind": "file", "ref": "runtime.py", "export": "decide"},
+    presentation={
+        "lines": ["说明保留在分支上"],
+        "show_condition": True,
+        "line": {"stroke": "#7c3aed", "arrow": "open"},
+        "shared_outlet": {"label": "共同出线", "line": {"stroke": "#d14d00"},
+                          "junction": {"fill": "#d14d00", "radius": 4}},
+    },
+)
+plugin = Plugin(id="diagram.edges", resources=(branch,))
+''')
+    write(project / "plugins/diagram_edge/runtime.py", '''
+def decide(edge):
+    return {"trigger": True, "outputs": edge.available}
+''')
+    write(project / "vibeflow_project.jsonc", {
+        "project_target": "python",
+        "architecture": {"documents": [{"workflow": "configs/conditional_groups.jsonc", "document": "ARCHITECTURE.jsonc"}]},
+    })
+    preview = tmp_path / "preview"
+    cli(source, "review", "--workspace", source / "vibeflow_config.jsonc",
+        "--config", config, "--preview-root", preview)
+    command("node", ROOT / "tests/e2e/browser/shared_outlet.cjs", browser_runtime / "package.json",
+            preview / "vibeflow-preview.html", cwd=tmp_path)
+
+
 def test_conditional_managed_dispatch_is_rejected(formula):
     _, source, config, args, *_ = formula
     body = config.with_name("alternatives.jsonc")
     original = body.read_text(encoding="utf-8")
     definition = json.loads(original)
-    definition["pipeline"]["edges"][0]["when"] = "problem == 'expanded'"
+    definition["pipeline"]["edges"][0]["config"] = {"when": "problem == 'expanded'"}
     try:
         write(body, definition)
         rejected = cli(source, "validate", *args[:-1], config.with_name("conditional_groups.jsonc"),
@@ -293,7 +338,7 @@ export const inputEnd = defineNode({
     definition = json.loads(original_body)
     pipeline = definition["pipeline"]
     next(call for call in pipeline["nodes"] if call["id"] == "done")["definition_id"] = "managed_math.input_end"
-    pipeline["edges"].append({"from": "begin", "to": "done", "schedule": True, "transfer": False})
+    pipeline["edges"].append({"from": "begin", "to": "done", "edge_type": "vibeflow.edge.schedule"})
     try:
         write(nodes, original_nodes + terminal)
         write(body, definition)
@@ -556,7 +601,7 @@ export const requiredEnd = defineNode({
     modified["pipeline"]["nodes"][-1]["definition_id"] = "managed_math.required_end"
     for route in modified["pipeline"]["edges"]:
         if route["from"] == "slow" and route["to"] == "done":
-            route["transfer"] = True
+            route["edge_type"] = "vibeflow.edge.schedule_transfer"
     write(paths[0], nodes + terminal)
     write(paths[1], modified)
     try:

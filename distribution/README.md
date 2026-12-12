@@ -6,7 +6,9 @@
 python distribution/build.py
 ```
 
-最新的 collaborative / autonomous 目录及 ZIP 进入 `dist`；被替换的正式 ZIP 进入 `archive`。`--archive-dir` 指定本次 ZIP 的输出目录，默认跟随输出目录放在其旁边，正式构建时是 `dist`；名称中的 archive 指 ZIP 格式。
+最新的 collaborative / autonomous 目录及 ZIP 进入 `dist`，被替换的正式 ZIP 进入 `archive`。构建器在同一次发布操作中更新各目录的 `SHA256SUMS-<version>.txt`。单独换版一个 profile 时，两份清单分别列出各自目录里的 ZIP。
+
+`--archive-dir` 指定本次 ZIP 的输出目录，默认放在展开目录旁边，正式构建时是 `dist`。
 
 候选包验证应同时显式指定仓库外的输出目录和 ZIP 目录，避免覆盖正式产物：
 

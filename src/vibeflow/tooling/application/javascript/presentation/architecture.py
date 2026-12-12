@@ -16,7 +16,7 @@ def build_architecture_facts(
     compiled_nodeset_types: Mapping[str, CompiledGraph],
     catalogs: DescriptorCatalogs,
     used_node_ids: frozenset[str],
-    workspace_path=None,
+    workspace=None,
     findings: tuple = (),
     project_root=None,
     resource_use=None,
@@ -43,8 +43,8 @@ def build_architecture_facts(
         return body, compiled_nodeset_types[key]
     payload = build_workflow_architecture(ArchitectureInputs(graph=graph, compiled=compiled,
         target="javascript", descriptor=catalogs.nodes.get, compile_graph=compile_graph,
-        node_definitions=definitions, node_types=catalogs.node_types.to_dict(),
-        workspace_path=workspace_path, health_classes=health_classes,
+        node_definitions=definitions, node_types=catalogs.node_types.to_dict(), catalogs=catalogs,
+        workspace=workspace, health_classes=health_classes,
         global_config=global_config,
         operations=operations or {}))
     if rule_report is not None:
@@ -70,7 +70,7 @@ def build_prepared_architecture(prepared):
     inputs = prepared.presentation_inputs
     return build_architecture_facts(prepared.graph, compiled=prepared.compiled,
         compiled_nodeset_types=inputs["compiled_definitions"], catalogs=prepared.catalogs,
-        used_node_ids=frozenset(prepared.used_node_ids), workspace_path=prepared.workspace.path,
+        used_node_ids=frozenset(prepared.used_node_ids), workspace=prepared.workspace,
         project_root=prepared.root.path, resource_use=prepared.resource_use,
         roots={root.id:root.path for root in prepared.workspace.roots}, rule_report=prepared.rule_report,
         global_config=inputs["global_config"], operations=inputs["operations"])

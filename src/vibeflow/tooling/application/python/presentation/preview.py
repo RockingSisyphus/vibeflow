@@ -1,6 +1,6 @@
 """Publish the Python command's already prepared architecture facts."""
 from pathlib import Path
-from vibeflow.tooling.presentation.preview.exporter import publish_preview, workflow_links
+from vibeflow.tooling.presentation.preview.exporter import publish_preview
 from vibeflow.tooling.application.presentation_targets import preview_workspace
 from vibeflow.tooling.presentation.viewer import install_for_record
 
@@ -10,14 +10,15 @@ def python_preview(prepared, *, config, workspace=None, preview_root=None, categ
     from vibeflow.tooling.application.presentation_targets import prepare_targets
     preview, targets = prepare_targets(prepared.preview_data(), config=config, workspace=workspace, load_own_target=_load_own_target)
     record = publish_preview(root=root, category=category, status=status, **preview,
-        links=workflow_links(workspace), check_status=check_status, target_graphs=targets, workspace=workspace)
+        check_status=check_status, target_graphs=targets, workspace=workspace)
     install_for_record(record)
     return record
 
 
 def _load_own_target(path, workspace):
-    from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
-    result = load_workspace_graph_for_export(path, workspace=workspace, validate_health=True, _include_presentation=True)
-    if result[4] is not None or result[6] is None:
-        raise ValueError("target facts unavailable: " + str(result[4].to_dict() if result[4] else result[5].to_dict()))
-    return result[6].preview_data()
+    from vibeflow.tooling.application.python.workspace_service import load_workspace_presentation
+
+    presentation, health = load_workspace_presentation(path, workspace=workspace)
+    if presentation is None:
+        raise ValueError("target facts unavailable: " + str(health.to_dict()))
+    return presentation.preview_data()

@@ -36,6 +36,10 @@ const [renderer,entry,idsJson]=process.argv.slice(2),ids=JSON.parse(idsJson),pup
   };
   await page.goto(pathToFileURL(entry).href+'#'+new URLSearchParams({snapshot:ids.a,workflow:'cooperation:configs/b.jsonc',view:'flow',entry:'calculate'}));
   await waitRecord(ids.b,'b');
+  assert.match(await page.$eval('#project-content',el=>el.textContent),/call · call → cooperation\/configs\/b\.jsonc/);
+  await page.locator('#tabs button::-p-text(workflow 关联)').click();
+  await page.waitForFunction(()=>document.querySelector('#scene')?.textContent.includes('公式参考'));
+  await page.locator('#tabs button::-p-text(流程)').click();
   await sidebar(ids.a,'a');await page.select('#entry','calculate');
   await context('call');await position('65%');const a=await reading();
   await sidebar(ids.b,'b');

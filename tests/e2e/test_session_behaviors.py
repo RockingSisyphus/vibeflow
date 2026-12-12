@@ -229,3 +229,47 @@ async def test_cancelled_http_call_does_not_create_an_instance(session_bundles, 
             assert all(item["workflow"] != reference for item in instances), instances
         finally:
             await client.finish()
+
+
+def test_runtime_session_owns_status_and_each_call_owns_plugins(session_bundles, tmp_path, capsys):
+    runtime = session_bundles["worker"].create_runtime(run_dir=tmp_path)
+
+    def status():
+        return json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))["state"]
+
+    capsys.readouterr()
+    with runtime.session():
+        for _ in range(2):
+            assert runtime.run().public_outputs() == {"result": "finished"}
+            assert status() == "running"
+    assert status() == "succeeded"
+    messages = ["session opened", "worker executed", "session closed"]
+    assert [line for line in capsys.readouterr().out.splitlines() if line in messages] == messages * 2
+
+    stopped = CancellationSignal()
+    stopped.request_stop("stop this batch")
+    with runtime.session():
+        assert status() == "starting"
+        with pytest.raises(RuntimeError, match="VF_ABORTED"):
+            runtime.run(signal=stopped)
+        with pytest.raises(RuntimeError, match="stops on failure"):
+            runtime.run()
+    assert status() == "failed"
+    with runtime.session():
+        assert status() == "starting"
+        assert json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))["error"] is None
+        assert runtime.run().public_outputs() == {"result": "finished"}
+    assert status() == "succeeded"
+    assert runtime.run().public_outputs() == {"result": "finished"}
+
+
+def test_session_can_reopen_after_trace_creation_failed(session_bundles, tmp_path):
+    runtime = session_bundles["worker"].create_runtime(run_dir=tmp_path)
+    path = tmp_path / "runtime_trace.jsonl"
+    path.mkdir()
+    with pytest.raises(OSError), runtime.session():
+        runtime.run()
+    path.rmdir()
+    with runtime.session():
+        assert runtime.run().public_outputs() == {"result": "finished"}
+    assert path.is_file()

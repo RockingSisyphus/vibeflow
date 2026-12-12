@@ -4,6 +4,7 @@ import hashlib
 
 from vibeflow.core.descriptors.source_bundle import source_resources, implementation_sources
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
+from .edge_presentation import project_relations
 
 
 def _resource_annotations(resource_use, catalogs):
@@ -26,7 +27,7 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
                           selected_nodes=None, findings=(), roots=None):
     root = Path(project_root).resolve()
     snapshots = {str(Path(item["path"]).resolve()):item for item in source_facts}
-    resources, files, edges = {}, {}, []
+    resources, files = {}, {}
     selected = None if selected_nodes is None else set(selected_nodes)
     uses = _resource_annotations(resource_use,catalogs)
     known_roots = {key:Path(value).resolve() for key,value in (roots or {}).items()}
@@ -88,7 +89,6 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
             "origin":origin.to_dict() if origin else {"owner":ownership,"path":source_rows[0]["path"] if source_rows else ""},
             "status":status,"markers":markers,"diagnostics":related,
             "effective_presentation":presentation.to_dict(),"sources":source_rows}
-        for row in source_rows:edges.append({"from":key,"to":row["id"],"relation":row["role"]})
     # Planned selections need no implementation descriptor, but remain real
     # declarations with their own presentation and review metadata.
     for (kind, identity), record in uses.items():
@@ -114,19 +114,5 @@ def resource_architecture(catalogs, *, project_root, source_facts=(), resource_u
     for path in snapshots:
         if Path(path).is_relative_to(root) or any(Path(path).is_relative_to(value) for value in known_roots.values()):
             include_file(path)
-    by_path={item["path"]:key for key,item in files.items()}
-    for path,snapshot in snapshots.items():
-        for imported in snapshot.get("imports",()):
-            target=imported.get("path",imported.get("resolved_path",""))
-            if path in by_path and target in by_path:
-                edges.append({"from":by_path[path],"to":by_path[target],"relation":"import",
-                    "specifier":imported.get("specifier",""),"line":imported.get("line"),"type_only":imported.get("type_only",False)})
-    for key,resource in resources.items():
-        for target in resource.get("base_libs",()):
-            if "base_lib:"+target in resources:edges.append({"from":key,"to":"base_lib:"+target,"relation":"base_lib"})
-        for target in resource.get("dependencies",()):
-            dependency=resource["kind"]+":"+target
-            if dependency in resources:edges.append({"from":key,"to":dependency,"relation":"dependency"})
-        package="plugin_declaration:"+resource["plugin_id"]
-        if package in resources and key != package:edges.append({"from":package,"to":key,"relation":"contributes"})
-    return {"resources":resources,"files":files,"relations":edges}
+    relations = project_relations(catalogs, "implementation", resources=resources, files=files, sources=snapshots)
+    return {"resources":resources,"files":files,"relations":relations}

@@ -54,8 +54,8 @@ def attach_error(primary, error, *, cleanup=True):
         setattr(primary, attribute, errors)
 
 
-async def owned_thread(callback, *, name, on_cancel=None, on_error=None):
-    """Execute a callback away from the loop and join its thread before returning."""
+async def owned_thread(callback, *, name, on_cancel=None, on_error=None, executor=None):
+    """Wait for the callback and join a dedicated thread. Pool owners join at scope exit."""
     loop = asyncio.get_running_loop()
     future = loop.create_future()
     context = copy_context()
@@ -64,6 +64,11 @@ async def owned_thread(callback, *, name, on_cancel=None, on_error=None):
         if error is None:
             future.set_result(value)
         else:
+            # asyncio futures cannot carry StopIteration as an exception.
+            if isinstance(error, StopIteration):
+                failure = RuntimeError("worker raised StopIteration")
+                failure.__cause__ = error
+                error = failure
             future.set_exception(error)
 
     def execute():
@@ -73,13 +78,20 @@ async def owned_thread(callback, *, name, on_cancel=None, on_error=None):
             loop.call_soon_threadsafe(complete, None, error)
         else:
             loop.call_soon_threadsafe(complete, value, None)
-    thread = Thread(target=execute, name=name)
-    thread.start()
+    thread = submitted = None
+    if executor is None:
+        thread = Thread(target=execute, name=name)
+        thread.start()
+    else:
+        submitted = executor.submit(execute)
     primary = None
     try:
         try:
             return await asyncio.shield(future)
         except asyncio.CancelledError as cancelled:
+            if submitted is not None and submitted.cancel():
+                # Removed from the queue before execute() could signal completion.
+                future.cancel()
             if on_cancel is not None:
                 on_cancel()
             try:
@@ -102,7 +114,11 @@ async def owned_thread(callback, *, name, on_cancel=None, on_error=None):
                 await asyncio.sleep(.001)
             thread.join(timeout=0)
         try:
-            await finish_cleanup(join())
+            if thread is not None:
+                if thread.is_alive():
+                    await finish_cleanup(join())
+                else:
+                    thread.join(timeout=0)
         except BaseException as cleanup:
             if primary is None:
                 raise

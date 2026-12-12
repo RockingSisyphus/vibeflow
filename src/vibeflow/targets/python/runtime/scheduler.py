@@ -6,6 +6,7 @@ from vibeflow.coordination.async_support import cancel_once
 from vibeflow.core.contracts import CARDINALITY_EXACTLY_ONE
 from vibeflow.core.flow import JOIN_POLICY_ALL, JOIN_POLICY_ANY_ACTIVE
 from .errors import PipelineRuntimeError, WorkflowEndNotReached
+from .edge_plugins import edge_decision
 from .lifecycle import CancellationSignal
 
 
@@ -83,19 +84,23 @@ class _Schedule:
         frame = runtime._frames[name]
         schedule_routes = frame.schedule_outgoing
         for edge in schedule_routes:
-            if edge.condition is not None:
+            if edge.condition is not None or edge.optional_trigger:
                 state.active_edges.discard(edge.pair)
         values = runtime._condition_values(name, outputs, state)
-        scheduled, transfers = {}, set()
+        scheduled, transfers = {}, {}
         for edge in frame.outgoing:
             if edge.condition is not None and not edge.condition.matches(values):
                 continue
+            trigger, delivered, events = edge_decision(edge, runtime._plan.edge_handlers[edge.runtime], values,
+                outputs, frame.provides, runtime._frames[edge.target].require_types)
             runtime.trace.record_edge(edge.source, edge.target)
-            if edge.schedule:
+            if trigger:
                 state.active_edges.add(edge.pair)
                 scheduled[edge.target] = None
-            if edge.transfer:
-                transfers.add(edge.target)
+            if delivered:
+                transfers.setdefault(edge.target, set()).update(delivered)
+            for event in events:
+                runtime._record_runtime_event(event, name, frame.definition_id, details={"target": edge.target})
         runtime._publish_outputs(frame, outputs, transfers, state)
         dispatch = _Dispatch(frame.max_concurrency) if len({edge.target for edge in schedule_routes}) > 1 else None
         for target in scheduled:

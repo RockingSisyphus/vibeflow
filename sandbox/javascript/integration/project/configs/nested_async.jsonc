@@ -53,16 +53,14 @@
       {
         "from": "start_application",
         "to": "outer",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "outer",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
-      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
+      {"from": "start", "to": "start_application", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {

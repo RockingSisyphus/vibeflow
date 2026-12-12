@@ -110,6 +110,12 @@ function implementationFiles(values, origin) {
 export const defineNode = options => nodeDefinition(define, options);
 export const defineNodeType = options => define("node_type", options);
 export const defineFlowKind = options => define("flow_kind", options);
+export function defineEdgeType({bind, ...options}) {
+  const resource = define("edge_type", options);
+  if (bind === undefined) return resource;
+  if (typeof bind !== "function") throw new TypeError("edge_type.bind must be callable");
+  return freeze({...resource, bind});
+}
 export function __discoverResources(namespace, filename) {
   return [...new Set(Object.values(namespace))]
     .filter(value => value?.descriptor && value.origin?.path === filename)

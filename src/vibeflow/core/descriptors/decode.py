@@ -24,6 +24,7 @@ from vibeflow.core.config.node import normalize_node_config_spec
 from vibeflow.core.config.binding import check_node_config_keys
 from vibeflow.core.rules.models import RuleDescriptor, RulesetDescriptor
 from vibeflow.core.flow_kinds import DEFAULT_FLOW_KIND, FlowKindDescriptor
+from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
 
 if TYPE_CHECKING:
     from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
@@ -37,6 +38,7 @@ def decode_resource(
     NodeDescriptor
     | NodeTypeDescriptor
     | FlowKindDescriptor
+    | EdgeTypeDescriptor
     | BaseLibDescriptor
     | DataSchemaDescriptor
     | PluginDescriptor
@@ -61,6 +63,15 @@ def decode_resource(
     if kind == "flow_kind":
         _check_fields(data, allowed={"kind", "id"}, field="flow_kind")
         return FlowKindDescriptor(_required_string(data.get("id"), field="flow_kind.id"))
+    if kind == "edge_type":
+        _check_fields(data, allowed={"kind", "id", "display_name", "description", "produces", "runtime", "presentation", "config_schema", "config_defaults"}, field="edge_type")
+        runtime = data.get("runtime")
+        return EdgeTypeDescriptor(id=data.get("id"), display_name=_optional_string(data.get("display_name")),
+            description=_optional_string(data.get("description")), produces=data.get("produces", ()),
+            runtime=SourceLocator(**runtime) if runtime is not None else None,
+            presentation=_mapping_or_empty(data.get("presentation"), field="edge_type.presentation"),
+            config_schema=_mapping_or_empty(data.get("config_schema"), field="edge_type.config_schema"),
+            config_defaults=_mapping_or_empty(data.get("config_defaults"), field="edge_type.config_defaults"))
     if kind == "node_type":
         from vibeflow.core.descriptors.node_types import NodeTypeDescriptor
         _check_fields(data, allowed={"kind", "id", "display_name", "description", "flow_kind", "rulesets", "presentation"}, field="node_type")

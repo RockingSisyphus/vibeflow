@@ -12,6 +12,8 @@ RESOURCE_DIRECTORIES = {"node": "nodes", "base_lib": "base_lib",
 def governance_resources(source_rules=()):
     from vibeflow.targets.shared.rule_support.resource_use import declarations
     use_rules, use_calls, use_relations = declarations()
+    from .host_launches import declarations as host_declarations
+    host_rules, host_calls, host_relations = host_declarations()
     rules = (
         RuleDescriptor("vibeflow.project.layout", level="project",
             params_schema={"directories": {"type": "array"}}, params_defaults={"directories": []}),
@@ -39,13 +41,14 @@ def governance_resources(source_rules=()):
         RulesetDescriptor("vibeflow.project.default", calls=(
             RuleCall("plugin_ownership", rule_id="vibeflow.project.plugin_ownership"),
             RuleCall("layout", rule_id=rules[0].id), RuleCall("shared", rule_id=rules[1].id),
-            *(RuleCall(name, rule_id="vibeflow.project." + name) for name in ("structure", "packages", "dependencies")))),
+            *(RuleCall(name, rule_id="vibeflow.project." + name) for name in ("structure", "packages", "dependencies")),
+            *host_calls), relations=host_relations),
         RulesetDescriptor("vibeflow.root.default", calls=(RuleCall("layout", rule_id=rules[3].id), RuleCall("resources", rule_id=rules[2].id),
             RuleCall("nodesets", rule_id="vibeflow.root.nodesets"), RuleCall("packages", rule_id="vibeflow.root.packages"), *quality_calls, *use_calls),
             relations=(*use_relations, *((RuleRelation("structure", "dependencies", "requires", {"graph": "graph", "import_sites": "import_sites"}),)
                       if quality_calls else ()))),
     )
-    return (*rules, *quality, *graph_quality, *use_rules), rulesets
+    return (*rules, *quality, *graph_quality, *use_rules, *host_rules), rulesets
 
 
 def _finding(context, code, message, path, **details):
@@ -164,7 +167,8 @@ def governance_handlers():
             return replace(result, findings=tuple(map(annotate, result.findings)))
         return check
     from vibeflow.targets.shared.rule_support.resource_governance import project_structure, packages, nodesets, shared_dependencies
-    return {**handlers(), "vibeflow.project.structure": project_structure, "vibeflow.project.packages": packages,
+    from .host_launches import handlers as host_handlers
+    return {**handlers(), **host_handlers(), "vibeflow.project.structure": project_structure, "vibeflow.project.packages": packages,
             "vibeflow.project.dependencies": shared_dependencies,
             "vibeflow.root.nodesets": nodesets, "vibeflow.root.packages": packages,
             "vibeflow.project.layout": project_layout,

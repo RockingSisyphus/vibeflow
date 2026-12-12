@@ -2,13 +2,12 @@
 from pathlib import Path
 
 from vibeflow.core.descriptors.contributions import resource_kind
+from vibeflow.core.descriptors.source_bundle import declared_source_locators
 
 
 def implementation_paths(descriptor):
     return tuple(str(Path(source.ref).resolve())
-        for implementation in getattr(descriptor, "implementations", ())
-        for source in (implementation.source, *getattr(implementation, "implementation_files", ()))
-        if source.kind == "file")
+                 for source in declared_source_locators(descriptor) if source.kind == "file")
 
 
 def package_facts(contribution, *, owner, package_path, source_kind, source_paths, project_path, owner_scope):

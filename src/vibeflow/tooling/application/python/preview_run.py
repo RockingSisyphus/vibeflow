@@ -7,7 +7,7 @@ from vibeflow.tooling.presentation.preview.diagnostics import incidental_preview
 from vibeflow.tooling.application.python.presentation.preview import python_preview
 from vibeflow.tooling.presentation.preview.catalog import new_record, utc_now
 from vibeflow.tooling.presentation.viewer import install_page
-from vibeflow.tooling.presentation.preview.exporter import workflow_identity
+from vibeflow.tooling.architecture.project import workflow_identity
 from vibeflow.tooling.application.presentation_targets import preview_workspace
 
 _session = ContextVar("vibeflow_source_run_preview", default=None)

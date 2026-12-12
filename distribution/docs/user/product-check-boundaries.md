@@ -11,7 +11,7 @@ VibeFlow 检查显式资源关系、真实调用接口和所选质量政策。PA
 | `vibeflow.no_side_effects` | 所选效果政策与显式 import policy |
 | `vibeflow.node_interface` | 实际调用接口形状 |
 
-这些检查复用 SourceContext，按资源所选 import/static/run 入口执行。`checked` 取实际完成的 Rule 结果，未选择或 unavailable 的检查分别记录。空 Ruleset 取消相应源码规则；运行时仍按调用协议检查 Mapping 与输出键。
+实际检查取决于资源所选规则和本次命令。`checked` 列出已经完成的检查；未选择或不可用的检查另有记录。空 Ruleset 取消相应源码规则，执行时仍检查 Node 的返回对象和输出键。
 
 ## 输入写入分析
 

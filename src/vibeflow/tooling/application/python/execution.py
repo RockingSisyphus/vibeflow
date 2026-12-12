@@ -67,13 +67,14 @@ def _write_execution_report(result):
     return payload
 
 
-def _checked_runtime_binding(factory, *, health, run_dir):
+def _checked_runtime_binding(factory, *, health_factory, run_dir):
     try:
         return factory()
     except NodeRegistryError as cause:
         findings = getattr(cause, "findings", ())
         if not findings:
             raise
+        health = health_factory()
         failed = replace(health or HealthReport(status="ERROR"), status="ERROR",
             errors=(*(health.errors if health is not None else ()), *findings))
         _write_refused_artifacts(run_dir, failed)

@@ -3,6 +3,8 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+from vibeflow.targets.python.quality.call_sites import resource_calls
+
 from vibeflow.core.findings import HealthFinding
 from vibeflow.core.rules import RuleGraphError, execute_rule_plan
 from vibeflow.targets.python.project.source_closure import collect_python_source_facts, resolve_local_module_path
@@ -51,7 +53,7 @@ def review_python_resource(resource, *, base_path, registry=None, phase="import"
     sources = session.resource_sources[source_key]
     _, contributions = session.declarations(registry)
     defaults = registry.rule_defaults() if hasattr(registry,"rule_defaults") else {}
-    facts = {"resource_source_file":sources.file(str(path)),
+    facts = {"call_sites":resource_calls(sources), "resource_source_file":sources.file(str(path)),
              "resource_symbol":symbol_name, "resource":descriptor,
              "base_lib_file":sources.file(str(path)) if kind == "base_lib" else None}
     findings = []
@@ -129,6 +131,7 @@ def review_reached_base_libs(registry, sources, *, rules, rulesets, handlers, ph
             library_files = {file.path:file for entry in (members or [source.path]) for file in sources.import_closure(entry)}
             session.library_sources[source_key] = build_python_source_context((),library_files.values(), source_roots=getattr(registry, "source_roots", ()))
         library_sources = session.library_sources[source_key]
+        sites = resource_calls(library_sources)
         symbol = next((item.source.export or "" for item in descriptor.implementations if item.language == "python"), "")
         for selected in descriptor.rulesets:
             try:
@@ -140,7 +143,7 @@ def review_reached_base_libs(registry, sources, *, rules, rulesets, handlers, ph
                     handlers.update(custom(plan))
                 plan = complete_source_policy_plan(plan, purity_policy, handlers=handlers)
                 view = session.view(registry,library_sources,extra_facts={
-                    "resource_source_file":source,"base_lib_file":source,"resource_symbol":symbol,
+                    "call_sites":sites, "resource_source_file":source,"base_lib_file":source,"resource_symbol":symbol,
                     })
                 view = view.derive(project_rule_facts(plan,library_sources,session.project_facts_for(view),handlers=handlers))
                 context = replace(view.context(phase),subject={"kind":"base_lib","id":descriptor.id,"descriptor":descriptor.to_dict(),

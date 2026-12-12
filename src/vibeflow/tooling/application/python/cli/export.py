@@ -5,26 +5,29 @@ import json
 
 
 def handle_export_architecture(args) -> int:
-    from vibeflow.core.findings import HealthReport
-    loaded = _workspace_graph_or_report(args)
-    if isinstance(loaded, HealthReport):
-        print(loaded.to_json())
-        return 1
-    graph, compiled, registry, resources, prepared = loaded
-
-    return _export_architecture(args, graph=graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared)
-
-def _export_architecture(args, *, graph, compiled, registry, resources, prepared=None) -> int:
-    from vibeflow.tooling.architecture.documents import architecture_finding_status, check_architecture_document
-    from vibeflow.tooling.application.python.reports import fail_report
-    from vibeflow.targets.python.project.compiler import GraphCompileError
     from vibeflow.core.findings import HealthFinding, HealthReport
+    from vibeflow.targets.python.project.compiler import GraphCompileError
     from vibeflow.targets.python.project.policy import default_effective_policy
-    from vibeflow.tooling.application.python.presentation.architecture_document import build_architecture_document, render_architecture_payload
+    from vibeflow.tooling.application.python.cli.config import config_workspace
+    from vibeflow.tooling.application.python.reports import fail_report
+    from vibeflow.tooling.application.python.workspace_service import load_workspace_presentation
+    from vibeflow.tooling.architecture.documents import (
+        architecture_finding_status,
+        check_architecture_document,
+        render_architecture_payload,
+    )
+
+    workspace = config_workspace(args)
+    if isinstance(workspace, HealthReport):
+        print(workspace.to_json())
+        return 1
+    presentation, health = load_workspace_presentation(Path(args.config), workspace=workspace)
+    if presentation is None:
+        print(health.to_json())
+        return 1
 
     try:
-        payload = (prepared.preview_data() if args.preview_data else
-                   build_architecture_document(graph, compiled=compiled, registry=registry, resources=resources, prepared=prepared))
+        payload = presentation.preview_data() if args.preview_data else presentation.architecture()
     except GraphCompileError as exc:
         report = fail_report(
             exc.rule_id,
@@ -70,22 +73,3 @@ def _export_architecture(args, *, graph, compiled, registry, resources, prepared
     else:
         print(text, end="")
     return 0
-
-
-def _workspace_graph_or_report(args):
-    from vibeflow.core.findings import HealthReport
-    from vibeflow.tooling.application.python.cli.config import config_workspace
-    from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
-
-    workspace = config_workspace(args)
-    if isinstance(workspace, HealthReport):
-        return workspace
-    graph, compiled, registry, resources, error, _, prepared = load_workspace_graph_for_export(
-        Path(args.config),
-        workspace=workspace,
-        validate_health=True,
-        _include_presentation=True,
-    )
-    if error is not None:
-        return error
-    return graph, compiled, registry, resources, prepared

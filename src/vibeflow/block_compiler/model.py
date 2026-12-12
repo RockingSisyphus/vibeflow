@@ -11,9 +11,10 @@ from typing import Any, Mapping, TypeAlias
 
 from vibeflow.core.call_links import LinkInputContract
 from vibeflow.core.conditions import Condition
-from vibeflow.core.flow import STATUS_IMPLEMENTED, validate_edge_roles
+from vibeflow.core.flow import STATUS_IMPLEMENTED
+from vibeflow.core.edge_facts import EdgeCapabilities, EdgeFact
 
-WORKFLOW_ABI_VERSION = "vibeflow.workflow.v21"
+WORKFLOW_ABI_VERSION = "vibeflow.workflow.v22"
 _CARDINALITIES = frozenset({"exactly_one", "optional_one", "all"})
 _BLOCK_KINDS = frozenset({"workflow", "nodeset"})
 _ENTRY_MODES = frozenset({"sync", "async"})
@@ -179,18 +180,17 @@ class PipelineOutputSpec:
 
 
 @dataclass(frozen=True)
-class RoutePlan:
+class RoutePlan(EdgeCapabilities):
     source: str
     target: str
+    runtime: SourceRef
+    produces: tuple[EdgeFact, ...]
     condition: Condition | None = None
-    schedule: bool = field(kw_only=True)
-    transfer: bool = field(kw_only=True)
+    config: PortableObject = field(default_factory=PortableObject)
 
     def __post_init__(self) -> None:
-        try:
-            validate_edge_roles(self.schedule, self.transfer)
-        except ValueError as error:
-            raise PortablePlanError(str(error)) from error
+        if not isinstance(self.runtime, SourceRef) or not self.runtime.export:
+            raise PortablePlanError("route requires an exported edge handler")
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -201,8 +201,9 @@ class RoutePlan:
             "source": self.source,
             "target": self.target,
             "condition": self.condition.to_dict() if self.condition is not None else None,
-            "schedule": self.schedule,
-            "transfer": self.transfer,
+            "runtime": self.runtime.to_dict(),
+            "produces": [item.to_dict() for item in self.produces],
+            "config": self.config.to_value(),
         }
 
 
@@ -427,6 +428,21 @@ class WorkflowPlan:
             raise PortablePlanError(
                 f"workflow entry_mode must be one of {sorted(_ENTRY_MODES)}"
             )
+
+    def validate_structure(self) -> None:
+        """Check block and route references when receiving a portable plan."""
+        block_ids = {block.id for block in self.blocks}
+        if len(block_ids) != len(self.blocks) or self.entry_block not in block_ids:
+            raise PortablePlanError("workflow must name distinct blocks and an existing entry block")
+        for block in self.blocks:
+            node_ids = {node.id for node in block.nodes}
+            if len(node_ids) != len(block.nodes) or len(block.order) != len(node_ids) or set(block.order) != node_ids:
+                raise PortablePlanError(f"block '{block.id}' order must name every node once")
+            if any(route.source not in node_ids or route.target not in node_ids for route in block.routes):
+                raise PortablePlanError(f"block '{block.id}' route names an unknown node")
+            if any(node.child_block and node.child_block not in block_ids for node in block.nodes):
+                raise PortablePlanError(f"block '{block.id}' names an unknown child block")
+
     @cached_property
     def root_block(self) -> BlockPlan:
         return self.block(self.entry_block)

@@ -50,10 +50,6 @@ class _BoundContext:
             raise AotPlanError(
                 "JavaScript binding workflow_id does not match WorkflowPlan"
             )
-        if len(self.blocks) != len(self.plan.blocks):
-            raise AotPlanError("WorkflowPlan contains duplicate block ids")
-        if self.plan.entry_block not in self.blocks:
-            raise AotPlanError("WorkflowPlan entry block does not exist")
         expected: dict[tuple[str, ...], NodeCallPlan] = {}
         for block in self.plan.blocks:
             for node in block.nodes:
@@ -70,10 +66,6 @@ class _BoundContext:
                         f"JavaScript binding is missing call '{'.'.join(path)}'"
                     )
                 self._validate_call(path, node, binding)
-                if node.child_block and node.child_block not in self.blocks:
-                    raise AotPlanError(
-                        f"child block '{node.child_block}' does not exist"
-                    )
         extra = sorted(set(self.calls) - set(expected))
         if extra:
             raise AotPlanError(

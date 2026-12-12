@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from vibeflow.core.descriptors.catalogs import DescriptorCatalogs
 from vibeflow.core.rules.selection.models import selection_data
 from vibeflow.core.contracts import providers_to_dicts, requirements_to_dicts
 from vibeflow.core.config.scope import ConfigScope, normalize_config_scope
@@ -13,7 +14,8 @@ from vibeflow.core.planned import effective_planned_behavior
 from vibeflow.core.rules.models import plain
 from vibeflow.tooling.presentation.node_presentation import resolve_presentation
 from .entries import call_path_key, entry_facts, workflow_operation_facts
-from .graph_facts import contains_global_state, execution_lock_data, graph_dispatch_pairs, graph_edge_facts, graph_summary
+from .graph_facts import contains_global_state, execution_lock_data, graph_edge_facts, graph_summary
+from .edge_presentation import project_relations, relation_record
 from .documents import workflow_details_command
 
 
@@ -26,10 +28,11 @@ class ArchitectureInputs:
     compile_graph: Callable
     node_definitions: Mapping
     node_types: Mapping
-    workspace_path: Path | None = None
+    workspace: object | None = None
     global_config: ConfigScope | None = None
     health_classes: Mapping = field(default_factory=dict)
     operations: Mapping = field(default_factory=dict)
+    catalogs: DescriptorCatalogs | None = None
     edge_facts: Callable = graph_edge_facts
 
 
@@ -95,15 +98,13 @@ def graph_document(graph, compiled, *, descriptor, entry_mode, health_classes=No
             "config": {"call": {"values": plain(node.params)}, "node_configs": {"values": plain(node.node_config_overrides)},
                 "allow_config_override": node.allow_config_override},
         })
-    dispatch_pairs = graph_dispatch_pairs(compiled)
     return {"source": source,
         "inputs": providers_to_dicts(graph.inputs), "outputs": requirements_to_dicts(graph.outputs),
         "max_steps": graph.max_steps, "entry_mode": entry_mode,
         "execution_lock": execution_lock_data(domains.block_locks.get(()), root_scope=graph_lock_scope, declared=True),
         "contains_global_state": contains_global_state(compiled),
         **graph_summary(graph, compiled),
-        "nodes": records, "edges": list(edge_facts(graph, compiled)),
-        **({"dispatch_pairs": dispatch_pairs} if dispatch_pairs else {})}
+        "nodes": records, **edge_facts(graph, compiled)}
 
 
 def build_workflow_architecture(inputs):
@@ -112,6 +113,8 @@ def build_workflow_architecture(inputs):
         return graph_document(current, compiled, descriptor=inputs.descriptor, entry_mode=graph.entry_mode,
             health_classes=inputs.health_classes, graph_lock_scope=scope, edge_facts=inputs.edge_facts)
     workflow = {**entry_facts(graph, inputs.compiled), **body(graph, inputs.compiled, "root")}
+    for entry in workflow["entries"].values():
+        entry.update(graph_edge_facts(graph, inputs.compiled, active=frozenset(entry["nodes"])))
     workflow["global_config"] = configuration(inputs.global_config, workflow["source"])
     definitions, linked_nodes = {}, {}
     reachable = reachable_nodeset_types(graph)
@@ -147,17 +150,35 @@ def build_workflow_architecture(inputs):
         "node_definitions": plain({key: definition for key, definition in inputs.node_definitions.items()
                                    if key in used_definitions}), "node_types": plain(node_types),
         "workflow_operations": workflow_operation_facts(operations)}
+    if inputs.catalogs is not None:
+        workflow_relations = project_relations(inputs.catalogs, "workflow", workflow=workflow["source"],
+            operations=inputs.operations)
+        if workflow_relations:
+            payload["workflow_relations"] = workflow_relations
+        if inputs.workspace is not None:
+            workspace_relations = project_relations(inputs.catalogs, "workspace",
+                roots=tuple((root.id, root.project_config) for root in inputs.workspace.roots))
+            if workspace_relations:
+                payload["workspace_relations"] = workspace_relations
     if linked_nodes:
         payload["linked_nodes"] = linked_nodes
     call_execution = {}
+    relations = []
     for subject in graph_call_subjects(graph):
         if not subject.call_path:
             continue
         for node in subject.graph.nodes:
             path = (*subject.call_path, node.id)
             call_execution[call_path_key(path)] = _execution_facts(inputs.compiled, path)
+        if subject.call is not None:
+            for relation in subject.call.linked_relations:
+                relations.append(relation_record(relation.edge_type, **{
+                    "from": list(subject.call_path), "to": [*subject.call_path, *relation.target],
+                }))
+    if relations:
+        payload["relations"] = relations
     if call_execution:
         payload["call_execution"] = call_execution
-    if inputs.workspace_path is not None and graph.source_path:
-        payload["details_command"] = workflow_details_command(Path(graph.source_path), inputs.workspace_path)
+    if inputs.workspace is not None and graph.source_path:
+        payload["details_command"] = workflow_details_command(Path(graph.source_path), inputs.workspace.path)
     return payload

@@ -37,32 +37,22 @@ class GraphRuleTask:
     boundaries: tuple[tuple[str, ...], ...]
 
 
-def _graph_selections(graph, rulesets, global_config=None):
+def plan_graph_rules(graph, rulesets, *, global_config=None):
+    """Resolve each subject once for both reporting and execution."""
     subjects = graph_rule_subjects(graph, global_config=global_config)
     selections, regions = {}, {}
-    by_subject = {}
+    choices = []
     for subject in subjects:
         parent = selections.get(subject.parent_path) if not subject.declaration_only else None
         selection = resolve_graph_selection(subject.graph, rulesets=rulesets, path=subject.call_path, parent=parent)
-        by_subject[id(subject)] = selection
+        choices.append((subject, selection))
         if not subject.declaration_only:
             selections[subject.call_path] = selection
             regions[subject.call_path] = (subject.call_path if parent is None or subject.graph.rulesets is not None
                                          else regions[subject.parent_path])
-    return subjects, by_subject, regions
-
-
-def graph_rule_selections(graph, rulesets, *, global_config=None):
-    subjects, selections, _ = _graph_selections(graph, rulesets, global_config)
-    return tuple((subject, selections[id(subject)]) for subject in subjects)
-
-
-def graph_rule_tasks(graph, rulesets, *, global_config=None):
-    subjects, by_subject, regions = _graph_selections(graph, rulesets, global_config)
     active = tuple(item for item in subjects if not item.declaration_only)
     tasks = []
-    for subject in subjects:
-        selection = by_subject[id(subject)]
+    for subject, selection in choices:
         for reference in selection.references:
             descriptor = rulesets.get(reference) if isinstance(reference, str) else None
             scope = (descriptor.graph_scope if descriptor is not None else None) or "current_graph"
@@ -70,10 +60,11 @@ def graph_rule_tasks(graph, rulesets, *, global_config=None):
                 continue
             covered = ((subject,) if scope == "current_graph" or subject.declaration_only else tuple(
                 item for item in active if regions[item.call_path] == subject.call_path))
+            covered_paths = {item.call_path for item in covered}
             boundaries = tuple(item.call_path for item in active if item.graph.rulesets is not None
-                and item.call_path != subject.call_path and item.parent_path in {value.call_path for value in covered})
+                and item.call_path != subject.call_path and item.parent_path in covered_paths)
             tasks.append(GraphRuleTask(subject, selection, reference, scope, covered, boundaries))
-    return tuple(tasks)
+    return tuple(choices), tuple(tasks)
 
 
 def scoped_graph(task, subject=None):

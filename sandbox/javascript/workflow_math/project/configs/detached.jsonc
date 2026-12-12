@@ -58,28 +58,24 @@
       {
         "from": "start_application",
         "to": "audit",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "start_application",
         "to": "calculate",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "calculate",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
       {
         "from": "audit",
         "to": "end",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
-      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
+      {"from": "start", "to": "start_application", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [
       {

@@ -71,7 +71,7 @@ class PreparedPythonPresentation:
             self._keys[id(effective)] = key
         return self._graphs[key]
 
-    def edge_facts_for(self, graph: GraphConfig, compiled: CompiledGraph) -> tuple:
+    def edge_facts_for(self, graph: GraphConfig, compiled: CompiledGraph) -> dict:
         from vibeflow.tooling.architecture.graph_facts import graph_edge_facts
 
         key = id(compiled)
@@ -96,41 +96,23 @@ class PreparedPythonPresentation:
 
 
 def prepare_python_presentation(
-    graph: GraphConfig, *, compiled: CompiledGraph | None = None,
-    registry: object | None = None, resources: object | None = None,
-    compilation: CoreCompilation | None = None, workspace=None,
+    compilation: CoreCompilation, *, registry, resources, workspace,
 ) -> PreparedPythonPresentation:
-    """Use a final checked compilation, or prepare current standalone facts.
+    """Capture presentation facts from the final checked workflow."""
 
-    A standalone call with a registry keeps the established registry-first
-    behavior: its supplied compiled object may predate selected Rule results.
-    Formal callers pass their post-Rule compilation explicitly.
-    """
-    from vibeflow.targets.python.project.compiler import GraphCompiler
     from vibeflow.targets.python.project.check_session import current_python_check
 
-    session = current_python_check(registry) if registry is not None else None
+    session = current_python_check(registry)
     compilations = session.core_compilations if session is not None else CoreCompilations()
-    compiler = GraphCompiler()
-    input_graph = graph
-    if compilation is None and registry is not None:
-        facts = compiler.prepare_implementation_facts(graph, registry=registry)
-        compilation = compiler.compile_with_findings(graph, implementation_facts=facts, compilations=compilations)
-    if compilation is not None:
-        graph = compilation.workflow.graph
-        compiled = compilation.compiled_graph
-        facts = compilation.workflow.implementation_facts
-    else:
-        facts = ImplementationFacts()
-        if compiled is None:
-            compilation = compiler.compile_with_findings(graph, implementation_facts=facts, compilations=compilations)
-            graph, compiled = compilation.workflow.graph, compilation.compiled_graph
+    graph = compilation.workflow.graph
+    compiled = compilation.compiled_graph
+    facts = compilation.workflow.implementation_facts
     source_context = getattr(registry, "source_context_snapshot", None)
-    if registry is not None and hasattr(registry, "prepared_resources") and source_context is None:
+    if hasattr(registry, "prepared_resources") and source_context is None:
         from vibeflow.tooling.application.python.project.declarations import collect_workflow_source_context
 
         source_context = collect_workflow_source_context(registry, graph)
-    snapshot = _registry_snapshot(registry, source_context) if registry is not None else None
+    snapshot = _registry_snapshot(registry, source_context)
     source_config_available = bool(graph.source_path and Path(graph.source_path).is_file())
     implementation_sources = _implementation_source_records(registry, graph, source_context,
                                                             source_config_available=source_config_available)
@@ -150,18 +132,17 @@ def prepare_python_presentation(
                                           operations=readonly(bound.operations),
                                           _definition_inputs={key: definition.graph for key, definition in graph.nodeset_types.items()},
                                           _compilations=compilations)
-    prepared._keys[id(input_graph)] = None
-    prepared._inputs.append(input_graph)
-    prepared._remember_definitions(input_graph)
+    prepared._keys[id(graph)] = None
+    prepared._inputs.append(graph)
+    prepared._remember_definitions(graph)
     from vibeflow.core.compiler import GraphCompileError
     for key, definition in prepared.graph.nodeset_types.items():
         if definition.graph.nodes:
             try:
                 prepared.graph_for(definition.graph)
             except GraphCompileError as error:
-                # A plain graph renderer need not display an unused invalid
-                # body. Architecture raises this original error when it asks
-                # for that body's facts, without performing a second compile.
+                # Architecture raises the saved error if it requests this
+                # definition's facts.
                 prepared._errors[key] = error
     return prepared
 

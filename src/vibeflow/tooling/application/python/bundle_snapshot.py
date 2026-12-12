@@ -1,11 +1,16 @@
 """Versioned JSON for the authored configuration needed by a Python bundle."""
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+
 from vibeflow.core.contracts import (
     DataProvider, DataRequirement, PipelineInputSpec, PipelineOutputSpec,
     pipeline_inputs_to_dicts, pipeline_outputs_to_dicts, providers_to_dicts, requirements_to_dicts,
 )
 from vibeflow.core.descriptors.json_values import thaw_json
+from vibeflow.core.descriptors.decode import decode_resource
+from vibeflow.core.descriptors.edge_types import EdgeBinding
 from vibeflow.core.config.scope import parse_config_scope
 from vibeflow.core.flow import (
     CallLink, EdgeSpec, ExecutionLockSpec, GraphConfig, NodeCallSpec, NodeMetadata, NodeSimilarity, NodeStyle, NodesetTypeSpec,
@@ -17,6 +22,17 @@ from vibeflow.core.workflows.entries import EntrySpec
 def encode_native_graph(graph: GraphConfig, *, relocate):
     """Write the root and one copy of each authored Nodeset definition."""
     node_types = {}
+    edge_types = {}
+
+    def edge_record(edge):
+        if edge.edge_type not in edge_types:
+            data = edge.resolved_type.to_dict()
+            source = data["runtime"]
+            if source["kind"] == "file" and Path(source["ref"]).is_absolute():
+                source["ref"] = relocate(source["ref"])
+            edge_types[edge.edge_type] = data
+        return {"from": edge.source, "to": edge.target, "edge_type": edge.edge_type,
+                "config": thaw_json(edge.declared_config), "binding": edge.binding.to_dict()}
 
     def node_record(node):
         resolved_type = node.resolved_type
@@ -40,8 +56,7 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
     def graph_record(current):
         return {
             "nodes": [node_record(node) for node in current.nodes],
-            "edges": [{"from": edge.source, "to": edge.target, "when": edge.when,
-                       "schedule": edge.schedule, "transfer": edge.transfer} for edge in current.edges],
+            "edges": [edge_record(edge) for edge in current.edges],
             "inputs": pipeline_inputs_to_dicts(current.inputs), "outputs": pipeline_outputs_to_dicts(current.outputs),
             "max_steps": current.max_steps, "entry_mode": graph.entry_mode,
             "project_root": relocate(current.project_root),
@@ -65,12 +80,19 @@ def encode_native_graph(graph: GraphConfig, *, relocate):
         }
         for name, spec in graph.nodeset_types.items()
     }
-    return {"root": root, "nodeset_types": definitions}, node_types
+    return {"root": root, "nodeset_types": definitions, "edge_types": edge_types}, node_types
 
 
 def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
     """Restore typed config for runtime rebinding with one shared definition table."""
     definitions: dict[str, NodesetTypeSpec] = {}
+    edge_types = {}
+    for key, value in snapshot["edge_types"].items():
+        descriptor = decode_resource(value, expected_kind="edge_type")
+        runtime = descriptor.runtime
+        if runtime.kind == "file":
+            descriptor = replace(descriptor, runtime=replace(runtime, ref=relocate(runtime.ref)))
+        edge_types[key] = descriptor
     entry_mode = snapshot["root"]["entry_mode"]
 
     def node_from_record(data):
@@ -98,7 +120,9 @@ def decode_native_graph(snapshot, *, relocate, node_types) -> GraphConfig:
         } if root else {}
         return GraphConfig(
             nodes=tuple(node_from_record(item) for item in data["nodes"]),
-            edges=tuple(EdgeSpec(item["from"], item["to"], item["when"], schedule=item["schedule"], transfer=item["transfer"])
+            edges=tuple(EdgeSpec(item["from"], item["to"], item["edge_type"],
+                                 resolved_type=edge_types[item["edge_type"]], declared_config=item["config"],
+                                 binding=EdgeBinding(**item["binding"]))
                         for item in data["edges"]),
             nodeset_types=definitions, inputs=_inputs(data["inputs"]), outputs=_outputs(data["outputs"]),
             max_steps=data["max_steps"], entry_mode=entry_mode, project_root=relocate(data["project_root"]),

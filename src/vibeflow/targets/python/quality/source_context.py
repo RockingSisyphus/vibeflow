@@ -9,6 +9,7 @@ from pathlib import PurePath
 from typing import Iterable, Mapping
 
 from vibeflow.core.descriptors.models import NodeDescriptor
+from vibeflow.targets.python.quality.parse_cache import cached_analysis
 from vibeflow.targets.python.quality.source_analysis.bindings import _comprehension_evaluation_steps, _function_definition_expressions, _function_scope_bindings
 
 
@@ -233,9 +234,9 @@ class PythonSourceContext:
         return deepcopy(self._analysis._implementation_tree(self, path, name))
 
 
-def build_python_source_context(nodes: Iterable[PythonSourceNode], files: Iterable[PythonSourceFile], *, calls: Iterable[PythonSourceCall] = (), source_roots: Iterable[PurePath] = ()) -> PythonSourceContext:
-    selected_nodes = tuple(sorted(nodes, key=lambda item: (item.definition_id, item.path, item.symbol)))
-    selected_files = tuple(sorted(files, key=lambda item: item.path))
+def _source_relationships(snapshots, source_roots):
+    """Resolve the exact file set independently of Node declarations and calls."""
+    selected_files = tuple(source for source, _ in snapshots)
     symbols = tuple(symbol for source in selected_files if source._tree for symbol in _symbols(source))
     by_id = {symbol.id: symbol for symbol in symbols}
     by_module = {source.module: source.path for source in selected_files}
@@ -298,6 +299,18 @@ def build_python_source_context(nodes: Iterable[PythonSourceNode], files: Iterab
                             continue
                         kind = "global_reference" if by_id[target].kind == "global" else "callable_reference"
                         references.append(PythonSourceReference(symbol.id, target, kind, expression.lineno, expression.col_offset + 1))
+    return symbols, imports, tuple(dict.fromkeys(references))
+
+
+def build_python_source_context(nodes: Iterable[PythonSourceNode], files: Iterable[PythonSourceFile], *, calls: Iterable[PythonSourceCall] = (), source_roots: Iterable[PurePath] = ()) -> PythonSourceContext:
+    selected_nodes = tuple(sorted(nodes, key=lambda item: (item.definition_id, item.path, item.symbol)))
+    selected_files = tuple(sorted(files, key=lambda item: item.path))
+    # AST equality is excluded from PythonSourceFile. Pair each file with
+    # its actual tree so cached symbols always refer to this snapshot's nodes.
+    symbols, imports, references = cached_analysis(
+        _source_relationships, tuple((source, source._tree) for source in selected_files),
+        tuple(source_roots), limit=4)
+    by_id = {symbol.id: symbol for symbol in symbols}
     adjacency: dict[str, set[str]] = {}
     for reference in references:
         adjacency.setdefault(reference.source, set()).add(reference.target)
@@ -322,7 +335,7 @@ def build_python_source_context(nodes: Iterable[PythonSourceNode], files: Iterab
             visited.add(symbol_id)
             ownership.append(PythonSourceOwnership(node.definition_id, symbol_id, "helper_reference"))
             pending.extend(adjacency.get(symbol_id, ()))
-    return PythonSourceContext(selected_nodes, selected_files, symbols, tuple(dict.fromkeys(references)), tuple(dict.fromkeys(ownership)), tuple(calls), imports)
+    return PythonSourceContext(selected_nodes, selected_files, symbols, references, tuple(dict.fromkeys(ownership)), tuple(calls), imports)
 
 
 def _symbols(source: PythonSourceFile) -> tuple[PythonSymbol, ...]:

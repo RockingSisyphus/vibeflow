@@ -140,6 +140,18 @@ def flow_kind(*, id: str, compiler: FlowCompiler | None = None):
     return replace(resource, implementation=compiler)
 
 
+def edge_type(*, id: str, produces=(), runtime=None, bind=None, **options):
+    """Declare an EdgeType and its optional per-instance config binder."""
+    from dataclasses import replace
+
+    resource = _declare("edge_type", {"id": id, "produces": produces, "runtime": runtime, **options})
+    if bind is None:
+        return resource
+    if not callable(bind):
+        raise TypeError("edge_type.bind must be callable")
+    return replace(resource, implementation={"bind": bind})
+
+
 def node_type(*, id: str, flow_kind: str = DEFAULT_FLOW_KIND, **options):
     """Declare an implementation-free NodeType shell owned by a Plugin."""
     return _declare("node_type", {"id": id, "flow_kind": flow_kind, **options})
@@ -157,5 +169,5 @@ def lifecycle(*, id: str, type: str, source=None, **options):
 
 
 
-__all__ = ["ResourceDefinition", "rule", "ruleset", "data_schema", "node_type", "flow_kind",
+__all__ = ["ResourceDefinition", "rule", "ruleset", "data_schema", "node_type", "flow_kind", "edge_type",
            "base_lib", "lifecycle",  "RuleCall", "RuleRelation", "SourceLocator", "RulesetDescriptor"]

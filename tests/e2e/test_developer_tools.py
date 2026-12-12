@@ -31,11 +31,9 @@ def test_checker_handles_unimportable_application_source(tmp_path):
 def own_repository(tmp_path):
     repository=tmp_path / "repository"
     repository.mkdir()
-    for name in ("clean_workspace.py","audit_retired_architecture.py","process_supervision.py"):
-        if (ROOT / "tools" / name).exists():
-            destination=repository / "tools" / name
-            destination.parent.mkdir(exist_ok=True)
-            shutil.copy2(ROOT / "tools" / name,destination)
+    tools=repository / "tools"
+    tools.mkdir()
+    shutil.copy2(ROOT / "tools/clean_workspace.py", tools)
     command("git","init","-q",cwd=repository)
     return repository
 

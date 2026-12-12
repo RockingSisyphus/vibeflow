@@ -22,6 +22,37 @@ export interface FlowKindOptions {
   readonly id: string;
 }
 export function defineFlowKind(options: FlowKindOptions): Resource;
+export interface EdgeFact {
+  fact: string;
+  optional?: boolean;
+  outputs?: readonly string[];
+}
+export interface EdgeBinding {
+  config?: Readonly<Record<string, Json>>;
+  produces?: readonly EdgeFact[];
+  condition?: {key: string; operator: "==" | "!="; literal: string | boolean} | null;
+  condition_text?: string;
+}
+export interface EdgeTypeOptions {
+  id: string;
+  display_name?: string;
+  description?: string;
+  produces?: readonly EdgeFact[];
+  config_schema?: Readonly<Record<string, Json>>;
+  config_defaults?: Readonly<Record<string, Json>>;
+  bind?: (config: Readonly<Record<string, Json>>) => EdgeBinding;
+  runtime?: Source;
+  presentation?: Readonly<Record<string, Json>>;
+}
+export interface EdgeRuntimeContext {
+  readonly source: string;
+  readonly target: string;
+  readonly available: readonly string[];
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly config: Readonly<Record<string, Json>>;
+}
+export type EdgeRuntime = (context: EdgeRuntimeContext) => {trigger?: boolean; outputs?: readonly string[]; events?: readonly string[]};
+export function defineEdgeType(options: EdgeTypeOptions): Resource;
 export interface FlowRuntimeContext {
   readonly location: Readonly<{nodeId: string; nodePath: string; blockPath: string; type: string}>;
   readonly lock: Readonly<{key?: string; domain?: string; scope?: string}>;

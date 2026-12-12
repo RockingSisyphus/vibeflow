@@ -89,16 +89,18 @@ window.VFInspector=(()=>{
   function edgeDetails(parent,info){
     const facts=info.facts;
     table(parent,[["连边类型",info.label],["起点",info.sourcePath||facts.from],["终点",info.targetPath||facts.to],
-      ["触发条件",facts.when||"无条件"],["边的角色",info.roleLabels.length?info.roleLabels.join(" · "):"未提供调度角色"],
+      ["触发条件",facts.condition_text||"无条件"],["边的角色",info.roleLabels.length?info.roleLabels.join(" · "):"未提供调度角色"],
       ["触发下游",info.hasRoles?(info.scheduled?"是":"否"):undefined],["传递数据",info.hasRoles?(info.transfer?"允许":"否"):undefined],
-      ["关系",facts.relation]]);
-    if(info.kind==="parallel")parent.append(element("p","此处标识可调度的分发 / 等待全部分支的汇合结构。实际执行仍受条件、并发限制和执行锁约束。"));
+      ["关系",facts.relation],["有效配置",facts.config],["原始配置",facts.declared_config]]);
+    notes(parent,info.notes);
+    const optional = (facts.produces||[]).filter(item=>item.optional).map(item=>item.fact);
+    if(optional.length)table(parent,[["插件可跳过的动作",optional]]);
     if(info.dispatchPeers?.length){
       const branches=section(parent,"同源调度边关系");
       const labels={exclusive:"互斥",parallel:"可同时触发",possible:"可能同时触发"};
       for(const {edge,kind} of info.dispatchPeers){
         const branch=element("article");branch.className="contract-detail";
-        table(branch,[["分支终点",edge.to],["触发条件",edge.when||"无条件"],["与本边的关系",labels[kind]]]);
+        table(branch,[["分支终点",edge.to],["触发条件",edge.condition_text||"无条件"],["与本边的关系",labels[kind]]]);
         branches.append(branch);
       }
     }
@@ -116,12 +118,12 @@ window.VFInspector=(()=>{
     raw(parent,{edge:facts,...(info.sourceInfo?{source:info.sourceInfo}:{}),...(info.targetInfo?{target:info.targetInfo}:{})});
   }
   function dispatchDetails(parent,info){
-    table(parent,[["起点",info.sourcePath],["触发条件",info.facts.when]]);
-    const part=section(parent,"同时触发的分支");
+    table(parent,[["起点",info.sourcePath],["触发条件",info.facts.condition_text]]);
+    const part=section(parent,"共享出线的分支");
     for(const branch of info.branches){
       const row=element("article");row.className="contract-detail";
       row.append(element("strong",branch.target?.role?.display_name||branch.targetPath));
-      table(row,[["终点",branch.targetPath],["传递数据",branch.transfer?"允许":"否"]]);
+      table(row,[["终点",branch.targetPath],["触发条件",branch.facts.condition_text||"无条件"],["传递数据",branch.transfer?"允许":"否"]]);
       part.append(row);
     }
     raw(parent,{edges:info.branches.map(branch=>branch.facts)});

@@ -30,11 +30,11 @@ compiler 阶段保存一次编译产物：创建、before、after、dispose 各�
 
 源码归属及导入关系记录在 Architecture JSONC，HTML 读取这些事实展示实现关系。
 
-展示只查询声明、静态符号位置和已有绑定。延迟实现可以保留 `not_loaded`；其声明定位仍可进入 Architecture。独立展示 API 在传入 Registry 时准备当前事实，因此旧 `compiled` 不能覆盖 Registry 的最新审查结果。正式入口直接传入最终快照。
+展示从已检查的编译结果、声明、静态符号位置和已有绑定创建快照。延迟实现可保留 `not_loaded`，其声明定位仍可进入 Architecture。审阅、单独导出和关联工作流预览从同一个准备入口取得快照与健康报告。
 
 Architecture 中的 `load_state` 记录生成快照时的观察，取值为 `loaded`、`not_loaded` 或 `unknown`。同一架构可能在审查进程尚未绑定实现，而在运行进程已经加载实现。文件与资源源码记录中这些合法状态的变化不触发文档过期。缺少字段、非法状态、记录的源码、归属、样式及来源都参与结构比较，生成头、JSONC 与规范排版也单独校验。
 
-`review` 保留 preflight 的健康报告，写入 Architecture 后检查该文件的内容与规范性，再发布结构化快照并安装独立 HTML 浏览工具。JSON 审查结果写到标准输出；数据发布复用已经完成的检查、编译和展示事实。
+`review` 保留本次图检查的健康报告，更新 Architecture 和项目索引，再发布结构化快照。JSON 审查结果写到标准输出。需要单独核对磁盘上的架构正文时，运行 `export-architecture --check`。
 
 ## AST 的内部与公开使用
 
@@ -71,3 +71,18 @@ view identities. Core still distinguishes phases, parameters and input records.
 The former module-initialization AST fingerprint has been removed. Full-view
 identity deliberately invalidates more broadly when background source changes;
 it must not recreate AST copying or source scans in the invocation loop. This is an implementation boundary reviewed in source; end-to-end tests observe public results and process cost.
+
+## 在开发工具中连续检查
+
+编辑器或批处理工具可在同一 Python 进程中顺序调用检查命令。语法树按文件路径和完整源码文本匹配，最多缓存 256 项。符号、导入与引用关系按整组源码、语法树和搜索根目录顺序匹配，最多保留 4 组快照。退出时释放会话缓存。继承了已结束会话的延后任务按普通命令处理，不能重新填充原会话的缓存。节点归属、规则、诊断和项目配置仍按本次命令计算。独立启动的 CLI 进程不共享缓存。该会话无需构建 bundle。
+
+```python
+from vibeflow.tooling.application.python import development_session
+from vibeflow.tooling.application.cli import main
+
+with development_session():
+    for path in config_paths:
+        code = main(["validate", "--workspace", "vibeflow_config.jsonc", "--config", str(path), "--json"])
+        if code:
+            break
+```

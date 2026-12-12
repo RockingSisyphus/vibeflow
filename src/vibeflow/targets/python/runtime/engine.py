@@ -24,7 +24,7 @@ from vibeflow.targets.python.runtime.support.contract_mixin import RuntimeContra
 from vibeflow.targets.python.runtime.types import _RuntimeState
 from .async_execution import AsyncPipelineRuntime
 from .run_execution import RunExecution
-from vibeflow.targets.python.runtime.observation import observe_run
+from vibeflow.targets.python.runtime.observation import RunObservation, observe_run
 from vibeflow.targets.python.runtime.run_resources import RuntimeResources
 from vibeflow.targets.python.sdk.loading import source_paths
 
@@ -82,8 +82,8 @@ class PipelineRuntime(
         self._owns_run = True
         self._flow_scopes = None
         self._has_run = False
+        self._session_observer = None
         self._reset_execution_lock_state()
-
 
     @classmethod
     def _from_plan(cls, parent: "PipelineRuntime", plan: ExecutionPlan) -> "PipelineRuntime":
@@ -184,24 +184,45 @@ class PipelineRuntime(
             self._composite_runtimes.clear()
 
     @contextmanager
+    def session(self):
+        """Share logs and heartbeat across sequential calls. Each call owns its plugins."""
+        if not self._owns_run or self._session_observer is not None or self._trace_sink is not None:
+            raise RuntimeError("runtime session requires an idle root runtime")
+        options = self.runtime_options
+        with RunObservation(self._run_dir, interval=options.status_interval, status_file=options.status_file).scope() as observer:
+            self._session_observer = observer
+            try:
+                yield self
+            finally:
+                self._session_observer = None
+
+    @contextmanager
     def _observe_invocation(self, parent_signal):
+        session = self._session_observer
+        if session is not None:
+            if self._trace_sink is not None or session.result["status"] == "failed":
+                raise RuntimeError("runtime session requires sequential calls and stops on failure")
+            session.update_info([])
         if self._has_run:
             from .lifecycle import CancellationSignal
             self._signal = CancellationSignal()
         self._has_run = True
-        with observe_run(self._run_dir, self.runtime_options) as observer:
+        scope = session.activate() if session is not None else observe_run(self._run_dir, self.runtime_options)
+        with scope as observer:
             observer.transition("running")
             unsubscribe = self._signal.subscribe(lambda reason: observer.transition("stopping"))
             unlink = parent_signal.subscribe(self.request_stop) if parent_signal is not None else None
             try:
                 self._signal.throw_if_aborted()
                 yield
+                self._signal.raise_callback_errors()
             except BaseException as failure:
+                if session is not None:
+                    with preserve_failure(failure):
+                        session.transition("failed", str(failure) or type(failure).__name__)
                 with preserve_failure(failure):
                     self._signal.raise_callback_errors()
                 raise
-            else:
-                self._signal.raise_callback_errors()
             finally:
                 unsubscribe()
                 if unlink is not None:
@@ -215,11 +236,12 @@ class PipelineRuntime(
                 try:
                     run.start()
                     if self._owns_run:
-                        self._call_runtime_plugins("before_run", dict(run.inputs))
+                        if self._hook_plan.before_run:
+                            self._call_runtime_plugins("before_run", dict(run.inputs))
                         self._signal.throw_if_aborted()
                     execute_graph(self, run.state)
                     run.publish_outputs()
-                    if self._owns_run:
+                    if self._owns_run and self._hook_plan.after_run:
                         self._call_runtime_plugins("after_run", *run.after_run_args())
                 except BaseException as error:
                     failure = run.record_error(error)

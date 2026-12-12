@@ -169,14 +169,7 @@ class BoundRouteView:
         return self.source_plan.transfer
 
     def to_dict(self) -> dict[str, Any]:
-        payload = dict(
-            source=self.source,
-            target=self.target,
-            schedule=self.schedule,
-            transfer=self.transfer,
-        )
-        condition = self.condition.to_dict() if self.condition is not None else None
-        return _optional_field(payload, "condition", condition)
+        return self.source_plan.to_dict()
 
 
 @dataclass(frozen=True)

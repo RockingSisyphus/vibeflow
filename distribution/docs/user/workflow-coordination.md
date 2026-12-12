@@ -38,7 +38,7 @@ Python SDK 使用 `PipelineRuntime(..., entry="gui")`、`bundle.create_runtime(e
 
 ## Workflow 专用接口
 
-普通 Node 通过 `context.workflow` 使用固定的协作操作。Python 和 JS 均直接调用方法；Python 等待方法使用 `await`，JS 等待 Node 声明 `completion: "suspend"`。等待流程使用 `pipeline.entry_mode: "async"`。
+协作 Node 通过 `context.workflow` 使用固定的协作操作。普通 Node 也可以使用 `self()`。Python 和 JS 均直接调用方法；Python 等待方法使用 `await`，JS 等待 Node 声明 `completion: "suspend"`。等待流程使用 `pipeline.entry_mode: "async"`。
 
 | 方法 | 请求 | 行为 |
 |---|---|---|
@@ -79,6 +79,14 @@ async def run_pure(self, inputs, params, context):
 操作取值为 `invoke_sync`、`call`、`wait`、`send`、`receive` 或 `kill`。Call 的 `wait` 属性为布尔值，默认 `false`。已实现节点在 Node 定义中声明，`planned` Workflow 节点在调用配置中声明。参数绑定同时解析目标、启动方式和预期交互。已实现调用缺少必要参数或格式错误时，`validate`、项目质量检查和构建会报告调用路径。架构与启动清单读取已绑定的结果，启动清单收录已实现的 Call。
 
 目标及启动方式只放在调用的 `config.workflow`、`config.launch`。Send／Receive 可用 `config.expected_workflows` 描述预期交互对象，它用于展示，不限制消息实际对端。普通副作用检查仍由所选 Rule 负责。
+
+### 启动前的静态检查
+
+默认图规则在 `validate`、`quality-check` 和 `build` 中检查实际实现。能追溯到执行上下文的调用，包括简单别名和 JavaScript 解构，都要与节点类型和声明一致。例如 `const wf = ctx.workflow; await wf.call(...)` 写在普通 `host_io` 节点中会报 `WORKFLOW.OPERATION.UNDECLARED`。只声明 `receive` 却调用 `wait` 也会报错。普通对象的同名方法不会单凭名称触发。
+
+`invoke_sync`、`call` 和 `kill` 的静态目标字段以及 `call` 的启动方式会与具体调用位置绑定的值比较。已知字段冲突时报告 `WORKFLOW.OPERATION.TARGET_MISMATCH`。建议直接传入已绑定参数。动态参数和实例 ID 的有效性仍由运行时负责。
+
+默认局部规则会报告 Node 或 BaseLib 直接使用可识别的工作流产物启动新运行。工作流内部需要调度另一张图或重新进入本图时，请使用声明过的协作操作。来自应用的独立事件可以继续直接调用产物，按[宿主源码与外部触发](project-governance.md#宿主源码与外部触发)登记。宿主提供的读写回调可以保留，简单转交回调结果的节点可能收到人工复核提示。
 
 ## 目标和宿主
 

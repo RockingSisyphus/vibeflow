@@ -30,7 +30,7 @@ from vibeflow.targets.javascript.frontend.bindings import JavascriptBindingPlan
 from vibeflow.targets.javascript.frontend.emission_view import bound_workflow_view
 from vibeflow.targets.javascript.frontend.errors import AotBuildError
 from vibeflow.targets.javascript.frontend.errors import AotPlanError
-from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources, resolve_flow_runtimes
+from vibeflow.targets.javascript.frontend.flow_runtime import FlowRuntimeSources, resolve_flow_runtimes, runtime_audit_fields
 
 from vibeflow.targets.javascript.build.toolchain import (
     AotToolchainError,
@@ -152,6 +152,7 @@ def build_aot(request: BuildRequest) -> BuildResult:
                 "entryName": entry_name,
                 "sourcemap": sourcemap,
                 "external": sorted(set(request.external_packages)),
+                **runtime_audit_fields(request.plan, sources),
                 "runtimeBindings": [{"module": module, "export": exported} for module, exported in emitted.implementation_bindings]
                     + [{"module": item.implementation.ref, "export": item.implementation.export} for item in request.javascript_bindings.runtime_plugins],
                 "typecheckFiles": [

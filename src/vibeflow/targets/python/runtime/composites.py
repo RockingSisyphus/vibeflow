@@ -79,8 +79,9 @@ class _CompositeInvocation:
         hook_kind = "node" if linked else "nodeset"
         try:
             self.runtime._record_runtime_event(kind + "_enter", *self.subject, boundary=True)
-            before = (summarize_mapping(self.inputs),) if linked else ()
-            yield hook("before_" + hook_kind, *self.subject, *before)
+            if self.runtime._hook_plan.for_hook("before_" + hook_kind):
+                before = (summarize_mapping(self.inputs),) if linked else ()
+                yield hook("before_" + hook_kind, *self.subject, *before)
             if linked:
                 outputs = yield from self._linked(execute, execute_child)
             else:
@@ -88,12 +89,16 @@ class _CompositeInvocation:
                 result = yield from self._run_child(execute_child, initial, self.path)
                 outputs = _nodeset_outputs(frame, result)
             self.runtime._mark_node_run(frame.id)
-            summary = summarize_mapping(outputs)
-            self.runtime._record_runtime_event(
-                kind + "_exit", *self.subject, output_summary=summary, elapsed_ms=elapsed_ms(self.started), boundary=True,
-            )
-            after = (summary,) if linked else ()
-            yield hook("after_" + hook_kind, *self.subject, *after)
+            if linked:
+                summary = self.runtime._record_node_output(
+                    "link_exit", *self.subject, outputs=outputs, elapsed_ms=elapsed_ms(self.started), boundary=True)
+                if summary is not None:
+                    yield hook("after_node", *self.subject, summary)
+            else:
+                self.runtime._record_runtime_event(
+                    "nodeset_exit", *self.subject, outputs=outputs, elapsed_ms=elapsed_ms(self.started), boundary=True)
+                if self.runtime._hook_plan.for_hook("after_nodeset"):
+                    yield hook("after_nodeset", *self.subject)
             return outputs
         except Exception as error:
             self.runtime._record_failure_event(

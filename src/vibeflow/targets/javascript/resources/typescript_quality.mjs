@@ -1,3 +1,4 @@
+import {sourceCalls} from "./typescript_calls.mjs";
 import path from "node:path";
 import {ownershipImportStatements} from "./source_ownership.mjs";
 import {
@@ -283,6 +284,10 @@ export function collectQualityFacts(ts, program, checker, project, sourceFiles, 
       }
     }
     files.push({
+      ...(request.includeCalls && !syntax.length ? sourceCalls(ts,sourceFile,[],name=>{
+        const resolved = importSites.find(item=>item.raw_import === name)?.resolved_path;
+        return resolved && program.getSourceFile(resolved);
+      }) : {}),
       path: module,
       module,
       lines: request.publicNodeView ? text.split(/\r?\n/).filter(line => line.trim()).length : qualityLineCount(text),

@@ -17,6 +17,17 @@ def implementation_sources(implementation):
             *(("support", source) for source in getattr(implementation, "implementation_files", ())))
 
 
+def declared_source_locators(descriptor):
+    """Enumerate the sources declared by a resource for package inventory."""
+    from vibeflow.core.descriptors.edge_types import EdgeTypeDescriptor
+
+    for implementation in getattr(descriptor, "implementations", ()):
+        for _, source in implementation_sources(implementation):
+            yield source
+    if isinstance(descriptor, EdgeTypeDescriptor) and descriptor.runtime is not None:
+        yield descriptor.runtime
+
+
 @dataclass(frozen=True)
 class PluginDeclarationDescriptor:
     id: str

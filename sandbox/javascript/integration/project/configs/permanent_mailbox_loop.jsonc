@@ -46,10 +46,9 @@
       {
         "from": "start_application",
         "to": "loop",
-        "schedule": true,
-        "transfer": true
+        "edge_type": "vibeflow.edge.schedule_transfer"
       },
-      {"from": "start", "to": "start_application", "schedule": true, "transfer": true}
+      {"from": "start", "to": "start_application", "edge_type": "vibeflow.edge.schedule_transfer"}
     ],
     "outputs": [],
     "inputs": [

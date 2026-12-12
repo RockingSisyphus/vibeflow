@@ -2,19 +2,21 @@
 from dataclasses import replace
 
 from vibeflow.core.findings import HealthFinding
-from vibeflow.core.mainline import mainline_findings
+from vibeflow.targets.shared.rule_support.coordination import GRAPH_CHECKS
+from vibeflow.targets.shared.quality_support.workflow_rules.mainline import mainline_findings
 from vibeflow.core.rules import RuleCall, RuleDescriptor, RuleRecord, RuleRelation, RuleResult, RulesetDescriptor
 from vibeflow.targets.shared.quality_support.workflow_rules.connectivity import check_connectivity
-from vibeflow.targets.shared.rule_support.graph import _flow, _join, _duplicates, _planned, entry_branch_analysis
+from vibeflow.targets.shared.rule_support.graph import _flow, _join, _duplicates, _planned, entry_branch_analysis, planned_event_analysis
 
 ANALYSIS = "vibeflow.graph_analysis.v1"
+REVIEW = "vibeflow.workflow_review.v1"
 WORKFLOW_TOPICS = ("flow", "connectivity", "join", "nodeset_types", "duplicates", "planned", "review")
 
 
 def workflow_plan_resources():
     rules = [RuleDescriptor("vibeflow.workflow.analysis", outputs={"graphs": ANALYSIS}, level="graph")]
     for name in WORKFLOW_TOPICS:
-        outputs = {"events": "vibeflow.planned_events.v1"} if name == "planned" else ({"review": "vibeflow.workflow_review.v1"} if name == "review" else {})
+        outputs = {"events": "vibeflow.planned_events.v1"} if name == "planned" else ({"review": REVIEW} if name == "review" else {})
         parameters = {}
         if name == "nodeset_types":
             parameters = {
@@ -28,8 +30,8 @@ def workflow_plan_resources():
             outputs=outputs, level="graph", **parameters))
     rules.append(
         RuleDescriptor("vibeflow.workflow", description="Aggregate explicit workflow checks.",
-            inputs={"events": "vibeflow.planned_events.v1", "review": "vibeflow.workflow_review.v1"},
-            outputs={"planned_events": "vibeflow.planned_events.v1", "workflow_review": "vibeflow.workflow_review.v1"}, level="graph")
+            inputs={"events": "vibeflow.planned_events.v1", "review": REVIEW},
+            outputs={"planned_events": "vibeflow.planned_events.v1", "workflow_review": REVIEW}, level="graph")
     )
     return tuple(rules)
 
@@ -37,6 +39,7 @@ def workflow_plan_resources():
 def workflow_plan_handlers():
     return {"vibeflow.workflow.analysis": analysis, "vibeflow.workflow": summary,
         "vibeflow.workflow.review": review,
+        **{"vibeflow.workflow." + name: check for name, check in GRAPH_CHECKS.items()},
         **{"vibeflow.workflow." + name: topic(name) for name in WORKFLOW_TOPICS if name not in {"review", "nodeset_types"}},
         "vibeflow.workflow.nodeset_types": nodeset_types}
 
@@ -45,8 +48,10 @@ def workflow_ruleset():
     return RulesetDescriptor("vibeflow.workflow",
         calls=(RuleCall("analysis", rule_id="vibeflow.workflow.analysis"),
                *(RuleCall(name, rule_id="vibeflow.workflow." + name) for name in WORKFLOW_TOPICS),
+               *(RuleCall(name, rule_id="vibeflow.workflow." + name) for name in GRAPH_CHECKS),
                RuleCall("summary", rule_id="vibeflow.workflow")),
         relations=(*(RuleRelation(name, "analysis", "requires", {"analysis": "graphs"}) for name in WORKFLOW_TOPICS),
+                   *(RuleRelation("summary", name, "requires") for name in GRAPH_CHECKS),
                    RuleRelation("summary", "planned", "requires", {"events": "events"}),
                    RuleRelation("summary", "review", "requires", {"review": "review"}),
                    *(RuleRelation("summary", name, "requires") for name in WORKFLOW_TOPICS if name not in {"planned", "review"})),
@@ -54,10 +59,15 @@ def workflow_ruleset():
         workflow_default=True, graph_scope="effective_subtree")
 
 
-def graph_subject_facts(subject, current, metrics):
+def graph_subject_facts(subject, current, metrics, *, sites, bindings):
     """Publish common Rule facts for one responsible graph."""
     return {
         "graph": current,
+        "call_sites": {node.definition_id: sites[node.definition_id] for node in current.nodes
+                       if node.definition_id in sites},
+        "bound_workflow_operations": {node.id: bound.actions for node in current.nodes
+            if bindings and not subject.declaration_only and
+            (bound := bindings.calls.get((*subject.call_path, node.id))) and bound.actions},
         "owner": subject.owner,
         "call_path": subject.call_path,
         "declaration_graph": subject.graph,
@@ -78,6 +88,8 @@ def graph_task_facts(task, collect):
     """Reuse the responsible subject's facts at the top level and in graphs."""
     graphs = tuple(collect(task, subject) for subject in task.subjects)
     for facts in graphs:
+        facts["planned_event_analysis"] = planned_event_analysis(
+            facts["graph"], owner=facts["owner"], definition=facts.get("definition"))
         facts["entry_branch_analysis"] = entry_branch_analysis(facts["graph"], facts.get("compiled"))
     primary = next(facts for subject, facts in zip(task.subjects, graphs) if subject is task.subject)
     return {**primary, "graphs": graphs}
@@ -175,17 +187,17 @@ def review_graph(context):
                     message=f"config node '{node.id}' should declare {name} for readable workflow diagrams", details={"field": name, "owner": owner}))
     compiled = context.facts.get("compiled")
     if compiled is not None:
-        findings.extend(HealthFinding(code=item.code, severity="warning",
-            object_type="edge", object_id=f"{item.source}->{item.target}",
-            message=item.message, failure_layer="topology", suggested_fix_type="fix_config",
-            details={**item.details, "call_path": context.facts.get("call_path", ())})
-            for item in mainline_findings(graph, compiled, owner=owner))
+        findings.extend(mainline_findings(graph, compiled, owner=owner, call_path=context.facts.get("call_path", ())))
     return tuple(findings)
 
 
+def review_result(findings):
+    """Keep the v1 mainline field for readers. Diagnostics live in findings."""
+    return RuleResult({"review": RuleRecord(REVIEW, {"mainline": {}})}, tuple(findings))
+
+
 def review(context, inputs, params):
-    return RuleResult({"review": RuleRecord("vibeflow.workflow_review.v1", {"mainline": {}})},
-        tuple(item for local in graph_contexts(context, inputs) for item in review_graph(local)))
+    return review_result(item for local in graph_contexts(context, inputs) for item in review_graph(local))
 
 
 def summary(context, inputs, params):

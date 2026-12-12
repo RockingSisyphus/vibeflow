@@ -38,10 +38,6 @@ class _ReviewRunner:
         self.workspace = workspace
         self.root = None
         self.spec = None
-        self.graph = None
-        self.compiled = None
-        self.registry = None
-        self.resources = None
         self.presentation = None
         self.validation_status = "ERROR"
 
@@ -132,16 +128,14 @@ class _ReviewRunner:
 
 
     def _preflight(self) -> bool:
-        from vibeflow.tooling.application.python.workspace_service import load_workspace_graph_for_export
+        from vibeflow.tooling.application.python.workspace_service import load_workspace_presentation
         from vibeflow.tooling.project.preparation import ProjectPreparation
 
         try:
             self.preparation = ProjectPreparation(self.workspace, root=self.root, workflow=self.config_path)
-            loaded = load_workspace_graph_for_export(
+            self.presentation, health = load_workspace_presentation(
                 self.config_path,
                 workspace=self.workspace,
-                validate_health=True,
-                _include_presentation=True,
                 preparation=self.preparation,
             )
         except Exception as exc:
@@ -154,26 +148,18 @@ class _ReviewRunner:
             )
             self._fail_finding("preflight", "ERROR", finding)
             return False
-        self.graph, self.compiled, self.registry, self.resources, report, health, self.presentation = loaded
-        if report is not None:
-            self._fail_report("preflight", report)
+        if self.presentation is None:
+            self._fail_report("preflight", health)
             return False
         self.result["validation"] = health.to_dict()
         self.validation_status = health.status
         return True
 
     def _regenerate_architecture(self) -> bool:
-        from vibeflow.tooling.application.python.presentation.architecture_document import build_architecture_document, render_architecture_payload
+        from vibeflow.tooling.architecture.documents import render_architecture_payload
 
         try:
-            payload = build_architecture_document(
-                self.graph,
-                compiled=self.compiled,
-                registry=self.registry,
-                resources=self.resources,
-                prepared=self.presentation,
-            )
-            text = render_architecture_payload(payload)
+            text = render_architecture_payload(self.presentation.architecture())
             from vibeflow.tooling.file_io import atomic_write
             atomic_write(self.spec.document_path, text)
         except Exception as exc:

@@ -37,9 +37,39 @@ def test_local_validation_and_complete_project_inventory_have_distinct_scope(sha
     cli(shared,"validate","--workspace",shared / "vibeflow_config.jsonc","--config",shared / "desktop/configs/main.jsonc","--json")
     result=cli(shared,"quality-check","--workspace",shared / "vibeflow_config.jsonc","--path",shared / "desktop","--json",success=False)
     assert result.returncode==1
-    matches=[item for item in findings(result) if item["code"]=="PROJECT.USAGE.INCOMPLETE"]
-    assert matches and all(item["severity"]=="error" for item in matches),result.stdout
-    assert any(item.get("root_id")=="backend" for item in findings(result)),result.stdout
+    payload=json.loads(result.stdout)
+    assert {item["code"] for item in payload["errors"]} == {"CONFIG.JSON", "PROJECT.USAGE.INCOMPLETE"}
+    assert any(item.get("root_id")=="backend" for item in payload["errors"]),result.stdout
+    assert {report["root"] for report in payload["reports"]} == {"desktop", "backend"}
+    assert all(report["status"] in {"PASS", "CONCERNS"} and not report["errors"]
+               for report in payload["reports"]),result.stdout
+
+
+def test_resource_use_failure_blocks_only_its_root(shared):
+    write(shared / "backend/plugins/resource_review/plugin.py", '''from vibeflow.targets.python.sdk import Plugin, rule
+
+@rule(id="example.resource_review", level="root", outputs={"use": "vibeflow.resource_use.v1"})
+def review(context, inputs, params):
+    return {"state": "unavailable"}
+
+plugin = Plugin(id="example.resource_rules", resources=[review])
+''')
+    write(shared / "backend/root_rules.jsonc", {"plugins": [{"scope": "root",
+        "source": {"kind": "file", "ref": "plugins/resource_review/plugin.py"}}],
+        "rulesets": [{"rule_id": "example.resource_review"}]})
+    workspace_path = shared / "vibeflow_config.jsonc"
+    result = cli(shared, "quality-check", "--workspace", workspace_path, "--json", success=False)
+    payload = json.loads(result.stdout)
+    assert result.returncode == 1 and payload["status"] == "FAIL", result.stdout
+    failure, = [item for item in payload["errors"] if item["code"] == "RESOURCE.RULE.UNAVAILABLE"]
+    assert failure["root_id"] == "backend" and failure["object_id"] == "example.resource_review"
+    by_root = {report["root"]: report for report in payload["reports"]}
+    assert by_root["backend"]["status"] == "ERROR" and "resource-use" in by_root["backend"]["error"]
+    assert by_root["desktop"]["status"] in {"PASS", "CONCERNS"} and not by_root["desktop"]["errors"]
+
+    blocked = cli(shared, "validate", "--workspace", workspace_path, "--config",
+                  shared / "backend/configs/main.jsonc", "--json", success=False)
+    assert blocked.returncode == 1 and "RESOURCE.RULE.UNAVAILABLE" in blocked.stdout
 
 
 def test_root_rule_parameters_and_explicit_empty_selection(shared):

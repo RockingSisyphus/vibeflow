@@ -1,3 +1,4 @@
 {
-  "project_target": "javascript"
+  "project_target": "javascript",
+  "architecture": {"documents": [{"workflow": "configs/custom_edge.jsonc", "document": "CUSTOM_EDGE_ARCHITECTURE.jsonc"}]}
 }

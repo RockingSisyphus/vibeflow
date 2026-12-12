@@ -48,7 +48,7 @@ class CheckedFlowSource:
     environment_path: Path | None = None
 
 
-def _flow_source(reference, roots):
+def resolve_runtime_source(reference, roots):
     if reference.kind == "file":
         path = (roots[0] / reference.ref).resolve() if roots else Path(reference.ref).resolve()
         if not any(path.is_relative_to(root) for root in roots):
@@ -76,7 +76,7 @@ def check_flow_sources(execution, *, source_roots):
         for reference in plan.sources():
             try:
                 if reference not in resolved:
-                    resolved[reference] = _flow_source(reference, roots)
+                    resolved[reference] = resolve_runtime_source(reference, roots)
             except FlowRuntimeBindingError as error:
                 findings.append(HealthFinding(
                     code=error.code, severity="error", object_type="node",

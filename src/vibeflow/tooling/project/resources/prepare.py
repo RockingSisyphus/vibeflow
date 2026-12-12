@@ -239,6 +239,8 @@ def _prepare_workflow_resources(workspace, config_path, *, node_command, definit
             bind_node_types=root.project_target != "project", native_bindings=bindings)
         if graph is not None:
             from vibeflow.core.call_links import bind_call_links
+            from vibeflow.core.descriptors.edge_types import bind_edge_types
+            graph = bind_edge_types(graph, catalogs)
             graph = bind_call_links(graph, catalogs.nodes)
             graph = resolve_planned_types(graph, catalogs.node_types)
     except ResourcePreparationError:
